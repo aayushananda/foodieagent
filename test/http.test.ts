@@ -1,3 +1,4 @@
+import { sdkCheck } from '../scripts/sdk-check.ts';
 import { randomUUID } from 'node:crypto';
 import { after, before, test } from 'node:test';
 import { once } from 'node:events';
@@ -180,4 +181,9 @@ test('switching kitchens requires permission and cannot change to a closed resta
   const switched = await edit({ ...swap, switch_restaurant: true });
   assert.equal(switched.restaurant_id, 'R007');
   assert.equal(switched.revision, 2);
+});
+
+test('SDK on both protocol versions discovers and exercises all eight tools over loopback', async () => {
+  const runs = await sdkCheck(base);
+  assert.equal(runs.length, 2);
 });

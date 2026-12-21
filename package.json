@@ -14,7 +14,7 @@
     "schema": "node scripts/schema.ts",
     "start": "node src/main.ts",
     "check": "tsc --noEmit",
-    "test": "npm run check && node --test test/*.test.ts",
+    "test": "npm run check && node --test --test-isolation=none test/*.test.ts",
     "smoke": "node scripts/smoke.ts"
   },
   "dependencies": {

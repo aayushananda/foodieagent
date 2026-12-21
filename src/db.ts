@@ -2,12 +2,12 @@ import { userInfo } from 'node:os';
 import { resolve } from 'node:path';
 import { Pool, type PoolClient } from 'pg';
 
-// The synthetic server never takes a database URL or a remote host.
-export function localPool() {
+// Project-private socket only. Never inherit another database URL.
+export function localPool(database: 'twiggy' | 'twiggy_test' = 'twiggy') {
   return new Pool({
     host: resolve('.local/postgres/socket'),
     port: 5432,
-    database: 'twiggy_synthetic',
+    database,
     user: userInfo().username,
     ssl: false,
     password: () => { throw new Error("Twiggy requires local peer authentication"); },

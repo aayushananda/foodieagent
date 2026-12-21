@@ -25,10 +25,12 @@ case "${1:-}" in
     if ! postgres_local pg_ctl -D "$data" status >/dev/null; then
       postgres_local pg_ctl -D "$data" -l "$root/postgres.log" -w start
     fi
-    exists=$(postgres_local psql -XAt -d postgres -c "SELECT 1 FROM pg_database WHERE datname = 'twiggy_synthetic'")
-    if [[ "$exists" != 1 ]]; then
-      postgres_local createdb twiggy_synthetic
-    fi
+    for name in twiggy twiggy_test; do
+      exists=$(postgres_local psql -XAt -d postgres -c "SELECT 1 FROM pg_database WHERE datname = '$name'")
+      if [[ "$exists" != 1 ]]; then
+        postgres_local createdb "$name"
+      fi
+    done
     ;;
   stop)
     postgres_local pg_ctl -D "$data" -m fast -w stop

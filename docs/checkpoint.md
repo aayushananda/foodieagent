@@ -1,3 +1,5 @@
+> Historical synthetic checkpoint at `709cd03`. For the organizer build see [progress](progress.md).
+
 # Local interface for independent QA
 
 This workspace was empty, with no Git repository, before Aayush confirmed personal unlock on 21 December 2026. Local Git initialization followed at 18:52 IST. The exact dashboard unlock time and personal deadline were not supplied. The [organizer rules](https://acciojob.com/aiopen/rules) list 26 December, 11:59 pm IST for submission. The first commit starts this implementation. The current request assigns implementation and developer tests to this session, overriding the agent assignment in the planning notes. Independent acceptance remains separate.

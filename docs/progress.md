@@ -1,0 +1,18 @@
+# Implementation progress
+
+- Aayush confirmed unlock before local Git initialization. The first runnable [synthetic checkpoint](checkpoint.md) was committed at `709cd03`. The follow-up request replaces the stop rule and supplies the original challenge. No publication, deployment, independent QA or spending.
+- Inspected the supplied README, all 40 sample intents and both formats. CSV and JSON agree in all 3,120 records. No duplicate IDs or missing references. Verified two seed passes in each new database, 3,120 then 0 inserted. The synthetic database stays separate. Raw files, intent answers and credentials are excluded from Git. No description enters the database or MCP.
+- The README says spice 1–5. The file has 430 zeroes. Preserve 0–5 without relabeling. Interpret an explicit allergen array as the complete list for the seven pack categories only. Treat `peanuts` as `peanut`. Preserve price in integer paise internally, rupees at the API. See [catalog schema](../src/catalog.ts) for the six city points and fields.
+- No address coordinates accompany evaluation tokens. Use each city's mean restaurant position to six decimals, fixed before search. In absence of travel rules use 20 km/h straight-line, rounding the combined time up once. Require both the open flag and the daily IST interval, including overnight.
+
+## Local setup
+
+Run from the project root as a non-root user with Node 24.18.0, npm 11.16.0 and PostgreSQL 18.6 binaries on PATH.
+
+```sh
+unzip -n docs/*twiggy_genie_v1.zip -d data
+npm ci --ignore-scripts
+npm run setup
+```
+
+The organizer archive SHA-256 is `c05d33d4d9099778d618b759b38c6c995690047e83b50cb12ba56ad35ce5c68f`. The importer pins the two JSON checksums and rejects drift. It never loads the intents. The private cluster uses peer auth and a Unix socket with TCP disabled.

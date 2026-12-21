@@ -1,0 +1,631 @@
+{
+  "token": {
+    "method": "POST",
+    "path": "/api/eval/token",
+    "inputSchema": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "properties": {
+        "diet": {
+          "type": "string",
+          "enum": [
+            "veg",
+            "jain",
+            "eggetarian",
+            "nonveg"
+          ]
+        },
+        "allergens": {
+          "maxItems": 64,
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128,
+            "pattern": "^[^\\0]+$"
+          }
+        },
+        "city": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[^\\0]+$"
+        },
+        "budget": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 21474836.47,
+          "multipleOf": 0.01
+        }
+      },
+      "required": [
+        "diet",
+        "allergens",
+        "city",
+        "budget"
+      ],
+      "additionalProperties": false
+    },
+    "outputSchema": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "properties": {
+        "token": {
+          "type": "string",
+          "minLength": 1
+        }
+      },
+      "required": [
+        "token"
+      ],
+      "additionalProperties": false
+    }
+  },
+  "mcp": "/mcp",
+  "tools": [
+    {
+      "name": "search_restaurants",
+      "description": "Find open kitchens and qualifying single meals. Returns every match, sorted by rating, ETA and price. Read only.",
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "city": {
+            "description": "Defaults to the profile city.",
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128,
+            "pattern": "^[^\\0]+$"
+          },
+          "cuisine": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128,
+            "pattern": "^[^\\0]+$"
+          },
+          "veg_only": {
+            "description": "Tighten the profile to vegetarian dishes.",
+            "type": "boolean"
+          },
+          "under_inr": {
+            "description": "Strict upper bound on the final price of one meal.",
+            "type": "number",
+            "minimum": 0,
+            "maximum": 21474836.47,
+            "multipleOf": 0.01
+          },
+          "max_price_inr": {
+            "description": "Inclusive upper bound in INR.",
+            "type": "number",
+            "minimum": 0,
+            "maximum": 21474836.47,
+            "multipleOf": 0.01
+          },
+          "min_rating": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 5
+          },
+          "max_eta_minutes": {
+            "description": "Inclusive delivery time in minutes.",
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          }
+        },
+        "additionalProperties": false
+      },
+      "outputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "source": {
+            "type": "string",
+            "const": "synthetic"
+          },
+          "currency": {
+            "type": "string",
+            "const": "INR"
+          },
+          "coverage": {
+            "type": "string",
+            "enum": [
+              "complete",
+              "limited_evidence"
+            ]
+          },
+          "matches": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "restaurant_id": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 128,
+                  "pattern": "^[^\\0]+$"
+                },
+                "restaurant_name": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 128,
+                  "pattern": "^[^\\0]+$"
+                },
+                "city": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 128,
+                  "pattern": "^[^\\0]+$"
+                },
+                "rating": {
+                  "type": "number"
+                },
+                "dish_id": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 128,
+                  "pattern": "^[^\\0]+$"
+                },
+                "dish_name": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 128,
+                  "pattern": "^[^\\0]+$"
+                },
+                "cuisine": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 128,
+                  "pattern": "^[^\\0]+$"
+                },
+                "labels": {
+                  "type": "object",
+                  "properties": {
+                    "diet": {
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "enum": [
+                            "veg",
+                            "egg",
+                            "nonveg"
+                          ]
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "jain": {
+                      "type": [
+                        "boolean",
+                        "null"
+                      ]
+                    },
+                    "contains": {
+                      "type": "array",
+                      "items": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 128,
+                        "pattern": "^[^\\0]+$"
+                      }
+                    },
+                    "free_from": {
+                      "type": "array",
+                      "items": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 128,
+                        "pattern": "^[^\\0]+$"
+                      }
+                    }
+                  },
+                  "required": [
+                    "diet",
+                    "jain",
+                    "contains",
+                    "free_from"
+                  ],
+                  "additionalProperties": false
+                },
+                "price_inr": {
+                  "type": "number",
+                  "minimum": 0,
+                  "maximum": 21474836.47,
+                  "multipleOf": 0.01
+                },
+                "total_inr": {
+                  "type": "number",
+                  "minimum": 0,
+                  "maximum": 21474836.47,
+                  "multipleOf": 0.01
+                },
+                "prep_minutes": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 9007199254740991
+                },
+                "distance_km": {
+                  "type": "number",
+                  "minimum": 0
+                },
+                "eta_minutes": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 9007199254740991
+                }
+              },
+              "required": [
+                "restaurant_id",
+                "restaurant_name",
+                "city",
+                "rating",
+                "dish_id",
+                "dish_name",
+                "cuisine",
+                "labels",
+                "price_inr",
+                "total_inr",
+                "prep_minutes",
+                "distance_km",
+                "eta_minutes"
+              ],
+              "additionalProperties": false
+            }
+          }
+        },
+        "required": [
+          "source",
+          "currency",
+          "coverage",
+          "matches"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "get_menu",
+      "description": "Unavailable at this checkpoint. Returns NOT_IMPLEMENTED without side effects.",
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "restaurant_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128,
+            "pattern": "^[^\\0]+$"
+          }
+        },
+        "required": [
+          "restaurant_id"
+        ],
+        "additionalProperties": false
+      },
+      "outputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "code": {
+            "type": "string",
+            "const": "NOT_IMPLEMENTED"
+          },
+          "tool": {
+            "type": "string",
+            "enum": [
+              "get_menu",
+              "add_to_cart",
+              "view_cart",
+              "preview_order",
+              "place_order",
+              "track_order",
+              "cancel_order"
+            ]
+          },
+          "message": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "code",
+          "tool",
+          "message"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "add_to_cart",
+      "description": "Unavailable at this checkpoint. Returns NOT_IMPLEMENTED without side effects.",
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "dish_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128,
+            "pattern": "^[^\\0]+$"
+          },
+          "quantity": {
+            "type": "integer",
+            "exclusiveMinimum": 0,
+            "maximum": 9007199254740991
+          }
+        },
+        "required": [
+          "dish_id",
+          "quantity"
+        ],
+        "additionalProperties": false
+      },
+      "outputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "code": {
+            "type": "string",
+            "const": "NOT_IMPLEMENTED"
+          },
+          "tool": {
+            "type": "string",
+            "enum": [
+              "get_menu",
+              "add_to_cart",
+              "view_cart",
+              "preview_order",
+              "place_order",
+              "track_order",
+              "cancel_order"
+            ]
+          },
+          "message": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "code",
+          "tool",
+          "message"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "view_cart",
+      "description": "Unavailable at this checkpoint. Returns NOT_IMPLEMENTED without side effects.",
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {},
+        "additionalProperties": false
+      },
+      "outputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "code": {
+            "type": "string",
+            "const": "NOT_IMPLEMENTED"
+          },
+          "tool": {
+            "type": "string",
+            "enum": [
+              "get_menu",
+              "add_to_cart",
+              "view_cart",
+              "preview_order",
+              "place_order",
+              "track_order",
+              "cancel_order"
+            ]
+          },
+          "message": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "code",
+          "tool",
+          "message"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "preview_order",
+      "description": "Unavailable at this checkpoint. Returns NOT_IMPLEMENTED without side effects.",
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {},
+        "additionalProperties": false
+      },
+      "outputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "code": {
+            "type": "string",
+            "const": "NOT_IMPLEMENTED"
+          },
+          "tool": {
+            "type": "string",
+            "enum": [
+              "get_menu",
+              "add_to_cart",
+              "view_cart",
+              "preview_order",
+              "place_order",
+              "track_order",
+              "cancel_order"
+            ]
+          },
+          "message": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "code",
+          "tool",
+          "message"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "place_order",
+      "description": "Unavailable at this checkpoint. Returns NOT_IMPLEMENTED without side effects.",
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "confirmation_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128,
+            "pattern": "^[^\\0]+$"
+          }
+        },
+        "required": [
+          "confirmation_id"
+        ],
+        "additionalProperties": false
+      },
+      "outputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "code": {
+            "type": "string",
+            "const": "NOT_IMPLEMENTED"
+          },
+          "tool": {
+            "type": "string",
+            "enum": [
+              "get_menu",
+              "add_to_cart",
+              "view_cart",
+              "preview_order",
+              "place_order",
+              "track_order",
+              "cancel_order"
+            ]
+          },
+          "message": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "code",
+          "tool",
+          "message"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "track_order",
+      "description": "Unavailable at this checkpoint. Returns NOT_IMPLEMENTED without side effects.",
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "order_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128,
+            "pattern": "^[^\\0]+$"
+          }
+        },
+        "required": [
+          "order_id"
+        ],
+        "additionalProperties": false
+      },
+      "outputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "code": {
+            "type": "string",
+            "const": "NOT_IMPLEMENTED"
+          },
+          "tool": {
+            "type": "string",
+            "enum": [
+              "get_menu",
+              "add_to_cart",
+              "view_cart",
+              "preview_order",
+              "place_order",
+              "track_order",
+              "cancel_order"
+            ]
+          },
+          "message": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "code",
+          "tool",
+          "message"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "cancel_order",
+      "description": "Unavailable at this checkpoint. Returns NOT_IMPLEMENTED without side effects.",
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "order_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128,
+            "pattern": "^[^\\0]+$"
+          }
+        },
+        "required": [
+          "order_id"
+        ],
+        "additionalProperties": false
+      },
+      "outputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "code": {
+            "type": "string",
+            "const": "NOT_IMPLEMENTED"
+          },
+          "tool": {
+            "type": "string",
+            "enum": [
+              "get_menu",
+              "add_to_cart",
+              "view_cart",
+              "preview_order",
+              "place_order",
+              "track_order",
+              "cancel_order"
+            ]
+          },
+          "message": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "code",
+          "tool",
+          "message"
+        ],
+        "additionalProperties": false
+      }
+    }
+  ]
+}

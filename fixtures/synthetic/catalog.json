@@ -1,0 +1,27 @@
+{
+  "source": "synthetic",
+  "restaurants": [
+    {
+      "id": "kitchen-1", "name": "Test Kitchen", "city": "Test City",
+      "rating": 4.5, "distance_km": 3, "always_open": true,
+      "opens_at": null, "closes_at": null,
+      "dishes": [
+        {
+          "id": "A", "name": "Meal A", "cuisine": "Indian", "price_inr": 270,
+          "prep_minutes": 15, "available": true, "diet": "veg", "jain": null,
+          "contains": [], "free_from": ["peanuts"]
+        },
+        {
+          "id": "B", "name": "Meal B", "cuisine": "Indian", "price_inr": 240,
+          "prep_minutes": 15, "available": true, "diet": "veg", "jain": null,
+          "contains": [], "free_from": ["peanuts"]
+        },
+        {
+          "id": "C", "name": "Meal C", "cuisine": "Indian", "price_inr": 200,
+          "prep_minutes": 15, "available": true, "diet": "veg", "jain": null,
+          "contains": ["peanuts"], "free_from": []
+        }
+      ]
+    }
+  ]
+}

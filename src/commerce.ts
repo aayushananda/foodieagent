@@ -5,6 +5,7 @@ import { tools, type ToolName } from './contract.ts';
 import { transaction } from './db.ts';
 import { Problem } from './errors.ts';
 import { lockProfile } from './identity.ts';
+import { orderStatus, place, preview } from './orders.ts';
 import { databaseClock, type Clock } from './policy.ts';
 
 export class Commerce {
@@ -20,7 +21,7 @@ export class Commerce {
     if (!definition.inputSchema.safeParse(input).success) {
       throw new Problem('INVALID_INPUT', 'Check the tool input schema.', 400);
     }
-    return transaction(this.db, async db => {
+    const outcome = await transaction(this.db, async db => {
       const user = await lockProfile(db, owner);
       const run = async () => {
         switch (name) {
@@ -32,14 +33,24 @@ export class Commerce {
             return (await evaluate(db, this.clock, user, await readBasket(db, owner))).cart;
           case 'add_to_cart':
             return editBasket(db, this.clock, user, tools[name].inputSchema.parse(input));
-          default:
-            throw new Problem('NOT_IMPLEMENTED', 'This operation is pending.', 501);
+          case 'preview_order':
+            return preview(db, this.clock, user, tools[name].inputSchema.parse(input));
+          case 'place_order':
+            return place(db, this.clock, user, tools[name].inputSchema.parse(input));
+          case 'track_order':
+          case 'cancel_order':
+            return orderStatus(db, this.clock, owner, tools[name].inputSchema.parse(input).order_id,
+              name === 'cancel_order');
         }
       };
       // Validate the returned facts inside the same transaction as any effects.
-      const result = definition.outputSchema.safeParse(await run());
+      const value = await run();
+      if (value instanceof Problem) return value;
+      const result = definition.outputSchema.safeParse(value);
       if (!result.success) throw new Problem('INVALID_RESULT', 'Could not verify the result.', 500);
       return result.data;
     });
+    if (outcome instanceof Problem) throw outcome;
+    return outcome;
   }
 }

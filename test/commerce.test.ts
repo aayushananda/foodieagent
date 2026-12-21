@@ -7,7 +7,7 @@ import { searchInput, snapshot, tokenRequest, type SearchInput } from '../src/co
 import type { Principal } from '../src/identity.ts';
 
 const user: Principal = {
-  id: 'developer', city: 'Test City', diet: 'veg', allergens: ['peanuts'], budget_paise: 50_000,
+  id: 'developer', address: null, lat: 12.99, lng: 77.6, profile_revision: 0, city: 'Bengaluru', diet: 'veg', allergens: ['peanuts'], budget_paise: 50_000,
 };
 const meal: Candidate = {
   restaurant_id: 'unit', restaurant_name: 'Kitchen', city: user.city, rating: 4.5,

@@ -16,3 +16,5 @@ npm run setup
 ```
 
 The organizer archive SHA-256 is `c05d33d4d9099778d618b759b38c6c995690047e83b50cb12ba56ad35ce5c68f`. The importer pins the two JSON checksums and rejects drift. It never loads the intents. The private cluster uses peer auth and a Unix socket with TCP disabled.
+
+Identity migration applied. Twelve developer checks passed, including concurrent evaluation tokens, signup, incorrect password, session revocation and isolated profile edits. Each token has a 24-hour lifetime. Profile changes increment a revision. The real catalog routes are the next integration step.

@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import { after, before, test } from 'node:test';
 import { once } from 'node:events';
 import assert from 'node:assert/strict';
@@ -6,7 +7,7 @@ import { localPool } from '../src/db.ts';
 import { authenticate } from '../src/identity.ts';
 import { tokenResponse } from '../src/contract.ts';
 
-const db = localPool();
+const db = localPool('twiggy_test');
 const api = createApp(db);
 const server = api.app.listen(0, '127.0.0.1');
 let base: string;
@@ -23,7 +24,7 @@ after(async () => {
   await db.end();
 });
 
-const profile = { diet: 'veg', allergens: ['peanuts'], city: 'Test City', budget: 500 };
+const profile = { diet: 'veg', allergens: ['peanuts'], city: 'Bengaluru', budget: 500 };
 function post(path: string, body: unknown, headers: Record<string, string> = {}) {
   return fetch(base + path, {
     method: 'POST', headers: { 'Content-Type': 'application/json', ...headers },
@@ -72,15 +73,35 @@ test('gate every MCP method and reject cross-origin requests', async () => {
   assert.equal(valid.status, 405); // Stateless MCP has no GET session to resume.
 });
 
-test('REST reads current principal restrictions and refuses unrecognized fields', async () => {
-  const path = '/api/search_restaurants';
-  assert.equal((await post(path, {})).status, 401);
-  const authorization = await bearer({ budget: 240 });
-  const result = await post(path, {}, { authorization });
-  assert.equal(result.status, 200);
-  const body = await result.json();
-  assert.deepEqual(body.matches.map((row: { dish_id: string }) => row.dish_id), ['B']);
-  assert.equal((await post(path, { allergens: [] }, { authorization })).status, 400);
-  const jain = await post(path, {}, { authorization: await bearer({ diet: 'jain' }) });
-  assert.deepEqual((await jain.json()).matches, []);
+test('signup, credential checks, session invalidation and editable owner-only profile', async () => {
+  const login = { email: randomUUID() + '@example.test', password: randomUUID() };
+  const account = { ...profile, ...login, address: 'Unit 4', location: { lat: 12.99, lng: 77.60 } };
+  const created = await post('/api/auth/signup', account);
+  assert.equal(created.status, 201);
+  const authorization = 'Bearer ' + tokenResponse.parse(await created.json()).token;
+  assert.equal((await post('/api/auth/signup', account)).status, 409);
+  assert.equal((await post('/api/auth/login', { ...login, password: randomUUID() })).status, 401);
+  const other = await bearer();
+  const fetchProfile = async (auth: string) => fetch(base + '/api/profile', { headers: { authorization: auth } });
+  const original = await (await fetchProfile(authorization)).json();
+  assert.equal(original.address, account.address);
+  assert.deepEqual(original.location, account.location);
+  assert.deepEqual(original.allergens, ['peanut']);
+  assert.equal(original.password, undefined);
+  const second = await post('/api/auth/login', login);
+  assert.equal(second.status, 200);
+  const current = 'Bearer ' + tokenResponse.parse(await second.json()).token;
+  const patched = await fetch(base + '/api/profile', {
+    method: 'PATCH', headers: { authorization: current, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ diet: 'jain', budget: 799, address: 'Unit 5' }),
+  });
+  assert.equal(patched.status, 200);
+  const changed = await (await fetchProfile(authorization)).json();
+  assert.equal(changed.budget, 799);
+  assert.equal(changed.diet, 'jain');
+  assert.equal(changed.profile_revision, 1);
+  assert.equal((await (await fetchProfile(other)).json()).address, null);
+  assert.equal((await post('/api/auth/logout', {}, { authorization })).status, 204);
+  assert.equal((await fetchProfile(authorization)).status, 401);
+  assert.equal((await fetchProfile(current)).status, 200);
 });

@@ -1,8 +1,7 @@
 import { z } from 'zod';
 
-export const id = z.string().trim().min(1).max(128).regex(/^[^\0]+$/);
-export const inr = z.number().min(0).max(21_474_836.47).multipleOf(0.01);
-export const diet = z.enum(['veg', 'jain', 'eggetarian', 'nonveg']);
+import { id, inr, tokenRequest, tokenResponse } from './profile.ts';
+export { id, inr, tokenRequest, tokenResponse };
 export const labels = z.strictObject({
   diet: z.enum(['veg', 'egg', 'nonveg']).nullable(),
   jain: z.boolean().nullable(),
@@ -10,10 +9,6 @@ export const labels = z.strictObject({
   free_from: z.array(id),
 });
 
-export const tokenRequest = z.strictObject({
-  diet, allergens: z.array(id).max(64), city: id, budget: inr,
-});
-export const tokenResponse = z.strictObject({ token: z.string().min(1) });
 export const searchInput = z.strictObject({
   city: id.optional().describe('Defaults to the profile city.'),
   cuisine: id.optional(),

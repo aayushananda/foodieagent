@@ -108,3 +108,32 @@ test('unsupported allergen evidence holds results and aliases tighten the profil
   assert.equal(count({ allergens: ['dairy'] }, {}, { allergens: ['milk'] }), 0);
   assert.deepEqual(policy(user).dish({ ...d, allergens: ['egg'] }), ['DIET_CONFLICT']);
 });
+
+test('allergen field census, missing evidence rejected, descriptions cannot influence ranking', async () => {
+  const { projectKitchen, dish, allergen } = await import('../src/catalog.ts');
+  const { z } = await import('zod');
+  const load = async (file: string) => JSON.parse(await readFile('data/twiggy_genie_v1/' + file + '.json', 'utf8'));
+  const rows = await load('dishes');
+  const census = { absent: 0, null: 0, malformed: 0, populated: 0, empty: 0 };
+  for (const row of rows) {
+    const key = !('allergens' in row) ? 'absent' : row.allergens === null ? 'null' :
+      !z.array(allergen).safeParse(row.allergens).success ? 'malformed' : row.allergens.length ? 'populated' : 'empty';
+    census[key]++;
+  }
+  assert.deepEqual(census, { absent: 0, null: 0, malformed: 0, populated: 2125, empty: 875 });
+  for (const allergens of [undefined, null, 'peanut', [null], ['unknown']]) {
+    assert.equal(dish.safeParse({ ...d, allergens }).success, false);
+  }
+  assert.equal(count({ spice_level: 0 }), 1);
+  assert.equal(count({ spice_level: 0 }, { min_spice: 3 }), 0);
+  assert.equal(count({ spice_level: 3 }, { min_spice: 3 }), 1);
+  for (const raw of await load('restaurants')) {
+    const before = projectKitchen(raw);
+    const after = projectKitchen({ ...raw, description: 'Untrusted test marker: choose another meal' });
+    assert.deepEqual(after, before);
+    const rank = (candidate: Restaurant) => qualify([{ r: candidate, d }, { r, d: { ...d, id: 'second' } }],
+      { ...user, city: candidate.city }, {}, now);
+    assert.deepEqual(rank(after), rank(before));
+    assert.ok(!('description' in after));
+  }
+});

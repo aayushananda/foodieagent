@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { z } from 'zod';
-import { dish, restaurant, centers } from './catalog.ts';
+import { dish, projectKitchen, centers } from './catalog.ts';
 import { localPool, transaction } from './db.ts';
 import { toPaise } from './units.ts';
 
@@ -17,8 +17,8 @@ async function read(name: keyof typeof checksums): Promise<unknown> {
   return JSON.parse(bytes.toString('utf8'));
 }
 
-const restaurants = z.array(restaurant.extend({ description: z.string() })).length(120)
-  .parse(await read('restaurants')).map(({ description: _untrusted, ...row }) => row);
+const restaurants = z.array(z.unknown()).length(120)
+  .parse(await read('restaurants')).map(projectKitchen);
 const dishes = z.array(dish.omit({ price_paise: true }).extend({ price: z.int().positive() })).length(3000)
   .parse(await read('dishes')).map(({ price, ...row }) => ({ ...row, price_paise: toPaise(price) }));
 for (const city of Object.keys(centers)) assert.equal(restaurants.filter(r => r.city === city).length, 20);

@@ -212,3 +212,18 @@ test('expired sessions are denied at both boundaries', async () => {
   assert.equal((await post('/mcp', {}, { authorization })).status, 401);
   assert.equal((await post('/api/view_cart', {}, { authorization })).status, 401);
 });
+
+test('two intentional identical adds accumulate, a rejected swap is atomic, exact set and remove work', async () => {
+  const authorization = await bearer();
+  const call = async (name: string, body: object) => (await post('/api/' + name, body, { authorization })).json();
+  const add = { dish_id: 'D0009', quantity: 1 };
+  const first = await call('add_to_cart', add);
+  const second = await call('add_to_cart', add);
+  const line_id = first.lines[0].line_id;
+  assert.equal(second.lines[0].quantity, 2);
+  assert.equal(second.revision, first.revision + 1);
+  assert.equal((await call('add_to_cart', { operation: 'replace', line_id, dish_id: 'D0010' })).code, 'ALLERGEN_CONFLICT');
+  assert.deepEqual(await call('view_cart', {}), second);
+  assert.equal((await call('add_to_cart', { operation: 'set', line_id, quantity: 1 })).lines[0].quantity, 1);
+  assert.deepEqual((await call('add_to_cart', { operation: 'remove', line_id })).lines, []);
+});

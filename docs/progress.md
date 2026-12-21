@@ -40,3 +40,10 @@ node scripts/inspector.ts
 ```
 
 [Generated contract](schema.json) · [Policy](../src/policy.ts) · [Migrations](../migrations/) · [Developer tests](../test/)
+
+## Milestone 1 · Rechecked on feature/genie-checkout
+
+- Verified clean base 8b200d4, its 30 tests in place and from a clean Git archive with a fresh cluster, repeat seed with zero inserts, both SDK eras and Inspector CLI on the verified local 3100 listener. Live-clock Bengaluru search at spice 3+ returned R085/D2114 at ₹272 and 19 min among six options. Those are observations only.
+- Reviewed restaurant and dish names, cuisine and descriptions. Only the descriptions contained suspicious text. R007 and R077 attempt ranking manipulation, R023, R058 and R118 attempt address changes, R041, R096 and R111 claim prior authorization. Descriptions are dropped at a tested projection before storage. Names and cuisines are bounded, single-line data. Substituting descriptions preserved eligibility and ranking.
+- Census across 3,000 JSON dishes showed absent 0, null 0, malformed 0, empty 875, populated 2,125. The pack specifies lists and semicolon-separated CSV. Empty JSON arrays correspond to blank CSV cells. We interpret them as no recorded allergens within the seven catalog categories. Missing or malformed evidence fails import. No medical assurance. Spice 0 is preserved, a minimum of 3 includes 3–5 only.
+- Both TZ=UTC and TZ=Asia/Kolkata passed 33 tests including IST boundaries, lock-wait expiry, closing after preview, failed swap, two intentional adds and duplicate recovery. A real child HTTP process exited and restarted against twiggy_test with an injected clock. Verified all five states, cancellation before 60 seconds, competing attempts at the cutoff, later rejection and terminal retry. The brief gives no cancellation cutoff or time-of-day override. The live-clock positive ran while open. A live-clock overnight closure was not observed.

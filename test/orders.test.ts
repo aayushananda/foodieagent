@@ -3,9 +3,10 @@ import { after, test } from 'node:test';
 import { randomUUID } from 'node:crypto';
 import { Commerce } from '../src/commerce.ts';
 import { Problem } from '../src/errors.ts';
-import { authenticate, issueToken, updateProfile } from '../src/identity.ts';
+import { authenticate, issueToken, lockProfile, updateProfile } from '../src/identity.ts';
 import { localPool } from '../src/db.ts';
 import { highValue } from '../src/policy.ts';
+import { place } from '../src/orders.ts';
 import { tools, type ToolName } from '../src/contract.ts';
 
 const db = localPool('twiggy_test');
@@ -202,4 +203,61 @@ test('waiting for a catalog lock cannot extend a quote lifetime', async () => {
     await locker.query('ROLLBACK');
     locker.release();
   }
+});
+
+test('exactly INR 2000 bypasses step-up only when within the profile cap', async () => {
+  const a = await shopper(2000);
+  const cart = await a.call('add_to_cart', { dish_id: 'D1354', quantity: 20 });
+  assert.equal(cart.total_inr, 2000);
+  assert.equal(cart.requires_extra_confirmation, false);
+  const quote = await a.preview();
+  assert.equal((await a.place(quote.confirmation_id)).status, 'PLACED');
+});
+
+test('one trip uses max prep and order retains its private destination across profile edits', async () => {
+  const a = await shopper(2000);
+  const address = 'Private test marker ' + randomUUID();
+  const location = { lat: 13.04221, lng: 77.61355 };
+  await updateProfile(db, a.owner, { address, location });
+  await a.add(2);
+  const basket = await a.call('add_to_cart', { dish_id: 'D0009', quantity: 1 });
+  assert.equal(basket.lines.length, 2);
+  assert.equal(basket.total_inr, 914);
+  assert.equal(basket.distance_km, 0);
+  assert.equal(basket.eta_minutes, Math.max(...basket.lines.map(line => line.prep_minutes)));
+  await assert.rejects(a.call('preview_order', { exclude_allergens: ['tree_nuts'] }),
+    { code: 'ALLERGEN_CONFLICT' });
+  const quote = await a.preview();
+  const order = await a.place(quote.confirmation_id);
+  await updateProfile(db, a.owner, { city: 'Pune', address: 'Different address' });
+  const tracked = await a.call('track_order', { order_id: order.order_id });
+  assert.deepEqual(tracked, order);
+  assert.ok(!JSON.stringify([basket, quote, order, tracked]).includes(address));
+  const { rows: [stored] } = await db.query(`
+    SELECT q.profile_snapshot FROM quotes q JOIN orders o USING(confirmation_id)
+    WHERE o.order_id=$1`, [order.order_id]);
+  assert.equal(stored.profile_snapshot.address, address);
+  assert.deepEqual(stored.profile_snapshot.location, location);
+});
+
+test('price and label drift are rechecked at placement, without touching the official catalog', async () => {
+  const a = await shopper();
+  const cart = await a.add();
+  const { confirmation_id } = await a.preview();
+  const client = await db.connect();
+  try {
+    await client.query('BEGIN');
+    const profile = await lockProfile(client, a.owner);
+    const tryPlace = () => place(client, async () => new Date(start), profile, { confirmation_id });
+    await client.query("CREATE TEMP TABLE dishes AS SELECT * FROM public.dishes WHERE id='D0001'");
+    await client.query('UPDATE pg_temp.dishes SET price_paise=price_paise+1');
+    await assert.rejects(tryPlace(), { code: 'TERMS_CHANGED' });
+    await client.query("UPDATE pg_temp.dishes SET allergens=ARRAY['peanut']");
+    await assert.rejects(tryPlace(), { code: 'ALLERGEN_CONFLICT' });
+  } finally {
+    await client.query('ROLLBACK');
+    client.release();
+  }
+  assert.equal(await a.count(), 0);
+  assert.deepEqual(await a.call('view_cart'), cart);
 });

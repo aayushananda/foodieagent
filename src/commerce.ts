@@ -1,3 +1,4 @@
+import type { z } from 'zod';
 import type { Pool } from 'pg';
 import { editBasket, evaluate, readBasket } from './cart.ts';
 import { menu, search } from './browse.ts';
@@ -18,28 +19,31 @@ export class Commerce {
 
   async execute(name: ToolName, owner: string, input: unknown) {
     const definition = tools[name];
-    if (!definition.inputSchema.safeParse(input).success) {
-      throw new Problem('INVALID_INPUT', 'Check the tool input schema.', 400);
-    }
+    const parse = <T>(schema: z.ZodType<T>) => {
+      const parsed = schema.safeParse(input);
+      if (!parsed.success) throw new Problem('INVALID_INPUT', 'Check the tool input schema.', 400);
+      return parsed.data;
+    };
     const outcome = await transaction(this.db, async db => {
       const user = await lockProfile(db, owner);
       const run = async () => {
         switch (name) {
           case 'search_restaurants':
-            return search(db, this.clock, user, tools[name].inputSchema.parse(input));
+            return search(db, this.clock, user, parse(tools[name].inputSchema));
           case 'get_menu':
-            return menu(db, this.clock, user, tools[name].inputSchema.parse(input).restaurant_id);
+            return menu(db, this.clock, user, parse(tools[name].inputSchema).restaurant_id);
           case 'view_cart':
+            parse(tools[name].inputSchema);
             return (await evaluate(db, this.clock, user, await readBasket(db, owner))).cart;
           case 'add_to_cart':
-            return editBasket(db, this.clock, user, tools[name].inputSchema.parse(input));
+            return editBasket(db, this.clock, user, parse(tools[name].inputSchema));
           case 'preview_order':
-            return preview(db, this.clock, user, tools[name].inputSchema.parse(input));
+            return preview(db, this.clock, user, parse(tools[name].inputSchema));
           case 'place_order':
-            return place(db, this.clock, user, tools[name].inputSchema.parse(input));
+            return place(db, this.clock, user, parse(tools[name].inputSchema));
           case 'track_order':
           case 'cancel_order':
-            return orderStatus(db, this.clock, owner, tools[name].inputSchema.parse(input).order_id,
+            return orderStatus(db, this.clock, owner, parse(tools[name].inputSchema).order_id,
               name === 'cancel_order');
         }
       };

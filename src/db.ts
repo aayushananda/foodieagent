@@ -10,7 +10,7 @@ export function localPool(database: 'twiggy' | 'twiggy_test' = 'twiggy') {
     database,
     user: userInfo().username,
     ssl: false,
-    password: () => { throw new Error("Twiggy requires local peer authentication"); },
+    password: () => { throw new Error('Twiggy requires local peer authentication'); },
     connectionTimeoutMillis: 3000,
     options: '-c search_path=public',
   });

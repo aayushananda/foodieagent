@@ -187,3 +187,28 @@ test('SDK on both protocol versions discovers and exercises all eight tools over
   const runs = await sdkCheck(base);
   assert.equal(runs.length, 2);
 });
+
+test('catalog coverage by city, diet and fixed-time opening status', async () => {
+  for (const city of ['Bengaluru', 'Mumbai', 'Hyderabad', 'Delhi', 'Chennai', 'Pune']) {
+    const authorization = await bearer({ city, diet: 'jain' });
+    const result = await post('/api/search_restaurants', { limit: 50 }, { authorization });
+    const page = await result.json();
+    assert.ok(page.matches.length > 0);
+    for (const dish of page.matches) {
+      assert.equal(dish.city, city);
+      assert.equal(dish.is_open, true);
+      assert.equal(dish.jain_friendly, true);
+      assert.equal(dish.veg_type, 'veg');
+      assert.ok(!dish.allergens.includes('peanut'));
+    }
+  }
+});
+
+test('expired sessions are denied at both boundaries', async () => {
+  const authorization = await bearer();
+  const session = await authenticate(db, authorization);
+  assert.ok(session);
+  await db.query('UPDATE sessions SET expires_at=clock_timestamp() WHERE principal_id=$1', [session.principal.id]);
+  assert.equal((await post('/mcp', {}, { authorization })).status, 401);
+  assert.equal((await post('/api/view_cart', {}, { authorization })).status, 401);
+});

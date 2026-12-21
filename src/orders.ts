@@ -5,12 +5,12 @@ import { evaluate, readBasket, requireEligible } from './cart.ts';
 import type { Cart, Constraints, placeInput } from './contract.ts';
 import { Problem } from './errors.ts';
 import type { Clock } from './policy.ts';
-import type { Principal } from './profile.ts';
+import { publicProfile, type Principal } from './profile.ts';
 
 type Placement = z.infer<typeof placeInput>;
 type Quote = {
   confirmation_id: string; terms: Cart; constraints_json: Constraints;
-  expires_at: Date; challenge_id: string | null;
+  expires_at: Date; challenge_id: string | null; profile_snapshot: ReturnType<typeof publicProfile> | null;
 };
 type Order = { order_id: string; terms: Cart; placed_at: Date; cancelled_at: Date | null };
 
@@ -20,9 +20,9 @@ export async function preview(db: PoolClient, clock: Clock, user: Principal, con
   const { cart, now } = state;
   const expires = new Date(now.getTime() + 300_000);
   const { rows: [quote] } = await db.query(`
-    INSERT INTO quotes (owner,cart_id,revision,terms,constraints_json,expires_at)
-    VALUES ($1,$2,$3,$4,$5,$6) RETURNING confirmation_id`,
-  [user.id, cart.cart_id, cart.revision, cart, constraints, expires]);
+    INSERT INTO quotes (owner,cart_id,revision,terms,constraints_json,expires_at,profile_snapshot)
+    VALUES ($1,$2,$3,$4,$5,$6,$7) RETURNING confirmation_id`,
+  [user.id, cart.cart_id, cart.revision, cart, constraints, expires, publicProfile(user)]);
   return { ...cart, confirmation_id: quote.confirmation_id, expires_at: expires.toISOString(), constraints };
 }
 
@@ -68,7 +68,8 @@ export async function place(db: PoolClient, clock: Clock, user: Principal, input
   }
   const basket = await readBasket(db, user.id);
   if (basket.cart_id !== quote.terms.cart_id || basket.revision !== quote.terms.revision ||
-      user.profile_revision !== quote.terms.profile_revision) {
+      user.profile_revision !== quote.terms.profile_revision ||
+      !isDeepStrictEqual(publicProfile(user), quote.profile_snapshot)) {
     throw new Problem('STALE_PREVIEW', 'Basket or profile changed. Preview again.');
   }
   const state = await evaluate(db, clock, user, basket, quote.constraints_json);
@@ -78,17 +79,13 @@ export async function place(db: PoolClient, clock: Clock, user: Principal, input
   if (!isDeepStrictEqual(cart, quote.terms)) {
     throw new Problem('TERMS_CHANGED', 'Price, availability or delivery terms changed. Preview again.');
   }
-  if (cart.requires_extra_confirmation && !quote.challenge_id) {
+  if (cart.requires_extra_confirmation && (!quote.challenge_id ||
+      (!input.challenge_id && input.acknowledged_total_inr === undefined))) {
     const { rows: [challenge] } = await db.query(`
-      UPDATE quotes SET challenge_id=gen_random_uuid() WHERE owner=$1 AND confirmation_id=$2
+      UPDATE quotes SET challenge_id=coalesce(challenge_id, gen_random_uuid()) WHERE owner=$1 AND confirmation_id=$2
       RETURNING challenge_id`, keys);
     return new Problem('EXTRA_CONFIRMATION_REQUIRED', 'Ask the user to confirm the exact total again.', 409, {
       challenge_id: challenge.challenge_id, total_inr: cart.total_inr, expires_at: quote.expires_at.toISOString(),
-    });
-  }
-  if (cart.requires_extra_confirmation && !input.challenge_id && input.acknowledged_total_inr === undefined) {
-    return new Problem('EXTRA_CONFIRMATION_REQUIRED', 'Ask the user to confirm the exact total again.', 409, {
-      challenge_id: quote.challenge_id, total_inr: cart.total_inr, expires_at: quote.expires_at.toISOString(),
     });
   }
   checkAcknowledgement(quote, input);

@@ -7,7 +7,8 @@ const { app, close } = createApp(db);
 db.on('error', () => console.error('Lost an idle database connection.'));
 try {
   const check = await db.query(`SELECT (SELECT count(*) FROM restaurants) = 120 AND
-    (SELECT count(*) FROM dishes) = 3000 AND to_regclass('orders') IS NOT NULL AS ready`);
+    (SELECT count(*) FROM dishes) = 3000 AND to_regclass('orders') IS NOT NULL AND
+    EXISTS (SELECT FROM migrations WHERE file='005_private_terms.sql') AS ready`);
   if (!check.rows[0]?.ready) throw new Error('Run npm run setup before starting Twiggy.');
   const server = app.listen(3100, '127.0.0.1');
   await once(server, 'listening');

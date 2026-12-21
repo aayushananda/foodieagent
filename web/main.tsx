@@ -40,6 +40,7 @@ function Chat({ profile, refresh, logout }: { profile: Profile; refresh: () => P
   const [notice, setNotice] = useState('');
   const [text, setText] = useState('');
   const [pending, setPending] = useState('');
+  const [reply, setReply] = useState('');
   const [sheet, setSheet] = useState<'profile' | 'basket'>();
   const [calls, setCalls] = useState<Tool[]>([]);
   const input = useRef<HTMLInputElement>(null);
@@ -109,10 +110,11 @@ function Chat({ profile, refresh, logout }: { profile: Profile; refresh: () => P
     if (!message.trim() || !view || disabled || lock.current) return;
     generation.current++;
     lock.current = true;
-    setPending(message); setText(''); setNotice(''); setCalls([]); setSheet(undefined); setEditing(false);
+    setPending(message); setReply(''); setText(''); setNotice(''); setCalls([]); setSheet(undefined); setEditing(false);
     try {
       const next = await streamTurn(message, view.version, tool => setCalls(prev => tool.status === 'working'
-        ? [...prev, tool] : [...prev.slice(0,-1), tool]));
+        ? [...prev, tool] : [...prev.slice(0,-1), tool]),
+        cart => setView(old => old && { ...old, cart, quote: undefined, pending: undefined }), setReply);
       setLocal(prev => ({ ...prev, [next.version]: message }));
       setNotice('');
       setView(next);
@@ -152,7 +154,7 @@ function Chat({ profile, refresh, logout }: { profile: Profile; refresh: () => P
               </div>;
             })}
             {pending && <><div className="turn user"><div>{pending}</div></div>
-              <div className="turn genie"><Avatar/><span className="working">Checking…</span></div></>}
+              <div className="turn genie"><Avatar/>{reply || <span className="working">Checking…</span>}</div></>}
             {calls.length > 0 && <details className="trace"><summary>Tool activity · {calls.length}<ChevronDown/></summary>
               {calls.map((call,i) => <div key={i} className="between"><code>{call.tool}</code><span>{call.status}</span></div>)}</details>}
             {!pending && <>

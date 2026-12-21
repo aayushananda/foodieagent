@@ -61,6 +61,14 @@ async function exercise(origin: string, token: string, other: string, version: '
     }
     const empty = await call('view_cart');
     assert.equal(empty.lines.length, 0);
+    const kitchens: { city: string; id: string; is_open: boolean }[] =
+      JSON.parse(await readFile('data/twiggy_genie_v1/restaurants.json', 'utf8'));
+    const disabled = kitchens.find(k => k.city === profile.city && !k.is_open);
+    assert.ok(disabled);
+    const closed = await call('get_menu', { restaurant_id: disabled.id });
+    assert.equal(closed.is_open, false);
+    assert.ok(closed.dishes.every(dish => !dish.eligible && dish.issues.includes('RESTAURANT_CLOSED')));
+    assert.equal((await call('search_restaurants', { restaurant_id: disabled.id })).total_matches, 0);
     const data = await call('search_restaurants', filters);
     assert.deepEqual(data, await post(origin, '/api/search_restaurants', filters, token));
     assert.deepEqual(await call('view_cart'), empty);
@@ -107,7 +115,7 @@ async function exercise(origin: string, token: string, other: string, version: '
       confirmation_id: high.confirmation_id, challenge_id: extra.challenge_id, acknowledged_total_inr: 2058,
     });
     assert.equal((await call('cancel_order', { order_id: confirmed.order_id })).status, 'CANCELLED');
-    return { version, tools: listing.tools.length, matches: data.total_matches, restaurant: match.restaurant_id,
+    return { version, tools: listing.tools.length, closed: disabled.id, matches: data.total_matches, restaurant: match.restaurant_id,
       dish: match.dish_id, inr: match.total_inr, eta: match.eta_minutes, orders: 'ordinary and high-value cancelled' };
   } finally {
     await client.close();

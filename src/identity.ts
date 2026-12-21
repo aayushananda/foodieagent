@@ -2,6 +2,7 @@ import { randomBytes, scrypt, timingSafeEqual } from 'node:crypto';
 import type { Pool, PoolClient } from 'pg';
 import type { z } from 'zod';
 import { centers } from './catalog.ts';
+import { digest } from './authority.ts';
 import { transaction } from './db.ts';
 import { Problem } from './errors.ts';
 import {
@@ -13,7 +14,6 @@ import { toPaise } from './units.ts';
 export type { Principal };
 export { principalSchema };
 export const profileColumns = 'id, diet, allergens, city, budget_paise, address, lat, lng, profile_revision';
-import { digest } from './authority.ts';
 
 // Bound scrypt memory even when the client disconnects mid-request.
 let active = 0;

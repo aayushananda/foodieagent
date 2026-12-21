@@ -12,6 +12,11 @@ try {
     const state = await client.say(text);
     console.log({ ms: Math.round(performance.now() - start), tools: client.tools, reply: state.message,
       choices: state.choices.map(m => [m.name, m.total, m.eta]), total: state.cart.total, order: state.order?.status });
+    if (online && (initial.provider === 'Model unavailable' || state.message?.includes('model did not respond'))) {
+      console.error('BLOCKED · Check authorized provider access and verified free pilot allowance.');
+      process.exitCode = 2;
+      break;
+    }
   }
 } finally {
   await client.request('auth/logout', {});

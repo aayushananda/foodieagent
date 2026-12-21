@@ -39,8 +39,14 @@ export class Commerce {
             return (await evaluate(db, this.clock, user, await readBasket(db, owner))).cart;
           case 'add_to_cart':
             return editBasket(db, this.clock, user, parse(tools[name].inputSchema), guard);
-          case 'preview_order':
-            return preview(db, this.clock, user, parse(tools[name].inputSchema), !!grant);
+          case 'preview_order': {
+            const quote = await preview(db, this.clock, user, parse(tools[name].inputSchema), !!grant);
+            if (quote.lines.some(line => line.spice_level < (guard.min_spice ?? 0) ||
+                line.spice_level > (guard.max_spice ?? 5))) {
+              throw new Problem('SPICE_CONFLICT', 'Spice level outside request.');
+            }
+            return quote;
+          }
           case 'place_order':
             return place(db, this.clock, user, parse(tools[name].inputSchema), !!grant);
           case 'track_order':

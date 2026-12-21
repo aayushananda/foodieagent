@@ -9,16 +9,21 @@ import { testProvider } from '../scripts/test-provider.ts';
 import { WebClient } from '../scripts/web-client.ts';
 import { authenticate } from '../src/identity.ts';
 
-export async function harness(opts: { provider?: Provider; hooks?: Hooks; synthetic?: boolean; budget?: number } = {}) {
+export async function harness(opts: { provider?: Provider; hooks?: Hooks; synthetic?: boolean; copy?: boolean; budget?: number; instant?: Date } = {}) {
   const db = localPool('twiggy_test');
   const schema = 'case_' + randomUUID().replaceAll('-', '');
-  if (opts.synthetic) {
+  if (opts.synthetic || opts.copy) {
     // Separate schema and pool for each fixture. No shared catalog rows change.
     db.options.options = '-c search_path=' + schema;
     await db.query('CREATE SCHEMA ' + schema);
     for (const name of (await readdir('migrations')).sort()) {
       await db.query(await readFile('migrations/' + name, 'utf8'));
     }
+  }
+  if (opts.copy) {
+    await db.query('INSERT INTO restaurants SELECT * FROM public.restaurants');
+    await db.query('INSERT INTO dishes SELECT * FROM public.dishes');
+  } else if (opts.synthetic) {
     const bytes = await readFile('fixtures/synthetic/catalog.json', 'utf8');
     const kitchen = JSON.parse(bytes).restaurants[0];
     const lat = 12.968013 + (kitchen.distance_km - 1e-9) * 180 / (Math.PI * 6371);
@@ -29,7 +34,7 @@ export async function harness(opts: { provider?: Provider; hooks?: Hooks; synthe
         [meal.id, meal.name, meal.contains.length ? ['peanut'] : [], meal.price_inr * 100, meal.prep_minutes]);
     }
   }
-  const instant = new Date('2026-12-21T19:30:00+05:30');
+  const instant = opts.instant ?? new Date('2026-12-21T19:30:00+05:30');
   const { app, close } = createApp(db, async () => instant, opts.provider ?? testProvider, opts.hooks);
   const server = app.listen(0, '127.0.0.1');
   await once(server, 'listening');
@@ -47,7 +52,7 @@ export async function harness(opts: { provider?: Provider; hooks?: Hooks; synthe
   async function cleanup() {
     server.close();
     await close();
-    if (opts.synthetic) await db.query('DROP SCHEMA ' + schema + ' CASCADE');
+    if (opts.synthetic || opts.copy) await db.query('DROP SCHEMA ' + schema + ' CASCADE');
     await db.end();
   }
   return { db, web, credentials, owner, token, effects, cleanup, port: address.port };

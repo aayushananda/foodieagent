@@ -10,6 +10,10 @@ import type { ModelRequest } from '../src/genie/provider.ts';
 
 const meal = 'Find me a spicy vegetarian meal under ₹300 in 30 minutes, no peanuts';
 test('authenticated search, displayed option, hypothetical, edit and privacy at every public boundary', async t => {
+  const logs: unknown[][] = [];
+  for (const key of ['error','warn','log','info','debug'] as const) {
+    t.mock.method(console, key, (...args: unknown[]) => { logs.push(args); });
+  }
   const payloads: ModelRequest[] = [];
   const { web, cleanup, effects, token, db, owner } = await harness({ provider: {
     label: 'Test provider', async propose(req) { payloads.push(req); return testProvider.propose(req, 'test'); },
@@ -25,6 +29,8 @@ test('authenticated search, displayed option, hypothetical, edit and privacy at 
   assert.equal(quoted.quote?.lines[0]?.name, selected.name);
   const { rows: [stored] } = await db.query('SELECT confirmation_id FROM quotes WHERE owner=$1', [owner]);
   const wire = web.wire;
+  assert.ok(wire.indexOf('event: basket') >= 0 && wire.indexOf('event: basket') < wire.indexOf('preview_order'));
+  assert.ok(wire.indexOf('event: reply') >= 0 && wire.indexOf('event: reply') < wire.indexOf('event: state'));
   const hypothetical = await web.say('what if I doubled it?');
   assert.match(hypothetical.message!, /unchanged/);
   assert.deepEqual(hypothetical.cart, quoted.cart);
@@ -32,7 +38,7 @@ test('authenticated search, displayed option, hypothetical, edit and privacy at 
   const edited = await web.say('Yes, but make it two');
   assert.equal(edited.order, undefined);
   assert.equal((await effects()).orders, 0);
-  const all = JSON.stringify([payloads, wire, web.wire, await web.read()]);
+  const all = JSON.stringify([payloads, wire, web.wire, await web.read(), logs]);
   for (const marker of ['private-location-marker','private-prompt-marker', token, stored.confirmation_id,
     'challenge_id', 'confirmation_id', 'structuredContent', 'password', 'Bearer ', 'reasoning']) {
     assert.ok(!all.includes(marker), 'sensitive value crossed a boundary');
@@ -56,6 +62,9 @@ test('one replayed approval, lost response, two tabs, revoked and foreign web se
     body: JSON.stringify(body),
   });
   const grant = await store.permit({ owner, token }, quoted.version, 'view_cart', {}, {});
+  for (const route of ['/api/profile', '/api/profile/', '/API/PROFILE']) {
+    assert.equal((await fetch(web.origin + route, { headers: { Authorization: 'Bearer ' + grant } })).status, 403);
+  }
   assert.equal((await direct('/api/place_order', grant, args)).status, 403);
   assert.equal((await direct('/api/place_order', token, args)).status, 401);
   const login = await fetch(web.origin + '/api/auth/login', {
@@ -111,7 +120,7 @@ test('injected description and adversarial proposals cannot change selection, fo
 test('model timeout after a committed add never repeats it or invents a preview', async t => {
   const { web, cleanup, effects } = await harness({ provider: {
     label: 'Timeout test provider', async propose(req) {
-      if (req.functions[0]!.name === 'preview_order') throw new Error('private-provider-marker');
+      if (req.functions[0]!.name === 'preview_order') return new Promise<never>(() => {});
       return testProvider.propose(req, 'test');
     },
   } });
@@ -247,4 +256,78 @@ test('a new exclusion survives a rejected swap and blocks re-preview without cha
   assert.equal((await web.say('preview')).quote, undefined);
   assert.equal((await web.say('yes')).order, undefined);
   assert.deepEqual(await effects(), { orders: 0, edits: 1, quotes: 1 });
+});
+
+test('mixed unknown evidence stays private and blocks checkout until explicitly cleared', async t => {
+  const sent: string[] = [];
+  const { web, cleanup, effects } = await harness({ synthetic: true, provider: {
+    ...testProvider, async propose(req) { sent.push(req.intent); return testProvider.propose(req, 'offline'); },
+  } });
+  t.after(cleanup);
+  await web.say('find meals');
+  const first = await web.say('the second one');
+  const changed = await web.say('make it two, no peanuts and sesame');
+  assert.deepEqual(changed.cart, first.cart);
+  assert.match(changed.message!, /cannot verify/);
+  assert.equal((await web.say('yes')).order, undefined);
+  assert.equal((await web.say('preview')).quote, undefined);
+  await web.say('find meals without private_marker');
+  assert.ok(!JSON.stringify(sent).includes('private_marker'));
+  await web.say('Reset chat exclusions');
+  assert.equal((await web.say('Preview')).quote?.total, 270);
+  assert.deepEqual(await effects(), { orders: 0, edits: 1, quotes: 2 });
+});
+
+test('changed spice constraint blocks stale basket preview, clarification keeps displayed options', async t => {
+  const { web, cleanup, effects } = await harness({ synthetic: true });
+  t.after(cleanup);
+  const page = await web.say('find spicy meals');
+  const clarification = await web.say('the first or second one');
+  assert.deepEqual(clarification.choices, page.choices);
+  assert.equal((await web.say('the second one')).quote?.total, 270);
+  const mild = await web.say('swap it for something less spicy');
+  assert.equal(mild.choices.length, 0);
+  assert.equal((await web.say('preview')).quote, undefined);
+  assert.equal((await web.say('yes')).order, undefined);
+  assert.deepEqual(await effects(), { orders: 0, edits: 1, quotes: 1 });
+});
+
+test('closing the actual SSE body during placement does not resubmit the event on reconnect', async t => {
+  const { web, effects, cleanup } = await harness({ synthetic: true });
+  t.after(cleanup);
+  await web.say('Find meals');
+  const quote = await web.say('the second one');
+  const event = { id: randomUUID(), version: quote.version, text: 'Yes, place that order' };
+  const response = await web.request('genie/turn', event);
+  const reader = response.body!.pipeThrough(new TextDecoderStream()).getReader();
+  let events = '';
+  while (!events.includes('"tool":"place_order","status":"working"')) {
+    const frame = await reader.read();
+    assert.equal(frame.done, false);
+    events += frame.value;
+  }
+  await reader.cancel();
+  let restored = await web.read();
+  for (let i = 0; i < 25 && restored.busy; i++) {
+    await new Promise(resolve => setTimeout(resolve, 80));
+    restored = await web.read();
+  }
+  assert.equal(restored.order?.total, 270);
+  assert.equal((await web.read()).order?.id, restored.order.id);
+  assert.deepEqual(await effects(), { orders: 1, edits: 1, quotes: 1 });
+});
+
+test('clarifying a replacement retains the requested operation and quantity', async t => {
+  const { web, cleanup, effects } = await harness({ synthetic: true });
+  t.after(cleanup);
+  await web.say('Find meals');
+  await web.say('The second one');
+  await web.say('Show more options');
+  const clarify = await web.say('Swap it for two of those');
+  assert.match(clarify.message!, /Which displayed/);
+  assert.equal(clarify.cart.total, 270);
+  const selected = await web.say('The first one');
+  assert.equal(selected.quote?.total, 480);
+  assert.equal(selected.cart.lines.length, 1);
+  assert.deepEqual(await effects(), { orders: 0, edits: 2, quotes: 2 });
 });

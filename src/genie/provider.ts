@@ -12,7 +12,17 @@ export type Provider = {
   label: string;
   propose: (request: ModelRequest, scenario: string) => Promise<Proposal>;
 };
-const instruction = 'You are a food ordering planner. Pick one available function to implement the supplied structured user intent. Copy only the stated parameters. Never assume approval, add fields, change quantities or substitute dishes. Return one local function call, no prose.';
+// Only normalized user constraints and the selected public dish ID may leave the server.
+// Keep function arguments, internal line handles and consent under independent controller checks.
+export const meanings = {
+  query: 'meal to look for', cuisine: 'cuisine requested', quantity: 'number of portions',
+  limit: 'maximum suggestions to show', min_spice: 'spice level at least', max_spice: 'spice level at most',
+  under_inr: 'total strictly below this many rupees', max_price_inr: 'total at most this many rupees',
+  max_eta_minutes: 'deliver within this many minutes', veg_only: 'vegetarian only', jain_only: 'Jain only',
+  exclude_allergens: 'avoid these allergens', operation: 'requested change', dish_id: 'selected dish code',
+  switch_restaurant: 'user requested switching kitchens',
+} as const;
+const instruction = 'Translate the user request into a single local function call using the supplied schema. Map each stated requirement to its matching parameter. Omit unstated options and defaults, including operation for a simple addition. The server binds any required basket line. Never assume approval, change quantities or substitute dishes. Return no prose.';
 const unavailable = () => new Problem('PROVIDER_UNAVAILABLE', 'Model unavailable.');
 
 // Local pilot accounting, one process. Reserve pessimistically before sending,
@@ -22,8 +32,10 @@ type Entry = { scenario: string; reserved: number; used?: number; throttle?: boo
 function reserve(scenario: string, bytes: number) {
   const entries: Entry[] = existsSync(file) ? readFileSync(file, 'utf8').trim().split('\n').map(row => JSON.parse(row)) : [];
   const id = createHash('sha256').update(scenario).digest('hex');
-  const allowance = Math.min(25, Math.floor(Number(process.env.LLM_REMAINING_REQUESTS) / 2));
-  const tokens = Math.floor(Number(process.env.LLM_REMAINING_TOKENS) / 2);
+  const remaining = [Number(process.env.LLM_REMAINING_REQUESTS), Number(process.env.LLM_REMAINING_TOKENS)];
+  if (!remaining.every(n => Number.isSafeInteger(n) && n > 0)) throw unavailable();
+  const allowance = Math.min(25, Math.floor(remaining[0]! / 2));
+  const tokens = Math.floor(remaining[1]! / 2);
   const count = entries.filter(row => row.reserved > 0).length;
   const reserved = bytes + 2048;
   if (!(count < allowance && entries.reduce((n, row) => n + row.reserved, reserved) <= tokens) ||
@@ -85,9 +97,15 @@ export async function proposal(api: Gateway, provider: Provider, owner: string, 
   const schema = api.schemas.get(action);
   if (!schema) throw unavailable();
   const task = action === 'search_restaurants' ? 'Find matching meals' :
-    action === 'add_to_cart' ? 'Edit the selected basket line' : 'Review the basket';
+    action === 'add_to_cart' ? ('operation' in args ? 'Edit the selected basket line' : 'Add this selection') :
+    'Review the basket';
+  const requirements = Object.fromEntries(Object.entries(args).map(([key, value]) => {
+    const meaning = meanings[key as keyof typeof meanings];
+    if (!meaning) throw unavailable();
+    return [meaning, value];
+  }));
   const request: ModelRequest = {
-    intent: JSON.stringify({ task, parameters: args }), functions: [{ name: action, parameters: schema }],
+    intent: JSON.stringify({ task, requirements }), functions: [{ name: action, parameters: schema }],
   };
   let answer: Proposal;
   let timer: NodeJS.Timeout | undefined;

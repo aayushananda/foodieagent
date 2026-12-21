@@ -22,7 +22,8 @@ export async function api<T>(path: string, data?: object, method?: string): Prom
   const res = await request(path, data, method);
   return res.status === 204 ? undefined as T : res.json();
 }
-export async function streamTurn(text: string, version: number, onTool: (event: Tool) => void) {
+export async function streamTurn(text: string, version: number, onTool: (event: Tool) => void,
+                                 onCart: (cart: View['cart']) => void, onReply: (text: string) => void) {
   const res = await request('genie/turn', { id: crypto.randomUUID(), text, version });
   const stream = res.body!.pipeThrough(new TextDecoderStream()).getReader();
   let buffer = '';
@@ -38,6 +39,8 @@ export async function streamTurn(text: string, version: number, onTool: (event: 
       if (!data?.startsWith('data: ')) continue;
       const body = JSON.parse(data.slice(6));
       if (event === 'event: tool') onTool(body);
+      if (event === 'event: basket') onCart(body);
+      if (event === 'event: reply') onReply(body.text);
       if (event === 'event: state') result = body;
     }
   }

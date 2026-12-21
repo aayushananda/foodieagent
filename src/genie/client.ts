@@ -5,7 +5,7 @@ import type { Guard } from '../authority.ts';
 import type { Conversations, Result, Session } from './store.ts';
 
 export type Progress = (tool: ToolName, status: 'working' | 'done' | 'blocked' | 'uncertain') => void;
-export type Hooks = { afterResponse?: (name: ToolName) => void };
+export type Hooks = { onCall?: (name: ToolName) => void; afterResponse?: (name: ToolName) => void };
 
 export class Gateway {
   private url: URL;
@@ -41,6 +41,7 @@ export class Gateway {
       if (!this.schemas.size) {
         for (const tool of (await client.listTools()).tools) this.schemas.set(tool.name, tool.inputSchema);
       }
+      this.hooks?.onCall?.(name);
       const result = await client.callTool({ name, arguments: parsed }, { timeout: 10_000 });
       const data = result.structuredContent;
       if (result.isError) {

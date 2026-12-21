@@ -2,7 +2,7 @@ import type { Cart, Edit, SearchInput } from '../contract.ts';
 import { Problem } from '../errors.ts';
 import type { Principal } from '../profile.ts';
 import { Gateway, type Progress, type Hooks } from './client.ts';
-import { binding, cap, current, limits, parseIntent } from './intent.ts';
+import { binding, cap, current, limits, parseIntent, unverified } from './intent.ts';
 import { proposal, type Provider } from './provider.ts';
 import { Conversations, stale, type Session, type State, type Write, type Result } from './store.ts';
 
@@ -37,6 +37,13 @@ function visible(cart: Cart) {
     })),
   };
 }
+function publicOrder(order: Result<'track_order'>) {
+  return { ...visible(order), id: order.order_id, status: order.status, placed: order.placed_at, canCancel: order.can_cancel };
+}
+type Stream = {
+  basket: (cart: ReturnType<typeof visible>) => void;
+  reply: (text: string) => void;
+};
 
 export class Controller {
   private store: Conversations;
@@ -48,9 +55,17 @@ export class Controller {
     this.hooks = hooks;
   }
 
+  async progress(session: Session, port: number) {
+    const { state, version } = await this.store.read(session.owner);
+    const latest = state.orders?.at(-1);
+    if (!latest) return;
+    const api = new Gateway(port, this.store, session, version, () => {}, this.hooks);
+    return publicOrder(await api.call('track_order', { order_id: latest }));
+  }
+
   async snapshot(session: Session, port: number, user: Principal) {
     const { state, version, abandoned } = await this.store.read(session.owner);
-    const api = new Gateway(port, this.store, session, version, () => {});
+    const api = new Gateway(port, this.store, session, version, () => {}, this.hooks);
     const cart = await api.call('view_cart');
     // Recover metadata after a disconnected or interrupted writer, never resubmit a turn.
     if ((state.writing && !state.busy) || (abandoned && state.busy)) {
@@ -93,11 +108,11 @@ export class Controller {
         eta: d.eta_minutes, spice: d.spice_level, diet: d.veg_type, jain: d.jain_friendly,
         allergens: d.allergens, rating: d.dish_rating, cuisine: d.cuisine,
       })) : [],
-      order: order && { ...visible(order), id: order.order_id, status: order.status, placed: order.placed_at, canCancel: order.can_cancel },
+      order: order && publicOrder(order),
     };
   }
 
-  async turn(session: Session, port: number, user: Principal, event: Event, progress: Progress) {
+  async turn(session: Session, port: number, user: Principal, event: Event, progress: Progress, stream: Stream) {
     const { owner } = session;
     const thread = await this.store.read(owner);
     if (thread.version !== event.version) throw stale();
@@ -141,7 +156,8 @@ export class Controller {
     const review = async () => {
       const args = limits(filters);
       const proposed = await proposal(api, this.provider, owner, 'preview_order', args);
-      const quote = await api.call('preview_order', proposed, { bound: binding(cart) });
+      const quote = await api.call('preview_order', proposed, { bound: binding(cart),
+        min_spice: filters.min_spice, max_spice: filters.max_spice });
       next.pending = { kind: 'approve', quote };
       next.bound = binding(quote);
       return 'Review ' + terms(quote) + '. ' + rupees(effectiveCap - quote.total_inr) + ' left. Place this order?';
@@ -153,9 +169,9 @@ export class Controller {
       next.choices = page.matches;
       if (!page.matches.length) {
         if (page.coverage === 'limited_evidence') return 'The recorded labels cannot verify your restrictions.';
-        return 'No matching open kitchen right now. Would you like to change the price or time limit?';
+        return 'No matching open kitchen right now. Which limit would you like to change?';
       }
-      return page.matches.length === 1 ? 'I found one option. Would you like it?' :
+      return page.matches.length === 1 ? 'I found one option. Select it to review the total.' :
         'Here are ' + page.matches.length + ' options. Which would you like?';
     };
 
@@ -167,7 +183,11 @@ export class Controller {
       const choices = valid ? previous.choices ?? [] : [];
       const line = cart.lines.length === 1 ? cart.lines[0] : undefined;
       const t = intent.text;
-      if (intent.deny || /\b(or|maybe)\b/.test(t)) return 'Which single action would you like me to take?';
+      if (intent.deny || /\b(or|maybe)\b/.test(t)) {
+        if (!intent.changed) next.choices = choices;
+        return intent.choice ? 'Which one displayed option do you mean?' : 'Which single action would you like me to take?';
+      }
+      if (t === 'reset chat exclusions') return 'Chat exclusions cleared. Your profile restrictions still apply.';
       if (intent.fresh) return 'Search preferences reset. Your profile and allergen exclusions still apply.';
       if (intent.hypothetical) {
         requestLabel = 'Compare a different quantity';
@@ -228,6 +248,18 @@ export class Controller {
         requestLabel = 'Dismiss';
         return 'Dismissed. No basket or order changes.';
       }
+      if (filters.exclude_allergens?.includes(unverified) && t !== 'remove it') {
+        return 'The catalog cannot verify one of those exclusions. If it was a mistake, say “reset chat exclusions” and specify them again. Profile restrictions always apply.';
+      }
+      if (line && /less spicy/.test(t)) {
+        if (line.spice_level === 0) return 'This item already has a recorded spice level of 0.';
+        filters.max_spice = line.spice_level - 1;
+        if (/swap|replace/.test(t)) {
+          delete filters.query;
+          filters.quantity = intent.quantity ?? line.quantity;
+          return find(filters);
+        }
+      }
       if (/^(preview|review|checkout|review cart|preview order|preview my order|show my cart)$/.test(t)) {
         requestLabel = 'Review my basket';
         return review();
@@ -242,7 +274,8 @@ export class Controller {
       }
       if (!intent.edit && !intent.choice) return 'What dish, budget or delivery time should I look for?';
       if (!valid) return 'The basket changed. Please review it before editing.';
-      const replace = /swap|replace|switch/.test(t);
+      const clarified = pending?.kind === 'clarify' && intent.choice && !intent.edit ? pending : undefined;
+      const replace = /swap|replace|switch/.test(t) || !!clarified?.replace;
       const remove = /remove/.test(t);
       const set = !replace && !remove && /make |double|set |change/.test(t);
       const edit: Edit = {};
@@ -262,11 +295,12 @@ export class Controller {
         const target = intent.index ?? (choices.length === 1 && intent.choice ? 0 : undefined);
         if (target === undefined || !choices[target]) {
           next.choices = choices;
+          if (choices.length) next.pending = { kind: 'clarify', replace, quantity: intent.quantity };
           return 'Which displayed option do you mean? Choose by number.';
         }
         const selected = choices[target]!;
         edit.dish_id = selected.dish_id;
-        edit.quantity = intent.quantity ?? selected.quantity;
+        edit.quantity = intent.quantity ?? clarified?.quantity ?? selected.quantity;
         if (replace && selected.restaurant_id !== cart.restaurant_id) {
           if (!/switch kitchen/.test(t)) {
             next.choices = choices;
@@ -286,6 +320,7 @@ export class Controller {
       edited = true;
       next.bound = binding(cart);
       await save();
+      stream.basket(visible(cart));
       if (!cart.lines.length) return 'Removed. Your basket is empty.';
       const delta = cart.total_inr - before;
       const diff = before && delta ? difference(delta) + '. ' : '';
@@ -312,6 +347,7 @@ export class Controller {
     addHistory(next, 'user', requestLabel);
     addHistory(next, 'genie', next.message);
     await save();
+    stream.reply(next.message);
     return this.snapshot(session, port, user);
   }
 }

@@ -22,7 +22,9 @@ export function chatRoutes(app: Express, auth: RequestHandler, json: RequestHand
     const send = start(res);
     try {
       const result = await genie.turn(session(res), req.socket.localPort!, res.locals.principal, event,
-        (tool, status) => send('tool', { tool, status }));
+        (tool, status) => send('tool', { tool, status }), {
+          basket: cart => send('basket', cart), reply: text => send('reply', { text }),
+        });
       send('state', result);
     } catch (error) {
       send('interrupted', { code: error instanceof Problem ? error.code : 'CHECK_STATE' });
@@ -38,10 +40,10 @@ export function chatRoutes(app: Express, auth: RequestHandler, json: RequestHand
     // At most one outstanding request. A reconnect reads the durable order again.
     for (let poll = 0; poll < 120 && !res.destroyed; poll++) {
       try {
-        const state = await genie.snapshot(session(res), port, res.locals.principal);
-        if (!state.order) break;
-        send('order', state.order);
-        if (res.destroyed || ['CANCELLED','DELIVERED'].includes(state.order.status)) break;
+        const order = await genie.progress(session(res), port);
+        if (!order) break;
+        send('order', order);
+        if (res.destroyed || ['CANCELLED','DELIVERED'].includes(order.status)) break;
       } catch { break; }
       await new Promise<void>(resolve => {
         const done = () => { res.off('close', done); resolve(); };

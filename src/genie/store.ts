@@ -10,7 +10,7 @@ export type Result<K extends ToolName> = z.infer<(typeof tools)[K]['outputSchema
 export type Choice = Result<'search_restaurants'>['matches'][number];
 export type Pending = { kind: 'approve' | 'extra'; quote: Result<'preview_order'>; challenge?: string }
   | { kind: 'cheaper'; quantity: number } | { kind: 'cancel'; order: string }
-  | { kind: 'clarify' };
+  | { kind: 'clarify'; replace: boolean; quantity?: number };
 export type Write = { name: 'add_to_cart' | 'place_order' | 'cancel_order'; args: Record<string, unknown> };
 export type State = {
   filters?: SearchInput; pending?: Pending; bound?: Bound; choices?: Choice[]; writing?: Write;

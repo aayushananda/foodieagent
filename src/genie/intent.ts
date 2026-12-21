@@ -11,6 +11,27 @@ export const cap = (budget: number, f: SearchInput) =>
   Math.min(budget, f.max_price_inr ?? Infinity, f.under_inr === undefined ? Infinity : (Math.round(f.under_inr * 100) - 1) / 100);
 const numbers: Record<string, number> = { one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, ten: 10, twenty: 20 };
 const aliases = ['peanuts?', 'groundnuts?', 'tree[ _-]?nuts?', 'nuts?', 'dairy', 'milk', 'gluten', 'soy(?:a)?', 'eggs?', 'shellfish'];
+const knownLabel = new RegExp('^(?:' + aliases.join('|') + ')\\b');
+// Never forward an unrecognized word to the model or retain it in chat history.
+export const unverified = 'unverified_exclusion';
+function exclusions(text: string) {
+  const found: string[] = [];
+  const groups = text.matchAll(/\b(?:allergic to|allergy to|allergies to|without|avoid|exclude|free of|no)\s+([^.!?;]+)/g);
+  for (const group of groups) {
+    const labels = group[1]!.split(/\s*(?:,|&|\band\b)\s*/);
+    for (const part of labels) {
+      const label = part.replace(/^(?:no|without|avoid|exclude) /, '');
+      if (!label || /^(?:thanks|meat|spice|more|under|within|up to|in |less |make |add |find |show |for |i |please|spicy|veg|jain|\d)/.test(label)) continue;
+      const match = label.match(knownLabel);
+      found.push(match ? match[0].replace('treenut', 'tree_nut') : unverified);
+    }
+  }
+  for (const match of text.matchAll(/\b(tree[ _-]?nuts?|[a-z_]+)[ -](?:free|allergy|intolerance)\b/g)) {
+    if (['an','a','my','new'].includes(match[1]!)) continue;
+    found.push(knownLabel.test(match[1]!) ? match[1]!.replace('treenut','tree_nut') : unverified);
+  }
+  return found;
+}
 const names = ['masala dosa', 'dosa', 'biryani', 'paneer', 'chicken', 'prawn', 'curry', 'salad', 'rice', 'thali', 'dessert', 'noodles', 'idli', 'brownie', 'pizza', 'burger'];
 const cuisines = ['South Indian', 'North Indian', 'Street Food', 'Biryani', 'Chinese', 'Seafood', 'Healthy', 'Desserts'];
 
@@ -18,11 +39,8 @@ export function parseIntent(raw: string, previous: State) {
   const text = raw.toLowerCase().trim().replace(/[.!?]+$/, '').replace(/\s+/g, ' ');
   const fresh = /^(new search|start over|reset filters)$/.test(text);
   const filters: SearchInput = fresh ? { exclude_allergens: previous.filters?.exclude_allergens } : { ...previous.filters };
-  const negatives = [...text.matchAll(new RegExp('\\b(' + aliases.join('|') + ')\\b', 'g'))]
-    .filter(m => /(?:no |without |allerg|avoid |free of |exclude )/.test(text.slice(0, m.index)) ||
-      /^[ -]free/.test(text.slice(m.index! + m[0].length))).map(m => m[0].replace('treenut', 'tree_nut'));
-  const unknown = text.match(/(?:allergic to|allergy to|without|avoid|no) ([a-z_]+)/);
-  if (unknown && !new RegExp('^(?:' + aliases.join('|') + '|tree|meat|spice|more)$').test(unknown[1]!)) negatives.push(unknown[1]!);
+  const negatives = exclusions(text);
+  if (text === 'reset chat exclusions') delete filters.exclude_allergens;
   if (negatives.length) filters.exclude_allergens = normalizeAllergens([...(filters.exclude_allergens ?? []), ...negatives]);
   if (/\b(veg|vegetarian|no meat)\b/.test(text) && !/non[ -]?veg/.test(text)) filters.veg_only = true;
   if (/\bjain\b/.test(text)) filters.jain_only = true;
@@ -34,9 +52,9 @@ export function parseIntent(raw: string, previous: State) {
   }
   const eta = text.match(/(\d+)\s*min/);
   if (eta) filters.max_eta_minutes = Number(eta[1]);
-  if (/\bspicy\b/.test(text)) filters.min_spice = 3;
+  if (/\bspicy\b/.test(text)) { delete filters.max_spice; filters.min_spice = 3; }
   const spice = text.match(/spice(?: level)?\s*(?:>=|at least)?\s*([0-5])/);
-  if (spice) filters.min_spice = Number(spice[1]);
+  if (spice) { delete filters.max_spice; filters.min_spice = Number(spice[1]); }
   if (/mild|not spicy|less spicy|no spice/.test(text)) {
     delete filters.min_spice;
     filters.max_spice = /no spice/.test(text) ? 0 : 2;
@@ -47,7 +65,8 @@ export function parseIntent(raw: string, previous: State) {
   const search = /\b(find|show|search|suggest|recommend|looking for|want|craving|options|something|order me|order a|order some)\b/.test(text);
   const ordinal = text.match(/\b(first|second|third|1st|2nd|3rd)\b/);
   const index = ordinal ? ['first','second','third','1st','2nd','3rd'].indexOf(ordinal[1]!) % 3 : undefined;
-  const amount = text.match(/(?:make (?:it|that)|set(?: it)? to|for|add|quantity|want)\s+(one|two|three|four|five|six|ten|twenty|\d+)(?![\d]|\s*min)\b/);
+  const amount = text.match(/(?:make (?:it|that)|set(?: it)? to|for|add|quantity|want)\s+(one|two|three|four|five|six|ten|twenty|\d+)(?![\d]|\s*min)\b/) ??
+    text.match(/\b(one|two|three|four|five|six|ten|twenty|\d+)\s+(?:portions|of (?:the|those|that))\b/);
   const quantity = amount ? numbers[amount[1]!] ?? Number(amount[1]) : undefined;
   const name = names.find(n => text.includes(n));
   const cuisine = cuisines.find(n => text.includes(n.toLowerCase()));
@@ -60,7 +79,7 @@ export function parseIntent(raw: string, previous: State) {
   const cancel = /\bcancel\b/.test(text);
   const choice = index !== undefined || /\b(those|that one|this one|that meal|it please)\b/.test(text);
   return { text, filters, yes, edit, search, hypothetical, quantity, index, name, cuisine, fresh, deny,
-    choice, cancel, changed: !!(negatives.length || price || eta || spice || /spicy|vegetarian|jain|\bveg\b/.test(text)) };
+    choice, cancel, changed: !!(negatives.length || price || eta || spice || /spicy|mild|no spice|vegetarian|jain|\bveg\b/.test(text)) };
 }
 
 export function binding(cart: Cart) {

@@ -64,16 +64,18 @@ export function createApp(db: Pool, clock?: Clock, provider: Provider = configur
 
   const authorize: RequestHandler = async (req, res, next) => {
     const header = req.headersDistinct.authorization;
-    const webRoute = req.path.startsWith('/api/genie') || ['/api/profile','/api/auth/logout'].includes(req.path);
+    // Use the registered route even when Express accepts a trailing slash or alternate case.
+    const route: string = req.route.path;
+    const webRoute = route.startsWith('/api/genie') || ['/api/profile','/api/auth/logout'].includes(route);
     const cookieToken = /(?:^|; *)twiggy_session=([a-zA-Z0-9_-]{43})(?:;|$)/.exec(req.headers.cookie ?? '')?.[1];
-    const browser = webRoute && (res.locals.web || req.path === '/api/genie/progress');
+    const browser = webRoute && (res.locals.web || route === '/api/genie/progress');
     const verified = browser ? cookieToken && !header && await authenticate(db, 'Bearer ' + cookieToken, true)
       : header?.length === 1 && await authenticate(db, header[0]);
     if (!verified) {
       res.set('WWW-Authenticate', 'Bearer realm="twiggy"').status(401).json({ code: 'UNAUTHORIZED' });
       return;
     }
-    if ((webRoute && verified.grant) || (req.path.startsWith('/api/genie') && !browser)) {
+    if ((webRoute && verified.grant) || (route.startsWith('/api/genie') && !browser)) {
       res.status(403).json({ code: 'FORBIDDEN' });
       return;
     }

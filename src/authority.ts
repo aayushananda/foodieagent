@@ -1,0 +1,48 @@
+import { isDeepStrictEqual } from 'node:util';
+import { createHash } from 'node:crypto';
+import type { PoolClient } from 'pg';
+import type { Constraints, ToolName } from './contract.ts';
+import { Problem } from './errors.ts';
+
+export const digest = (token: string) => createHash('sha256').update(token).digest();
+export type Bound = { cart_id: string; revision: number; profile_revision: number };
+export type Guard = {
+  bound?: Bound; constraints?: Constraints; recover?: boolean;
+  min_spice?: number; max_spice?: number;
+};
+
+// Check again under the commerce owner lock. An issued permission is specific to
+// one tool and exact arguments and dies on logout, consumption or a newer turn.
+export async function consumeGrant(db: PoolClient, owner: string, grant: string,
+                                   tool: ToolName, args: unknown): Promise<Guard> {
+  const key = Buffer.from(grant, 'hex');
+  const { rows: [row] } = await db.query(`
+    SELECT g.policy, c.state->'writing' AS writing, p.cart_id, p.cart_revision, p.profile_revision
+    FROM genie_grants g JOIN sessions s ON g.parent=s.token_digest AND s.principal_id=g.owner
+    JOIN conversations c ON c.owner=g.owner AND c.version=g.version
+    JOIN principals p ON p.id=g.owner
+    WHERE g.digest=$1 AND g.owner=$2 AND g.tool=$3 AND g.args=$4::jsonb
+      AND s.browser AND s.expires_at>clock_timestamp() AND g.expires_at>clock_timestamp()
+    FOR UPDATE OF g,c FOR SHARE OF s`, [key, owner, tool, args]);
+  if (!row) throw new Problem('NOT_AUTHORIZED', 'This turn is no longer authorized.', 403);
+  const policy: Guard = row.policy;
+  if (['place_order', 'cancel_order', 'add_to_cart'].includes(tool) &&
+      (row.writing?.name !== tool || !isDeepStrictEqual(row.writing.args, args))) {
+    throw new Problem('NOT_AUTHORIZED', 'No matching action for this turn.', 403);
+  }
+  const bound = policy.bound;
+  if (bound && (bound.cart_id !== row.cart_id || bound.revision !== row.cart_revision ||
+      bound.profile_revision !== row.profile_revision)) {
+    throw new Problem('STALE_CART', 'The basket or profile changed. Review it again.');
+  }
+  if (policy.recover) {
+    // Never turn an uncertain result into a new mutation.
+    const request = args as { operation_id?: string; confirmation_id?: string };
+    const found = tool === 'add_to_cart'
+      ? await db.query('SELECT 1 FROM cart_edits WHERE owner=$1 AND operation_id=$2', [owner, request.operation_id])
+      : await db.query('SELECT 1 FROM orders WHERE owner=$1 AND confirmation_id=$2', [owner, request.confirmation_id]);
+    if (!found.rowCount) throw new Problem('NO_RECEIPT', 'No committed receipt was found.');
+  }
+  await db.query('DELETE FROM genie_grants WHERE digest=$1', [key]);
+  return policy;
+}

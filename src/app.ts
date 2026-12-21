@@ -9,7 +9,13 @@ import { ZodError } from 'zod';
 import { authenticate, issueToken, login, logout, updateProfile } from './identity.ts';
 import { mcpEndpoint } from './mcp.ts';
 
-export function createApp(db: Pool, clock?: Clock) {
+import { Controller } from './genie/controller.ts';
+import { Conversations } from './genie/store.ts';
+import { configuredProvider, type Provider } from './genie/provider.ts';
+import { chatRoutes } from './genie/routes.ts';
+import type { Hooks } from './genie/client.ts';
+
+export function createApp(db: Pool, clock?: Clock, provider: Provider = configuredProvider(), hooks?: Hooks) {
   const app = express();
   const commerce = new Commerce(db, clock);
   const mcp = mcpEndpoint(commerce);
@@ -26,6 +32,12 @@ export function createApp(db: Pool, clock?: Clock) {
       res.status(403).json({ code: 'FORBIDDEN_ORIGIN' });
       return;
     }
+    const web = req.get('X-Twiggy-Web') === '1';
+    if (web && req.method !== 'GET' && origin !== 'http://' + host) {
+      res.status(403).json({ code: 'FORBIDDEN_ORIGIN' });
+      return;
+    }
+    res.locals.web = web;
     next();
   });
 
@@ -38,31 +50,46 @@ export function createApp(db: Pool, clock?: Clock) {
     res.json(await issueToken(db, input.data));
   });
 
+  const cookie = { httpOnly: true, sameSite: 'strict' as const, path: '/api', maxAge: 86_400_000 };
   app.post('/api/auth/signup', json, async (req, res) => {
-    res.status(201).json(await issueToken(db, signupRequest.parse(req.body)));
+    const result = await issueToken(db, signupRequest.parse(req.body), res.locals.web);
+    if (res.locals.web) res.cookie('twiggy_session', result.token, cookie);
+    res.status(201).json(res.locals.web ? { signed_in: true } : result);
   });
   app.post('/api/auth/login', json, async (req, res) => {
-    res.json(await login(db, loginRequest.parse(req.body)));
+    const result = await login(db, loginRequest.parse(req.body), res.locals.web);
+    if (res.locals.web) res.cookie('twiggy_session', result.token, cookie);
+    res.status(200).json(res.locals.web ? { signed_in: true } : result);
   });
 
   const authorize: RequestHandler = async (req, res, next) => {
     const header = req.headersDistinct.authorization;
-    const verified = header?.length === 1 && await authenticate(db, header[0]);
+    const webRoute = req.path.startsWith('/api/genie') || ['/api/profile','/api/auth/logout'].includes(req.path);
+    const cookieToken = /(?:^|; *)twiggy_session=([a-zA-Z0-9_-]{43})(?:;|$)/.exec(req.headers.cookie ?? '')?.[1];
+    const browser = webRoute && (res.locals.web || req.path === '/api/genie/progress');
+    const verified = browser ? cookieToken && !header && await authenticate(db, 'Bearer ' + cookieToken, true)
+      : header?.length === 1 && await authenticate(db, header[0]);
     if (!verified) {
       res.set('WWW-Authenticate', 'Bearer realm="twiggy"').status(401).json({ code: 'UNAUTHORIZED' });
       return;
     }
+    if ((webRoute && verified.grant) || (req.path.startsWith('/api/genie') && !browser)) {
+      res.status(403).json({ code: 'FORBIDDEN' });
+      return;
+    }
+    res.locals.grant = verified.grant;
     res.locals.principal = verified.principal;
     res.locals.token = verified.token;
     // Only this middleware populates the SDK's request-local authentication context.
     Object.assign(req, { auth: {
       token: verified.token, clientId: 'twiggy', scopes: ['commerce'],
-      extra: { owner: verified.principal.id },
+      extra: { owner: verified.principal.id, grant: verified.grant },
     } });
     next();
   };
   app.post('/api/auth/logout', authorize, async (_req, res) => {
     await logout(db, res.locals.token);
+    if (res.locals.web) res.clearCookie('twiggy_session', { path: '/api' });
     res.sendStatus(204);
   });
   app.get('/api/profile', authorize, (_req, res) => {
@@ -71,10 +98,11 @@ export function createApp(db: Pool, clock?: Clock) {
   app.patch('/api/profile', authorize, json, async (req, res) => {
     res.json(await updateProfile(db, res.locals.principal.id, updateRequest.parse(req.body)));
   });
+  chatRoutes(app, authorize, json, new Controller(new Conversations(db), provider, hooks));
   app.all('/mcp', authorize, (req, res) => mcp.handle(req, res));
   for (const name of Object.keys(tools) as ToolName[]) {
     app.post('/api/' + name, authorize, json, async (req, res) => {
-      res.json(await commerce.execute(name, res.locals.principal.id, req.body ?? {}));
+      res.json(await commerce.execute(name, res.locals.principal.id, req.body ?? {}, res.locals.grant));
     });
   }
   const errors: ErrorRequestHandler = (error, _req, res, next) => {

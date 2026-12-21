@@ -9,20 +9,21 @@ import { publicProfile, type Principal } from './profile.ts';
 
 type Placement = z.infer<typeof placeInput>;
 type Quote = {
+  genie: boolean;
   confirmation_id: string; terms: Cart; constraints_json: Constraints;
   expires_at: Date; challenge_id: string | null; profile_snapshot: ReturnType<typeof publicProfile> | null;
 };
 type Order = { order_id: string; terms: Cart; placed_at: Date; cancelled_at: Date | null };
 
-export async function preview(db: PoolClient, clock: Clock, user: Principal, constraints: Constraints) {
+export async function preview(db: PoolClient, clock: Clock, user: Principal, constraints: Constraints, genie = false) {
   const state = await evaluate(db, clock, user, await readBasket(db, user.id), constraints);
   requireEligible(state);
   const { cart, now } = state;
   const expires = new Date(now.getTime() + 300_000);
   const { rows: [quote] } = await db.query(`
-    INSERT INTO quotes (owner,cart_id,revision,terms,constraints_json,expires_at,profile_snapshot)
-    VALUES ($1,$2,$3,$4,$5,$6,$7) RETURNING confirmation_id`,
-  [user.id, cart.cart_id, cart.revision, cart, constraints, expires, publicProfile(user)]);
+    INSERT INTO quotes (owner,cart_id,revision,terms,constraints_json,expires_at,profile_snapshot,genie)
+    VALUES ($1,$2,$3,$4,$5,$6,$7,$8) RETURNING confirmation_id`,
+  [user.id, cart.cart_id, cart.revision, cart, constraints, expires, publicProfile(user), genie]);
   return { ...cart, confirmation_id: quote.confirmation_id, expires_at: expires.toISOString(), constraints };
 }
 
@@ -54,11 +55,11 @@ function checkAcknowledgement(quote: Quote, request: Placement) {
 
 // Return a Problem only when a newly issued challenge must commit without placing anything.
 // Every other error throws and rolls back.
-export async function place(db: PoolClient, clock: Clock, user: Principal, input: Placement) {
+export async function place(db: PoolClient, clock: Clock, user: Principal, input: Placement, genie = false) {
   const keys = [user.id, input.confirmation_id];
   const { rows: [quote] } = await db.query<Quote>(
     'SELECT * FROM quotes WHERE owner=$1 AND confirmation_id=$2 FOR UPDATE', keys);
-  if (!quote) throw new Problem('INVALID_CONFIRMATION', 'Preview your cart before ordering.', 404);
+  if (!quote || quote.genie !== genie) throw new Problem('INVALID_CONFIRMATION', 'Preview your cart before ordering.', 404);
 
   const { rows: [prior] } = await db.query<Order>(
     'SELECT * FROM orders WHERE owner=$1 AND confirmation_id=$2', keys);

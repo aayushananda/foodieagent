@@ -1,3 +1,4 @@
+import { consumeGrant } from './authority.ts';
 import type { z } from 'zod';
 import type { Pool } from 'pg';
 import { editBasket, evaluate, readBasket } from './cart.ts';
@@ -17,7 +18,7 @@ export class Commerce {
     this.clock = clock;
   }
 
-  async execute(name: ToolName, owner: string, input: unknown) {
+  async execute(name: ToolName, owner: string, input: unknown, grant?: string) {
     const definition = tools[name];
     const parse = <T>(schema: z.ZodType<T>) => {
       const parsed = schema.safeParse(input);
@@ -26,6 +27,7 @@ export class Commerce {
     };
     const outcome = await transaction(this.db, async db => {
       const user = await lockProfile(db, owner);
+      const guard = grant ? await consumeGrant(db, owner, grant, name, input) : {};
       const run = async () => {
         switch (name) {
           case 'search_restaurants':
@@ -36,11 +38,11 @@ export class Commerce {
             parse(tools[name].inputSchema);
             return (await evaluate(db, this.clock, user, await readBasket(db, owner))).cart;
           case 'add_to_cart':
-            return editBasket(db, this.clock, user, parse(tools[name].inputSchema));
+            return editBasket(db, this.clock, user, parse(tools[name].inputSchema), guard);
           case 'preview_order':
-            return preview(db, this.clock, user, parse(tools[name].inputSchema));
+            return preview(db, this.clock, user, parse(tools[name].inputSchema), !!grant);
           case 'place_order':
-            return place(db, this.clock, user, parse(tools[name].inputSchema));
+            return place(db, this.clock, user, parse(tools[name].inputSchema), !!grant);
           case 'track_order':
           case 'cancel_order':
             return orderStatus(db, this.clock, owner, parse(tools[name].inputSchema).order_id,

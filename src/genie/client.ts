@@ -1,0 +1,63 @@
+import { Client, StreamableHTTPClientTransport } from '@modelcontextprotocol/client';
+import { tools, type ToolName } from '../contract.ts';
+import { Problem } from '../errors.ts';
+import type { Guard } from '../authority.ts';
+import type { Conversations, Result, Session } from './store.ts';
+
+export type Progress = (tool: ToolName, status: 'working' | 'done' | 'blocked' | 'uncertain') => void;
+export type Hooks = { afterResponse?: (name: ToolName) => void };
+
+export class Gateway {
+  private url: URL;
+  private repo: Conversations;
+  private session: Session;
+  private version: number;
+  private emit: Progress;
+  private hooks?: Hooks;
+  schemas = new Map<string, object>();
+
+  constructor(port: number, repo: Conversations, session: Session, version: number, emit: Progress, hooks?: Hooks) {
+    // Port supplied by our own bound HTTP listener, never a client URL, host header or model argument.
+    this.url = new URL('http://127.0.0.1:' + port + '/mcp');
+    this.repo = repo;
+    this.session = session;
+    this.version = version;
+    this.emit = emit;
+    this.hooks = hooks;
+  }
+
+  async call<K extends ToolName>(name: K, args: Record<string, unknown> = {}, guard: Guard = {}): Promise<Result<K>> {
+    const parsed = tools[name].inputSchema.parse(args);
+    const token = await this.repo.permit(this.session, this.version, name, parsed, guard);
+    const client = new Client({ name: 'twiggy-genie', version: '1.0.0' },
+      { versionNegotiation: { mode: { pin: '2026-07-28' } } });
+    const transport = new StreamableHTTPClientTransport(this.url, {
+      authProvider: { token: async () => token }, requestInit: { redirect: 'error' },
+      fetch: (url, init) => fetch(url, { ...init, signal: AbortSignal.timeout(8000), redirect: 'error' }),
+    });
+    this.emit(name, 'working');
+    try {
+      await client.connect(transport);
+      if (!this.schemas.size) {
+        for (const tool of (await client.listTools()).tools) this.schemas.set(tool.name, tool.inputSchema);
+      }
+      const result = await client.callTool({ name, arguments: parsed }, { timeout: 10_000 });
+      const data = result.structuredContent;
+      if (result.isError) {
+        const error = data as Record<string, unknown> | undefined;
+        if (!error?.code || error.code === 'SERVICE_UNAVAILABLE') throw new Error('MCP unavailable');
+        throw new Problem(String(error.code), 'Tool declined the request.', 409, error);
+      }
+      this.hooks?.afterResponse?.(name);
+      const verified = tools[name].outputSchema.parse(data);
+      this.emit(name, 'done');
+      return verified as Result<K>;
+    } catch (error) {
+      this.emit(name, error instanceof Problem ? 'blocked' : 'uncertain');
+      throw error;
+    } finally {
+      await client.close().catch(() => {});
+      await this.repo.revoke(token);
+    }
+  }
+}

@@ -1,3 +1,4 @@
+import type { Guard } from './authority.ts';
 import { randomUUID } from 'node:crypto';
 import { isDeepStrictEqual } from 'node:util';
 import type { PoolClient } from 'pg';
@@ -99,7 +100,7 @@ function propose(lines: Line[], input: Edit): Line[] {
   return lines.sort((a, b) => a.line_id.localeCompare(b.line_id, 'en'));
 }
 
-export async function editBasket(db: PoolClient, clock: Clock, user: Principal, input: Edit) {
+export async function editBasket(db: PoolClient, clock: Clock, user: Principal, input: Edit, guard: Guard = {}) {
   if (input.operation_id) {
     const { rows: [saved] } = await db.query(
       'SELECT request,result FROM cart_edits WHERE owner=$1 AND operation_id=$2', [user.id, input.operation_id]);
@@ -128,9 +129,13 @@ export async function editBasket(db: PoolClient, clock: Clock, user: Principal, 
     }
   }
   next = propose(next, input);
-  const state = await evaluate(db, clock, user, { ...previous, lines: next, revision: previous.revision + 1 });
+  const state = await evaluate(db, clock, user, { ...previous, lines: next, revision: previous.revision + 1 }, guard.constraints);
   // Allow removal of unsafe lines after a policy change, even when another line is still held.
-  if (input.operation !== 'remove') requireEligible(state);
+  if (input.operation !== 'remove') {
+    requireEligible(state);
+    if (state.cart.lines.some(line => line.spice_level < (guard.min_spice ?? 0) ||
+        line.spice_level > (guard.max_spice ?? 5))) throw new Problem('SPICE_CONFLICT', 'Spice level outside request.');
+  }
   const { cart } = state;
   await db.query('DELETE FROM cart_lines WHERE owner=$1', [user.id]);
   await db.query(`

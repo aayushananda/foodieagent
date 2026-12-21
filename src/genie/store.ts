@@ -1,0 +1,65 @@
+import { randomBytes } from 'node:crypto';
+import type { Pool } from 'pg';
+import type { z } from 'zod';
+import { digest, type Bound, type Guard } from '../authority.ts';
+import type { tools, ToolName, SearchInput } from '../contract.ts';
+import { transaction } from '../db.ts';
+import { Problem } from '../errors.ts';
+
+export type Result<K extends ToolName> = z.infer<(typeof tools)[K]['outputSchema']>;
+export type Choice = Result<'search_restaurants'>['matches'][number];
+export type Pending = { kind: 'approve' | 'extra'; quote: Result<'preview_order'>; challenge?: string }
+  | { kind: 'cheaper'; quantity: number } | { kind: 'cancel'; order: string }
+  | { kind: 'clarify' };
+export type Write = { name: 'add_to_cart' | 'place_order' | 'cancel_order'; args: Record<string, unknown> };
+export type State = {
+  filters?: SearchInput; pending?: Pending; bound?: Bound; choices?: Choice[]; writing?: Write;
+  history?: { role: 'user' | 'genie'; text: string }[]; orders?: string[];
+  busy?: boolean; message?: string;
+};
+export type Session = { owner: string; token: string };
+export type Thread = { version: number; state: State; abandoned: boolean };
+
+export class Conversations {
+  private db: Pool;
+  constructor(db: Pool) { this.db = db; }
+
+  async read(owner: string): Promise<Thread> {
+    await this.db.query('INSERT INTO conversations(owner) VALUES ($1) ON CONFLICT DO NOTHING', [owner]);
+    const { rows } = await this.db.query<Thread>(`SELECT version,state, updated_at < clock_timestamp() - interval '60 seconds' AS abandoned FROM conversations WHERE owner=$1`, [owner]);
+    return rows[0]!;
+  }
+
+  async begin(owner: string, version: number, id: string, next: State) {
+    return transaction(this.db, async db => {
+      const changed = await db.query(`UPDATE conversations SET version=version+1,state=$3,updated_at=clock_timestamp()
+        WHERE owner=$1 AND version=$2 AND NOT(state ? 'writing')`, [owner, version, next]);
+      if (!changed.rowCount) throw stale();
+      const saved = await db.query(`INSERT INTO conversation_events(owner,event_id,version)
+        VALUES ($1,$2,$3) ON CONFLICT DO NOTHING`, [owner, id, version+1]);
+      if (!saved.rowCount) throw stale();
+      return version + 1;
+    });
+  }
+
+  async save(owner: string, version: number, state: State) {
+    const result = await this.db.query(`UPDATE conversations SET state=$3,updated_at=clock_timestamp()
+      WHERE owner=$1 AND version=$2`, [owner, version, state]);
+    if (!result.rowCount) throw stale();
+  }
+
+  async permit(session: Session, version: number, tool: ToolName, args: object, policy: Guard) {
+    const token = 'g_' + randomBytes(32).toString('base64url');
+    const result = await this.db.query(`INSERT INTO genie_grants(digest,parent,owner,version,tool,args,policy)
+      SELECT $1,token_digest,c.owner,c.version,$5,$6,$7 FROM sessions s JOIN conversations c ON s.principal_id=c.owner
+      WHERE s.token_digest=$2 AND s.browser AND s.expires_at>clock_timestamp() AND c.owner=$3 AND c.version=$4`,
+    [digest(token), digest(session.token), session.owner, version, tool, args, policy]);
+    if (!result.rowCount) throw stale();
+    return token;
+  }
+
+  async revoke(token: string) {
+    await this.db.query('DELETE FROM genie_grants WHERE digest=$1', [digest(token)]);
+  }
+}
+export const stale = () => new Problem('STALE_TURN', 'This conversation changed. Refresh before continuing.');

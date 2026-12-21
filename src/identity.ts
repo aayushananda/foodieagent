@@ -1,4 +1,4 @@
-import { createHash, randomBytes, scrypt, timingSafeEqual } from 'node:crypto';
+import { randomBytes, scrypt, timingSafeEqual } from 'node:crypto';
 import type { Pool, PoolClient } from 'pg';
 import type { z } from 'zod';
 import { centers } from './catalog.ts';
@@ -13,7 +13,7 @@ import { toPaise } from './units.ts';
 export type { Principal };
 export { principalSchema };
 export const profileColumns = 'id, diet, allergens, city, budget_paise, address, lat, lng, profile_revision';
-const digest = (token: string) => createHash('sha256').update(token).digest();
+import { digest } from './authority.ts';
 
 // Bound scrypt memory even when the client disconnects mid-request.
 let active = 0;
@@ -25,9 +25,9 @@ async function passwordHash(password: string, salt: Buffer) {
       (error, key) => error ? reject(error) : resolve(key))).finally(() => { active--; });
 }
 
-async function issueSession(db: PoolClient, owner: string) {
+async function issueSession(db: PoolClient, owner: string, browser: boolean) {
   const token = randomBytes(32).toString('base64url');
-  await db.query('INSERT INTO sessions (principal_id, token_digest) VALUES ($1,$2)', [owner, digest(token)]);
+  await db.query('INSERT INTO sessions (principal_id, token_digest, browser) VALUES ($1,$2,$3)', [owner, digest(token), browser]);
   return { token };
 }
 
@@ -37,7 +37,7 @@ function supportedCity(input: string) {
   return city;
 }
 
-export async function issueToken(db: Pool, input: z.infer<typeof tokenRequest> | z.infer<typeof signupRequest>) {
+export async function issueToken(db: Pool, input: z.infer<typeof tokenRequest> | z.infer<typeof signupRequest>, browser = false) {
   const city = supportedCity(input.city);
   const account = 'email' in input ? input : undefined;
   const position = account?.location ?? centers[city];
@@ -51,26 +51,33 @@ export async function issueToken(db: Pool, input: z.infer<typeof tokenRequest> |
       toPaise(input.budget), account?.address, position.lat, position.lng,
     ]);
     if (!rows.length) throw new Problem('ACCOUNT_EXISTS', 'An account already exists.');
-    return issueSession(client, rows[0].id);
+    return issueSession(client, rows[0].id, browser);
   });
 }
 
-export async function login(db: Pool, input: z.infer<typeof loginRequest>) {
+export async function login(db: Pool, input: z.infer<typeof loginRequest>, browser = false) {
   const { rows: [account] } = await db.query(
     'SELECT id,password_salt,password_hash FROM principals WHERE email=$1', [input.email]);
   const key = await passwordHash(input.password, account?.password_salt ?? randomBytes(16));
   if (!account || !timingSafeEqual(key, account.password_hash)) {
     throw new Problem('INVALID_LOGIN', 'Invalid email or password.', 401);
   }
-  return transaction(db, client => issueSession(client, account.id));
+  return transaction(db, client => issueSession(client, account.id, browser));
 }
 
-export async function authenticate(db: Pool, header: string | undefined) {
-  const token = /^Bearer +([a-z0-9_-]{43})$/i.exec(header ?? '')?.[1];
+export async function authenticate(db: Pool, header: string | undefined, browser = false) {
+  const token = /^Bearer +((?:g_)?[a-z0-9_-]{43})$/i.exec(header ?? '')?.[1];
   if (!token) return null;
+  if (token.length > 43) {
+    if (browser) return null;
+    const { rows } = await db.query(`SELECT ${profileColumns} FROM principals JOIN sessions ON principal_id=principals.id
+      WHERE browser AND expires_at>clock_timestamp() AND token_digest IN
+        (SELECT parent FROM genie_grants WHERE digest=$1 AND expires_at>clock_timestamp())`, [digest(token)]);
+    return rows[0] ? { token, principal: principalSchema.parse(rows[0]), grant: digest(token).toString('hex') } : null;
+  }
   const { rows } = await db.query(`
     SELECT ${profileColumns} FROM principals JOIN sessions ON principal_id = principals.id
-    WHERE token_digest = $1 AND expires_at > clock_timestamp()`, [digest(token)]);
+    WHERE token_digest = $1 AND expires_at > clock_timestamp() AND browser=$2`, [digest(token), browser]);
   return rows[0] ? { token, principal: principalSchema.parse(rows[0]) } : null;
 }
 export async function logout(db: Pool, token: string) {

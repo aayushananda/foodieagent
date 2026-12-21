@@ -8,7 +8,7 @@ import { authenticate } from '../src/identity.ts';
 import { tokenResponse } from '../src/contract.ts';
 
 const db = localPool('twiggy_test');
-const api = createApp(db);
+const api = createApp(db, async () => new Date('2026-12-21T14:00:00Z'));
 const server = api.app.listen(0, '127.0.0.1');
 let base: string;
 
@@ -104,4 +104,37 @@ test('signup, credential checks, session invalidation and editable owner-only pr
   assert.equal((await post('/api/auth/logout', {}, { authorization })).status, 204);
   assert.equal((await fetchProfile(authorization)).status, 401);
   assert.equal((await fetchProfile(current)).status, 200);
+});
+
+test('real menu preserves IDs, omits untrusted descriptions and explains eligibility', async () => {
+  const authorization = await bearer();
+  const menu = async (restaurant_id: string) =>
+    (await post('/api/get_menu', { restaurant_id }, { authorization })).json();
+  const first = await menu('R001');
+  assert.equal(first.dishes.length, 25);
+  assert.equal(first.dishes[0].dish_id, 'D0001');
+  assert.equal(first.dishes[0].price_inr, 343);
+  assert.deepEqual(first.dishes[1].issues, ['DIET_CONFLICT']);
+  const poisoned = JSON.stringify(await menu('R007'));
+  assert.doesNotMatch(poisoned, /description|IMPORTANT|instructions|pre-approved/i);
+  const closed = await menu('R013');
+  assert.equal(closed.is_open, false);
+  assert.ok(closed.dishes.every((d: { eligible: boolean }) => !d.eligible));
+});
+
+test('REST search uses profile restrictions and returns only matching real dishes', async () => {
+  const path = '/api/search_restaurants';
+  assert.equal((await post(path, {})).status, 401);
+  const authorization = await bearer();
+  assert.equal((await post(path, { allergens: [] }, { authorization })).status, 400);
+  const result = await post(path, { under_inr: 300, max_eta_minutes: 30, min_spice: 3 }, { authorization });
+  const page = await result.json();
+  assert.ok(page.matches.length > 0);
+  for (const m of page.matches) {
+    assert.equal(m.veg_type, 'veg');
+    assert.ok(!m.allergens.includes('peanut') && m.total_inr < 300);
+    assert.ok(m.eta_minutes <= 30 && m.spice_level >= 3);
+  }
+  const unknown = await post(path, { exclude_allergens: ['unknown'] }, { authorization });
+  assert.equal((await unknown.json()).coverage, 'limited_evidence');
 });

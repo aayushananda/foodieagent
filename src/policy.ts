@@ -1,0 +1,78 @@
+import type { PoolClient } from 'pg';
+import { allergen, type Dish, type Point, type Restaurant } from './catalog.ts';
+import type { Constraints } from './contract.ts';
+import { normalizeAllergens, type Principal } from './profile.ts';
+import { toPaise } from './units.ts';
+
+export type Clock = (db: PoolClient) => Promise<Date>;
+export const databaseClock: Clock = async db => (await db.query('SELECT clock_timestamp() AS now')).rows[0].now;
+const indiaTime = new Intl.DateTimeFormat('en-GB', {
+  timeZone: 'Asia/Kolkata', hourCycle: 'h23', hour: '2-digit', minute: '2-digit',
+});
+
+export function isOpen(r: Pick<Restaurant, 'is_open' | 'open_hours'>, now: Date) {
+  if (!r.is_open) return false;
+  const start = r.open_hours.slice(0, 5);
+  const end = r.open_hours.slice(6);
+  const time = indiaTime.format(now);
+  return start <= end ? time >= start && time < end : time >= start || time < end;
+}
+
+export function distanceKm(a: Point, b: Point) {
+  const rad = Math.PI / 180;
+  const h = Math.sin((b.lat - a.lat) * rad / 2) ** 2 +
+    Math.cos(a.lat * rad) * Math.cos(b.lat * rad) * Math.sin((b.lng - a.lng) * rad / 2) ** 2;
+  return 12_742 * Math.asin(Math.sqrt(Math.min(h, 1)));
+}
+export const eta = (prep: number, km: number) => Math.ceil(prep + km * 60 / 20);
+export const highValue = (paise: number) => paise > 200_000;
+
+export function kitchenFacts(r: Restaurant, user: Principal, now: Date) {
+  return {
+    restaurant_id: r.id, restaurant_name: r.name, city: r.city, cuisine: r.cuisine,
+    price_band: r.price_band, rating: r.rating, open_hours: r.open_hours, is_open: isOpen(r, now),
+    distance_km: distanceKm(r, user),
+  };
+}
+export function mealFacts(d: Dish, quantity: number, km: number) {
+  return {
+    dish_id: d.id, dish_name: d.name, dish_rating: d.rating,
+    veg_type: d.veg_type, jain_friendly: d.jain_friendly, spice_level: d.spice_level,
+    allergens: d.allergens, price_inr: d.price_paise / 100, prep_minutes: d.prep_minutes,
+    quantity, total_inr: d.price_paise * quantity / 100, eta_minutes: eta(d.prep_minutes, km),
+  };
+}
+
+export function policy(user: Principal, extra: Constraints = {}) {
+  const avoid = normalizeAllergens([...user.allergens, ...(extra.exclude_allergens ?? [])]);
+  const unknown = avoid.some(label => !allergen.safeParse(label).success);
+  const jain = user.diet === 'jain' || extra.jain_only;
+  const veg = jain || user.diet === 'veg' || extra.veg_only;
+  const cap = Math.min(user.budget_paise,
+    extra.max_price_inr === undefined ? Infinity : toPaise(extra.max_price_inr),
+    extra.under_inr === undefined ? Infinity : toPaise(extra.under_inr) - 1);
+  return {
+    unknown, cap,
+    kitchen(r: Restaurant, now: Date) {
+      if (r.city !== user.city) return ['OUTSIDE_DELIVERY_CITY'];
+      return isOpen(r, now) ? [] : ['RESTAURANT_CLOSED'];
+    },
+    dish(d: Dish) {
+      const issues: string[] = [];
+      if (unknown) issues.push('MISSING_ALLERGEN_EVIDENCE');
+      if (d.allergens.some(label => avoid.includes(label)) ||
+          (d.veg_type === 'egg' && avoid.includes('egg'))) issues.push('ALLERGEN_CONFLICT');
+      if ((veg && (d.veg_type !== 'veg' || d.allergens.includes('egg'))) ||
+          (jain && !d.jain_friendly) || (user.diet === 'eggetarian' && d.veg_type === 'nonveg')) {
+        issues.push('DIET_CONFLICT');
+      }
+      return issues;
+    },
+    basket(total: number, minutes: number) {
+      const issues: string[] = [];
+      if (total > cap) issues.push('BUDGET_EXCEEDED');
+      if (extra.max_eta_minutes !== undefined && minutes > extra.max_eta_minutes) issues.push('ETA_EXCEEDED');
+      return issues;
+    },
+  };
+}

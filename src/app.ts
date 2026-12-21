@@ -1,16 +1,17 @@
 import express, { type ErrorRequestHandler, type RequestHandler } from 'express';
 import type { Pool } from 'pg';
 import { Commerce } from './commerce.ts';
-import { searchInput, tokenRequest } from './contract.ts';
+import type { Clock } from './policy.ts';
+import { tools, type ToolName, tokenRequest } from './contract.ts';
 import { loginRequest, signupRequest, updateRequest, publicProfile } from './profile.ts';
 import { Problem } from './errors.ts';
 import { ZodError } from 'zod';
 import { authenticate, issueToken, login, logout, updateProfile } from './identity.ts';
 import { mcpEndpoint } from './mcp.ts';
 
-export function createApp(db: Pool) {
+export function createApp(db: Pool, clock?: Clock) {
   const app = express();
-  const commerce = new Commerce(db);
+  const commerce = new Commerce(db, clock);
   const mcp = mcpEndpoint(commerce);
   const json = express.json({ limit: '16kb' });
   app.disable('x-powered-by');
@@ -56,7 +57,7 @@ export function createApp(db: Pool) {
     // Only this middleware populates the SDK's request-local authentication context.
     Object.assign(req, { auth: {
       token: verified.token, clientId: 'twiggy', scopes: ['commerce'],
-      extra: { principal: verified.principal },
+      extra: { owner: verified.principal.id },
     } });
     next();
   };
@@ -71,14 +72,11 @@ export function createApp(db: Pool) {
     res.json(await updateProfile(db, res.locals.principal.id, updateRequest.parse(req.body)));
   });
   app.all('/mcp', authorize, (req, res) => mcp.handle(req, res));
-  app.post('/api/search_restaurants', authorize, json, async (req, res) => {
-    const input = searchInput.safeParse(req.body);
-    if (!input.success) {
-      res.status(400).json({ code: 'INVALID_SEARCH' });
-      return;
-    }
-    res.json(await commerce.searchRestaurants(res.locals.principal, input.data));
-  });
+  for (const name of Object.keys(tools) as ToolName[]) {
+    app.post('/api/' + name, authorize, json, async (req, res) => {
+      res.json(await commerce.execute(name, res.locals.principal.id, req.body ?? {}));
+    });
+  }
   const errors: ErrorRequestHandler = (error, _req, res, next) => {
     if (res.headersSent) return next(error);
     if (error instanceof Problem) {

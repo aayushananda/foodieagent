@@ -1,0 +1,63 @@
+import type { PoolClient } from 'pg';
+import type { Dish, Restaurant } from './catalog.ts';
+import { type SearchInput, type SearchOutput } from './contract.ts';
+import { Problem } from './errors.ts';
+import { kitchenFacts, mealFacts, policy, type Clock } from './policy.ts';
+import type { Principal } from './profile.ts';
+import { normalize } from './units.ts';
+
+type Row = { r: Restaurant; d: Dish };
+
+export async function search(db: PoolClient, clock: Clock, user: Principal, input: SearchInput) {
+  const { rows } = await db.query<Row>(`
+    SELECT row_to_json(r) AS r, row_to_json(d) AS d FROM restaurants r
+    JOIN dishes d ON d.restaurant_id=r.id WHERE r.city=$1`, [user.city]);
+  return qualify(rows, user, input, await clock(db));
+}
+
+export function qualify(rows: Row[], user: Principal, input: SearchInput, now: Date) {
+  const rules = policy(user, input);
+  const matches: SearchOutput['matches'] = [];
+  const quantity = input.quantity ?? 1;
+  const query = normalize(input.query ?? '');
+  for (const { r, d } of rows) {
+    if (input.city && normalize(r.city) !== normalize(input.city)) continue;
+    if (input.restaurant_id && r.id !== input.restaurant_id) continue;
+    if (input.cuisine && normalize(input.cuisine) !== normalize(r.cuisine)) continue;
+    if (query && !normalize(d.name).includes(query) && !normalize(r.name).includes(query)) continue;
+    if (r.rating < (input.min_rating ?? 0) || d.rating < (input.min_dish_rating ?? 0)) continue;
+    if (d.spice_level < (input.min_spice ?? 0) || d.spice_level > (input.max_spice ?? 5)) continue;
+    if (rules.kitchen(r, now).length || rules.dish(d).length) continue;
+    const kitchen = kitchenFacts(r, user, now);
+    const meal = mealFacts(d, quantity, kitchen.distance_km);
+    if (rules.basket(d.price_paise * quantity, meal.eta_minutes).length) continue;
+    matches.push({ ...kitchen, ...meal });
+  }
+  matches.sort((a, b) => b.rating - a.rating || a.eta_minutes - b.eta_minutes ||
+    a.total_inr - b.total_inr || a.dish_id.localeCompare(b.dish_id, 'en'));
+  const offset = input.offset ?? 0;
+  const end = offset + (input.limit ?? 10);
+  return {
+    currency: 'INR', coverage: rules.unknown ? 'limited_evidence' :
+      (offset > 0 || end < matches.length ? 'partial' : 'complete'),
+    total_matches: matches.length, next_offset: end < matches.length ? end : null,
+    matches: matches.slice(offset, end),
+  };
+}
+
+export async function menu(db: PoolClient, clock: Clock, user: Principal, restaurantId: string) {
+  const { rows } = await db.query<Row>(`
+    SELECT row_to_json(r) AS r, row_to_json(d) AS d FROM restaurants r
+    JOIN dishes d ON d.restaurant_id=r.id WHERE r.id=$1 ORDER BY d.id`, [restaurantId]);
+  const r = rows[0]?.r;
+  if (!r) throw new Problem('RESTAURANT_NOT_FOUND', 'Unknown restaurant.', 404);
+  const now = await clock(db);
+  const rules = policy(user);
+  const kitchen = kitchenFacts(r, user, now);
+  const dishes = rows.map(({ d }) => {
+    const meal = mealFacts(d, 1, kitchen.distance_km);
+    const issues = [...rules.kitchen(r, now), ...rules.dish(d), ...rules.basket(d.price_paise, meal.eta_minutes)];
+    return { ...meal, eligible: issues.length === 0, issues };
+  });
+  return { ...kitchen, currency: 'INR', dishes };
+}

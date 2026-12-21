@@ -2,28 +2,39 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { createHash } from 'node:crypto';
-import { isOpen, qualify, type Candidate } from '../src/commerce.ts';
+import { qualify } from '../src/browse.ts';
+import { isOpen, eta, policy } from '../src/policy.ts';
 import { searchInput, snapshot, tokenRequest, type SearchInput } from '../src/contract.ts';
-import type { Principal } from '../src/identity.ts';
+import type { Principal } from '../src/profile.ts';
+import type { Dish, Restaurant } from '../src/catalog.ts';
 
 const user: Principal = {
-  id: 'developer', address: null, lat: 12.99, lng: 77.6, profile_revision: 0, city: 'Bengaluru', diet: 'veg', allergens: ['peanuts'], budget_paise: 50_000,
+  id: 'unit', city: 'Bengaluru', diet: 'veg', allergens: ['peanuts'], budget_paise: 50_000,
+  profile_revision: 0, lat: 0, lng: 0, address: null,
 };
-const meal: Candidate = {
-  restaurant_id: 'unit', restaurant_name: 'Kitchen', city: user.city, rating: 4.5,
-  always_open: true, opens_at: null, closes_at: null, local_time: '12:30:00',
-  dish_id: 'dish', dish_name: 'Meal', cuisine: 'Indian', price_paise: 27_000,
-  distance_m: 3000, prep_minutes: 15, available: true, diet: 'veg', jain: null,
-  contains: [], free_from: ['peanuts'],
+const r: Restaurant = {
+  id: 'unit', name: 'Kitchen', city: user.city, rating: 4.5, lat: 0, lng: 0.02697,
+  cuisine: 'Indian', price_band: 1, is_open: true, open_hours: '09:00-22:00',
 };
-function count(row: Partial<Candidate>, input: SearchInput = {}, profile: Partial<Principal> = {}) {
-  return qualify([{ ...meal, ...row }], { ...user, ...profile }, input).matches.length;
+const d: Dish = {
+  id: 'unit', name: 'Meal', restaurant_id: r.id, price_paise: 27_000, spice_level: 3,
+  prep_minutes: 15, veg_type: 'veg', jain_friendly: false, allergens: [], rating: 4,
+};
+const now = new Date('2026-12-21T15:00:00+05:30');
+function count(change: Partial<Dish>, input: SearchInput = {}, profile: Partial<Principal> = {}) {
+  return qualify([{ r, d: { ...d, ...change } }], { ...user, ...profile }, input, now).matches.length;
 }
 
-test('schema and synthetic fixture match the handoff', async () => {
+test('schema and isolated synthetic fixture match the handoff', async () => {
   assert.deepEqual(snapshot(), JSON.parse(await readFile('docs/schema.json', 'utf8')));
-  const digest = createHash('sha256').update(await readFile('fixtures/synthetic/catalog.json')).digest('hex');
+  const bytes = await readFile('fixtures/synthetic/catalog.json');
+  const digest = createHash('sha256').update(bytes).digest('hex');
   assert.ok((await readFile('docs/checkpoint.md', 'utf8')).includes(digest));
+  const { dishes } = JSON.parse(bytes.toString()).restaurants[0];
+  const rows = dishes.map((m: { id: string; contains: string[]; price_inr: number }) =>
+    ({ r, d: { ...d, id: m.id, price_paise: m.price_inr * 100, allergens: m.contains.map(() => 'peanut') } }));
+  const page = qualify(rows, user, { under_inr: 300, max_eta_minutes: 30 }, now);
+  assert.deepEqual(page.matches.map(m => [m.dish_id, m.eta_minutes]), [['B', 24], ['A', 24]]);
 });
 
 test('reject invalid currency precision and unknown filters instead of ignoring them', () => {
@@ -32,67 +43,68 @@ test('reject invalid currency precision and unknown filters instead of ignoring 
   assert.equal(tokenRequest.safeParse({ city: user.city, allergens: [], budget: 500, diet: 'vegan' }).success, false);
 });
 
-test('price and ETA filters cannot be satisfied by different dishes in the same kitchen', () => {
+test('one dish must match all filters before ranking and pagination', () => {
   const rows = [
-    { ...meal, dish_id: 'fast', price_paise: 30_000 },
-    { ...meal, dish_id: 'cheap', prep_minutes: 22 },
-    { ...meal, dish_id: 'unsafe', contains: ['peanuts'], free_from: [] },
+    { r, d: { ...d, id: 'fast', price_paise: 30_000 } },
+    { r, d: { ...d, id: 'cheap', prep_minutes: 22 } },
+    { r, d: { ...d, id: 'unsafe', allergens: ['peanut' as const] } },
   ];
-  const input = { under_inr: 300, max_eta_minutes: 30 };
-  assert.deepEqual(qualify(rows, user, input).matches, []);
-  const result = qualify([...rows, meal, { ...meal, dish_id: 'better', rating: 5 }], user, input);
-  assert.deepEqual(result.matches.map(item => item.dish_id), ['better', 'dish']);
+  const input = { under_inr: 300, max_eta_minutes: 30, limit: 1 };
+  assert.deepEqual(qualify(rows, user, input, now).matches, []);
+  rows.push({ r, d }, { r: { ...r, rating: 5 }, d: { ...d, id: 'better' } });
+  const page = qualify(rows, user, input, now);
+  assert.equal(page.matches[0]?.dish_id, 'better');
+  assert.equal(page.next_offset, 1);
+  assert.equal(qualify(rows, user, { ...input, offset: 1 }, now).matches[0]?.dish_id, 'unit');
 });
 
-test('apply stricter cap with exact paise, inclusive ratings, city and cuisine', () => {
+test('apply tighter caps, quantity, ratings, spice, city and cuisine', () => {
   assert.equal(count({}, { under_inr: 270 }), 0);
   assert.equal(count({}, { under_inr: 270.01 }), 1);
   assert.equal(count({}, { max_price_inr: 270, min_rating: 4.5, cuisine: 'INDIAN' }), 1);
   assert.equal(count({}, { max_price_inr: 269.99 }), 0);
   assert.equal(count({}, { max_price_inr: 800 }, { budget_paise: 26_999 }), 0);
   assert.equal(count({}, {}, { budget_paise: 27_000 }), 1);
-  assert.equal(count({}, { min_rating: 4.6 }), 0);
-  assert.equal(count({}, { city: 'Elsewhere' }), 0);
-  assert.equal(count({}, { cuisine: 'Other' }), 0);
-  assert.equal(count({ available: false }), 0);
+  for (const filter of [{ min_rating: 4.6 }, { min_dish_rating: 4.1 }, { max_spice: 2 },
+    { min_spice: 4 }, { quantity: 2 }, { city: 'Elsewhere' }, { cuisine: 'Other' }]) {
+    assert.equal(count({}, filter), 0);
+  }
 });
 
 test('ETA rounds up once and respects the inclusive boundary', () => {
+  assert.equal(eta(15, 3), 24);
+  assert.equal(eta(15, 3.001), 25);
   assert.equal(count({}, { max_eta_minutes: 24 }), 1);
-  assert.equal(count({ distance_m: 3001 }, { max_eta_minutes: 24 }), 0);
   assert.equal(count({}, { max_eta_minutes: 23 }), 0);
 });
 
-test('opening inclusive, closing exclusive for daytime and overnight kitchens', () => {
-  const day = { always_open: false, opens_at: '09:00:00', closes_at: '18:00:00' };
-  assert.equal(isOpen(day, day.opens_at), true);
-  assert.equal(count({ ...day, local_time: day.closes_at }), 0);
-  const overnight = { ...day, opens_at: '21:00:00', closes_at: '02:00:00' };
-  assert.equal(isOpen(overnight, '21:00:00'), true);
-  assert.equal(isOpen(overnight, '01:59:59.999'), true);
-  assert.equal(isOpen(overnight, '02:00:00'), false);
-  assert.equal(isOpen(overnight, '12:00:00'), false);
+test('local opening inclusive, closing exclusive, including overnight and hard closures', () => {
+  const at = (time: string) => new Date('2026-12-21T' + time + '+05:30');
+  assert.equal(isOpen(r, at('09:00:00')), true);
+  assert.equal(isOpen(r, at('22:00:00')), false);
+  const overnight = { ...r, open_hours: '18:00-02:00' };
+  assert.equal(isOpen(overnight, at('18:00:00')), true);
+  assert.equal(isOpen(overnight, at('01:59:59')), true);
+  assert.equal(isOpen(overnight, at('02:00:00')), false);
+  assert.equal(isOpen(overnight, at('12:00:00')), false);
+  assert.equal(isOpen({ ...r, is_open: false }, now), false);
 });
 
 test('honor four diets and never loosen with veg_only=false', () => {
-  assert.equal(count({ diet: 'egg' }, { veg_only: false }), 0);
-  assert.equal(count({ diet: 'egg' }, {}, { diet: 'eggetarian' }), 1);
-  assert.equal(count({ diet: 'nonveg' }, {}, { diet: 'eggetarian' }), 0);
-  assert.equal(count({ diet: 'nonveg' }, {}, { diet: 'nonveg' }), 1);
-  assert.equal(count({ diet: 'nonveg' }, { veg_only: true }, { diet: 'nonveg' }), 0);
+  assert.equal(count({ veg_type: 'egg' }, { veg_only: false }), 0);
+  assert.equal(count({ veg_type: 'egg' }, {}, { diet: 'eggetarian' }), 1);
+  assert.equal(count({ veg_type: 'nonveg' }, {}, { diet: 'eggetarian' }), 0);
+  assert.equal(count({ veg_type: 'nonveg' }, {}, { diet: 'nonveg' }), 1);
+  assert.equal(count({ veg_type: 'nonveg' }, { veg_only: true }, { diet: 'nonveg' }), 0);
   assert.equal(count({}, {}, { diet: 'jain' }), 0);
-  assert.equal(count({ jain: true }, {}, { diet: 'jain' }), 1);
-  assert.equal(count({ diet: 'egg', jain: true }, {}, { diet: 'jain' }), 0);
+  assert.equal(count({ jain_friendly: true }, {}, { diet: 'jain' }), 1);
+  assert.equal(count({ veg_type: 'egg', jain_friendly: true }, {}, { diet: 'jain' }), 0);
 });
 
-test('missing or conflicting evidence is distinct from a known exclusion', () => {
-  for (const change of [{ diet: null }, { free_from: [] }, { contains: ['Peanuts'] }]) {
-    const result = qualify([{ ...meal, ...change }], user, {});
-    assert.equal(result.coverage, 'limited_evidence');
-    assert.deepEqual(result.matches, []);
-  }
-  const result = qualify([{ ...meal, contains: ['peanuts'], free_from: [] }], user, {});
-  assert.equal(result.coverage, 'complete');
-  assert.deepEqual(result.matches, []);
-  assert.equal(count({}, {}, { allergens: ['peanuts', 'milk'] }), 0);
+test('unsupported allergen evidence holds results and aliases tighten the profile', () => {
+  assert.equal(count({}, { exclude_allergens: ['unknown'] }), 0);
+  assert.equal(count({ allergens: ['peanut'] }), 0);
+  assert.equal(count({ allergens: ['tree_nut'] }, { exclude_allergens: ['tree nuts'] }), 0);
+  assert.equal(count({ allergens: ['dairy'] }, {}, { allergens: ['milk'] }), 0);
+  assert.deepEqual(policy(user).dish({ ...d, allergens: ['egg'] }), ['DIET_CONFLICT']);
 });

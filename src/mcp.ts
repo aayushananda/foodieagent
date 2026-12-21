@@ -1,34 +1,33 @@
+import type { z } from 'zod';
 import { toNodeHandler } from '@modelcontextprotocol/node';
-import { createMcpHandler, McpServer, type ToolErrorResult } from '@modelcontextprotocol/server';
+import { createMcpHandler, McpServer, type CallToolResult } from '@modelcontextprotocol/server';
 import type { Commerce } from './commerce.ts';
-import { pendingDescription, pendingInputs, pendingOutput, searchTool } from './contract.ts';
-import { principalSchema } from './identity.ts';
+import { tools, type ToolName } from './contract.ts';
+import { Problem } from './errors.ts';
 
-function toolError(error: Record<string, string>): ToolErrorResult {
+function response(facts: object, isError = false): CallToolResult {
   return {
-    isError: true, structuredContent: error,
-    content: [{ type: 'text', text: JSON.stringify(error) }],
+    isError, structuredContent: facts,
+    content: [{ type: 'text', text: JSON.stringify(facts) }],
   };
 }
 
 export function mcpEndpoint(commerce: Commerce) {
   const handler = createMcpHandler(({ authInfo }) => {
-    const user = principalSchema.parse(authInfo?.extra?.principal);
+    const owner = authInfo?.extra?.owner;
+    if (typeof owner !== 'string') throw new Error('Missing verified identity.');
     const server = new McpServer({ name: 'twiggy', version: '0.1.0' });
-    server.registerTool('search_restaurants', {
-      ...searchTool, annotations: { readOnlyHint: true },
-    }, async input => {
-      try {
-        const result = await commerce.searchRestaurants(user, input);
-        return { structuredContent: result, content: [{ type: 'text', text: JSON.stringify(result) }] };
-      } catch {
-        return toolError({ code: 'SEARCH_UNAVAILABLE', message: 'Search failed. Try again later.' });
-      }
-    });
-    for (const [name, inputSchema] of Object.entries(pendingInputs)) {
-      server.registerTool(name, {
-        description: pendingDescription, inputSchema, outputSchema: pendingOutput,
-      }, () => toolError({ code: 'NOT_IMPLEMENTED', tool: name, message: pendingDescription }));
+    for (const name of Object.keys(tools) as ToolName[]) {
+      const readOnlyHint = ['search_restaurants', 'get_menu', 'view_cart', 'track_order'].includes(name);
+      server.registerTool<z.ZodObject, z.ZodObject>(name, { ...tools[name], annotations: { readOnlyHint } },
+        async (input: unknown): Promise<CallToolResult> => {
+          try {
+            return response(await commerce.execute(name, owner, input));
+          } catch (error) {
+            if (error instanceof Problem) return response(error.body(), true);
+            return response({ code: 'SERVICE_UNAVAILABLE', message: 'Check state before retrying.' }, true);
+          }
+        });
     }
     return server;
   }, { legacy: 'stateless' });

@@ -1,6 +1,6 @@
-# Twiggy commerce and MCP
+# Twiggy · Genie, commerce and MCP
 
-Twiggy runs a local food-ordering simulation over the India AI Open organizer v1 catalog. One TypeScript service powers the REST API and eight Streamable HTTP tools. Ordering works without model credentials. All purchases and deliveries are simulated.
+Twiggy runs a local food-ordering simulation over the India AI Open organizer v1 catalog. One TypeScript service powers the REST API and eight Streamable HTTP tools. The external MCP client and the offline Genie demo work without model credentials. All purchases and deliveries are simulated.
 
 See [implementation progress and evidence](docs/progress.md), [architecture and Genie handoff](ARCHITECTURE.md), [tool schemas](docs/schema.json) and [SQL migrations](migrations/).
 
@@ -15,10 +15,37 @@ unzip -n docs/*twiggy_genie_v1.zip -d data
 npm ci --ignore-scripts
 npm run setup
 npm test
+npm run build
 npm start
 ```
 
 Setup starts PostgreSQL, applies checksummed migrations and imports the verified JSON twice into `twiggy` and `twiggy_test`. An unexpected pack checksum or stored catalog difference stops the import without overwriting the existing catalog. Repeating setup preserves users and orders. Stop HTTP with Ctrl+C and then run `npm run db:stop`. For a subsequent session, run `npm run db:start && npm start`.
+
+## Order with Genie
+
+The main service at [127.0.0.1:3100](http://127.0.0.1:3100) serves the production build and uses the real clock. With inference disabled, the browser identifies the missing provider and direct MCP and REST remain available.
+
+For an offline walkthrough, open a second terminal and run `npm run demo`. Open [127.0.0.1:3101](http://127.0.0.1:3101) and create an account using made-up details. This process uses a clearly labeled **test provider**, the official catalog in `twiggy_test`, real time and the same controller and HTTP MCP transport. Use separate browser profiles for the two ports because loopback cookies share a host.
+
+1. Choose Bengaluru, veg, peanuts and ₹500. Try “Find a spicy meal in 30 minutes” during opening hours.
+2. Choose a suggestion. Review the amount and ETA. Try “What if I doubled it?” or “Make it two.” A declined edit leaves the saved basket intact. Accepting a cheaper search only fetches options.
+3. Pick the replacement explicitly. Confirm the new preview only if you want that simulated purchase. Reload to recover the receipt. To cancel before preparation, request cancellation and confirm it.
+
+Run the following against the demo while kitchens are open. The browser check requires installed Google Chrome. The driver creates a fresh synthetic account per invocation.
+
+```sh
+npm run chat
+node scripts/chat.ts "Find a spicy veg meal under ₹300 in 30 minutes, no peanuts" "The second one" "Yes, but make it two"
+npm run browser
+```
+
+For reproducible offline checks at any hour, use `node --test test/acceptance.test.ts`. It reports HTTP timings, tool counts and test-provider proposals. It injects a clock in an isolated server. The app exposes no test controls.
+
+### Optional provider pilot
+
+No environment variables are needed for the offline commands. The [server adapter](src/genie/provider.ts) reads only server environment settings. Never use a Vite variable for a credential. Select the provider manually with `LLM_PROVIDER`. Groq defaults to openai/gpt-oss-120b with `GROQ_API_KEY` and optional `GROQ_MODEL`. The Gemini route uses `GEMINI_API_KEY` and optional `GEMINI_MODEL` for gemini-3.5-flash-lite or gemini-3.8-flash where available. Account availability is unverified.
+
+Only enable `LLM_FREE_CONFIRMED` after confirming zero billing and setting verified `LLM_REMAINING_REQUESTS` and `LLM_REMAINING_TOKENS`. See the adapter for the guard. Restart the main listener, then use `node scripts/chat.ts --configured` for one search. Exit 2 signals blocked model access. Use one synthetic account per pilot scenario and a single main process. Do not replay consent or switch providers automatically. Keep the private usage ledger across restarts.
 
 ## Get a test token
 
@@ -46,7 +73,7 @@ Supported cities are Bengaluru, Mumbai, Delhi, Hyderabad, Chennai and Pune. Supp
 
 ## Account API
 
-Send JSON. The first three routes are public. All other routes require a bearer.
+Direct API clients send JSON and a bearer after signup, login or token creation. The same-origin browser instead requests an HttpOnly cookie on signup or login and receives only a sign-in acknowledgement. See [Genie sessions](ARCHITECTURE.md#genie-sessions-and-authority).
 
 | Method and path | Request and result |
 | --- | --- |
@@ -88,4 +115,4 @@ npm install --prefix .local/inspector --ignore-scripts --no-fund --no-audit @mod
 node scripts/inspector.ts
 ```
 
-The optional [Inspector CLI](https://modelcontextprotocol.io/docs/tools/inspector) check uses an isolated install and a private, temporary config. Regenerate tool schemas with `npm run schema`. A developer test checks for drift. No public endpoint, agent, UI or intent evaluation is included in this backend milestone.
+The optional [Inspector CLI](https://modelcontextprotocol.io/docs/tools/inspector) check uses an isolated install and a private, temporary config. Regenerate tool schemas with `npm run schema`. A developer test checks for drift. Independent QA and the official intent evaluation are separate from these developer checks.

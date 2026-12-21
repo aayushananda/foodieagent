@@ -105,6 +105,11 @@ export function createApp(db: Pool, clock?: Clock, provider: Provider = configur
       res.json(await commerce.execute(name, res.locals.principal.id, req.body ?? {}, res.locals.grant));
     });
   }
+  app.use(express.static('dist', { dotfiles: 'ignore', setHeaders(res) {
+    res.setHeader('Content-Security-Policy', "default-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'; object-src 'none'; style-src 'self' 'unsafe-inline'");
+    res.setHeader('Referrer-Policy', 'no-referrer');
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+  } }));
   const errors: ErrorRequestHandler = (error, _req, res, next) => {
     if (res.headersSent) return next(error);
     if (error instanceof Problem) {

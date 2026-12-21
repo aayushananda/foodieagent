@@ -138,3 +138,46 @@ test('REST search uses profile restrictions and returns only matching real dishe
   const unknown = await post(path, { exclude_allergens: ['unknown'] }, { authorization });
   assert.equal((await unknown.json()).coverage, 'limited_evidence');
 });
+
+test('atomic edits, direct-ID guardrails, idempotency, stale revision and server-side isolation', async () => {
+  const authorization = await bearer();
+  const call = async (tool: string, body: object, auth = authorization) =>
+    (await post('/api/' + tool, body, { authorization: auth })).json();
+  const edit = (body: object) => call('add_to_cart', body);
+  const view = () => call('view_cart', {});
+  const empty = await view();
+  await call('search_restaurants', { under_inr: 300 });
+  assert.deepEqual(await view(), empty);
+  const input = { dish_id: 'D0009', quantity: 1, operation_id: randomUUID() };
+  const [a, b] = await Promise.all([edit(input), edit(input)]);
+  assert.equal(a.revision, 1);
+  assert.deepEqual(a, b);
+  assert.equal(a.total_inr, 228);
+  assert.equal((await edit({ ...input, quantity: 2 })).code, 'OPERATION_CONFLICT');
+  assert.equal((await edit({ dish_id: 'D0010' })).code, 'ALLERGEN_CONFLICT');
+  assert.equal((await edit({ dish_id: 'D0002' })).code, 'DIET_CONFLICT');
+  assert.equal((await edit({ dish_id: 'D0001' })).code, 'BUDGET_EXCEEDED');
+  assert.deepEqual(await view(), a);
+  const other = await bearer();
+  assert.deepEqual((await call('view_cart', {}, other)).lines, []);
+  const line_id = a.lines[0].line_id;
+  assert.equal((await call('add_to_cart', { operation: 'remove', line_id }, other)).code, 'LINE_NOT_FOUND');
+  const two = await edit({ operation: 'set', line_id, quantity: 2, expected_revision: 1 });
+  assert.equal(two.total_inr, 456);
+  assert.equal((await edit({ operation: 'remove', line_id, expected_revision: 1 })).code, 'STALE_CART');
+  assert.equal((await edit({ operation: 'replace', line_id, dish_id: 'D0001', quantity: 1 })).total_inr, 343);
+  assert.deepEqual((await edit({ operation: 'remove', line_id })).lines, []);
+});
+
+test('switching kitchens requires permission and cannot change to a closed restaurant', async () => {
+  const authorization = await bearer({ diet: 'nonveg', allergens: [], budget: 2000 });
+  const edit = async (args: object) => (await post('/api/add_to_cart', args, { authorization })).json();
+  const initial = await edit({ dish_id: 'D0001' });
+  const swap = { operation: 'replace', line_id: initial.lines[0].line_id, dish_id: 'D0151' };
+  assert.equal((await edit(swap)).code, 'MULTIPLE_RESTAURANTS');
+  assert.equal((await edit({ dish_id: 'D0301', switch_restaurant: true })).code, 'RESTAURANT_CLOSED');
+  assert.equal((await edit({ dish_id: 'D0026', switch_restaurant: true })).code, 'OUTSIDE_DELIVERY_CITY');
+  const switched = await edit({ ...swap, switch_restaurant: true });
+  assert.equal(switched.restaurant_id, 'R007');
+  assert.equal(switched.revision, 2);
+});

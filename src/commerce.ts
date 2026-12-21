@@ -1,4 +1,5 @@
 import type { Pool } from 'pg';
+import { editBasket, evaluate, readBasket } from './cart.ts';
 import { menu, search } from './browse.ts';
 import { tools, type ToolName } from './contract.ts';
 import { transaction } from './db.ts';
@@ -27,6 +28,10 @@ export class Commerce {
             return search(db, this.clock, user, tools[name].inputSchema.parse(input));
           case 'get_menu':
             return menu(db, this.clock, user, tools[name].inputSchema.parse(input).restaurant_id);
+          case 'view_cart':
+            return (await evaluate(db, this.clock, user, await readBasket(db, owner))).cart;
+          case 'add_to_cart':
+            return editBasket(db, this.clock, user, tools[name].inputSchema.parse(input));
           default:
             throw new Problem('NOT_IMPLEMENTED', 'This operation is pending.', 501);
         }

@@ -27,6 +27,8 @@ for (const city of ['Bengaluru', 'Pune', 'Delhi']) test(city + ' category, eligi
     assert.ok(evidence.rowCount);
   }
   assert.notDeepEqual(first.choices, second.choices);
+  const pair = await web.say('Find two desserts under ₹500');
+  assert.ok(pair.choices.length && pair.choices.every(c => c.quantity === 2 && c.total < 500));
   const specific = await web.say('Find gulab jamun');
   assert.ok(specific.choices.length && specific.choices.every(d => /gulab jamun/i.test(d.name)));
   assert.equal(queries.at(-1)?.offset, undefined);
@@ -75,4 +77,33 @@ test('a disabled restaurant, ambiguous or unknown name cannot silently become a 
     assert.equal((await h.web.say('Show desserts')).choices.length, 0);
     assert.equal((await h.web.say('Add the first dish')).cart.revision, 0);
   }
+});
+
+test('questions preserve the page and an edit refreshes choices against the new basket', async t => {
+  const searches: SearchInput[] = [];
+  const h = await harness({ copy: true, hooks: { onSearch: q => searches.push(q) } });
+  t.after(h.cleanup);
+  await h.web.say('Find desserts');
+  await h.web.say('Does the first one contain dairy?');
+  const page = await h.web.say('Show more options');
+  assert.equal(searches.at(-1)?.offset, 3);
+  assert.ok(page.choices.length);
+  await h.web.say('The first one');
+  const refresh = await h.web.say('Show more options');
+  assert.equal(searches.at(-1)?.offset, undefined);
+  assert.equal(refresh.pending, undefined);
+  assert.ok(refresh.choices.length && refresh.choices.every(c => c.cuisine === 'Desserts'));
+  assert.deepEqual(await h.effects(), { edits: 1, quotes: 1, orders: 0 });
+});
+
+test('page complete combinations after ranking all qualifying menus', async t => {
+  const h = await harness({ copy: true, budget: 1200 });
+  t.after(h.cleanup);
+  const first = await h.web.say('Find a dosa and an idli');
+  const second = await h.web.say('Next page');
+  assert.equal(first.choices.length, 3);
+  assert.equal(second.choices.length, 3);
+  assert.notDeepEqual(first.choices, second.choices);
+  assert.ok(second.choices.every(d => /dosa.*idli/i.test(d.name)));
+  assert.deepEqual(await h.effects(), { edits: 0, quotes: 0, orders: 0 });
 });

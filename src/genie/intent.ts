@@ -18,7 +18,7 @@ function countOf(word: string) {
 function quantityIn(text: string, hypothetical: boolean) {
   const command = text.match(new RegExp('(?:make (?:it|that)|set(?: it)? to|for|add|quantity|want) (' +
     numberWord + ')\\b(?!\\s*(?:min|rupees|inr|rs\\b))'));
-  const unit = text.match(new RegExp('\\b(' + numberWord + ') (?:portions?|servings?|meals?|of (?:the|those|that))\\b'));
+  const unit = text.match(new RegExp('\\b(' + numberWord + ') (?:portions?|servings?|meals?|desserts?|sweets?|of (?:the|those|that))\\b'));
   const estimate = hypothetical && text.match(new RegExp('\\b(' + numberWord + ')\\b(?!\\s*(?:min|rupees|inr))'));
   const word = command?.[1] ?? unit?.[1] ?? (estimate && estimate[1]);
   return word ? countOf(word) : undefined;

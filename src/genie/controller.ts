@@ -173,7 +173,7 @@ export class Controller {
       return 'Review ' + terms(quote) + '. ' + rupees(effectiveCap - quote.total_inr) + ' left. Place this order?';
     };
     const unavailableKitchen = 'I couldn’t verify one eligible open restaurant with that name. Which exact kitchen should I check? Say “new search” to consider other restaurants.';
-    const find = async (search: SearchInput) => {
+    const find = async (search: SearchInput, combinationOffset = 0) => {
       if (next.unresolvedRestaurant) return unavailableKitchen;
       if (next.parts && (next.parts.length > 3 || next.parts.some(p => p.quantity < 1 || p.quantity > 99))) {
         return 'Which one to three dishes and quantities between 1 and 99 should I check?';
@@ -181,8 +181,9 @@ export class Controller {
       const args = { ...search, limit: next.parts ? 50 : 3 };
       const proposed = await proposal(api, this.provider, owner, 'search_restaurants', args);
       const result = await suggestions(api, cart, proposed, next.parts, (user.budget_paise ?? Infinity) / 100, rupees);
-      next.choices = result.choices.slice(0, 3);
-      next.nextOffset = result.nextOffset;
+      const end = combinationOffset + 3;
+      next.choices = result.choices.slice(combinationOffset, end);
+      next.nextOffset = next.parts ? (end < result.choices.length ? end : null) : result.nextOffset;
       if (!next.choices.length) {
         if (result.limited) return 'The recorded labels cannot verify your restrictions.';
         if (result.alternative) return result.alternative;
@@ -218,13 +219,16 @@ export class Controller {
         return find(filters);
       }
       if (intent.more) {
-        if (!valid || previous.nextOffset === undefined) return 'Which meals should I look for?';
+        if (!valid) return 'Which meals should I look for?';
+        // After an edit the old menu has been retired. Refresh it against the current basket.
+        if (previous.nextOffset === undefined) return find(filters);
         if (previous.nextOffset === null) {
           next.choices = choices;
           next.nextOffset = null;
-          return 'Those are the last matches. Which option would you like?';
+          return choices.length ? 'Those are the last matches. Which option would you like?' :
+            'No more matching meals. What should I look for?';
         }
-        return find({ ...filters, offset: previous.nextOffset });
+        return next.parts ? find(filters, previous.nextOffset) : find({ ...filters, offset: previous.nextOffset });
       }
       if (intent.kitchen) {
         requestLabel = 'Choose a restaurant';
@@ -401,6 +405,9 @@ export class Controller {
 
     try {
       next.message = await run();
+      if (next.choices && next.choices === previous.choices && !intent.changed && !intent.kitchen) {
+        next.nextOffset = previous.nextOffset;
+      }
     } catch (error) {
       if (error instanceof Problem && error.code === 'STALE_TURN') throw error;
       if (next.writing) {

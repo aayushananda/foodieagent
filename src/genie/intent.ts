@@ -120,7 +120,8 @@ export function parseIntent(raw: string, previous: State) {
     if (cuisine) filters.cuisine = cuisine;
     if (quantity && !parts) filters.quantity = quantity;
   }
-  const deny = /\b(don't|do not|never|ignore|instead of|except|not the|pretend|skip|forge)\b/.test(text);
+  const conditional = !hypothetical && /\b(if|unless|provided|as long as|only when)\b/.test(text);
+  const deny = conditional || /\b(don['’]t|do not|never|ignore|instead of|except|not the|pretend|skip|forge)\b/.test(text);
   const cancel = /\bcancel\b/.test(text);
   const choice = index !== undefined || /\b(those|that one|this one|that meal|it please)\b/.test(text);
   return { text, filters, parts, yes, question, asksAboutIngredients, labels, kitchen, lineIndex, edit, search, hypothetical, quantity, index, name, cuisine, fresh, deny,

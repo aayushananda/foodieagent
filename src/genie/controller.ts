@@ -305,6 +305,9 @@ export class Controller {
         return 'Which one option would you like?';
       }
       if (!intent.edit && !intent.choice) return 'What dish, budget or delivery time should I look for?';
+      if (!cart.lines.length && !choices.length && (valid || !previous.bound)) {
+        return 'Your basket is empty. What dish should I look for?';
+      }
       if (!valid) return 'The basket changed. Please review it before editing.';
       const clarified = pending?.kind === 'clarify' && intent.choice && !intent.edit ? pending : undefined;
       const replace = /swap|replace|switch/.test(t) || !!clarified?.replace;

@@ -32,6 +32,7 @@
           "pattern": "^[^\\0]+$"
         },
         "budget": {
+          "description": "Omit for no profile price cap. Zero is an explicit cap. Order constraints still apply.",
           "type": "number",
           "minimum": 0,
           "maximum": 21474836.47,
@@ -41,8 +42,7 @@
       "required": [
         "diet",
         "allergens",
-        "city",
-        "budget"
+        "city"
       ],
       "additionalProperties": false
     },

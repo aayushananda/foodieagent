@@ -48,7 +48,7 @@ export function policy(user: Principal, extra: Constraints = {}) {
   const unknown = avoid.some(label => !allergen.safeParse(label).success);
   const jain = user.diet === 'jain' || extra.jain_only;
   const veg = jain || user.diet === 'veg' || extra.veg_only;
-  const cap = Math.min(user.budget_paise,
+  const cap = Math.min(user.budget_paise ?? Infinity,
     extra.max_price_inr === undefined ? Infinity : toPaise(extra.max_price_inr),
     extra.under_inr === undefined ? Infinity : toPaise(extra.under_inr) - 1);
   return {

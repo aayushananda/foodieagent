@@ -105,7 +105,7 @@ export class Controller {
     return {
       version, provider: this.provider.label, message: state.message, history: state.history ?? [],
       busy: !!state.busy, uncertain: !!state.writing, cart: visible(cart),
-      cap: cap(user.budget_paise / 100, state.filters ?? {}), etaLimit: state.filters?.max_eta_minutes,
+      cap: cap((user.budget_paise ?? Infinity) / 100, state.filters ?? {}), etaLimit: state.filters?.max_eta_minutes,
       avoid: [...new Set([...user.allergens, ...(state.filters?.exclude_allergens ?? [])])],
       pending: pending?.kind, quote: quote && { ...visible(quote), expires: quote.expires_at },
       choices: valid ? (state.choices ?? []).map(d => ({
@@ -129,7 +129,7 @@ export class Controller {
     const version = await this.store.begin(owner, event.version, event.id, next);
     const api = new Gateway(port, this.store, session, version, progress, this.hooks);
     const save = () => this.store.save(owner, version, next);
-    const effectiveCap = cap(user.budget_paise / 100, filters);
+    const effectiveCap = cap((user.budget_paise ?? Infinity) / 100, filters);
     let cart: Cart;
     let edited = false;
     let requestLabel = 'Check my meal options';
@@ -173,7 +173,7 @@ export class Controller {
       }
       const args = { ...search, limit: next.parts ? 50 : 3 };
       const proposed = await proposal(api, this.provider, owner, 'search_restaurants', args);
-      const result = await suggestions(api, cart, proposed, next.parts, user.budget_paise / 100, rupees);
+      const result = await suggestions(api, cart, proposed, next.parts, (user.budget_paise ?? Infinity) / 100, rupees);
       next.choices = result.choices.slice(0, 3);
       if (!next.choices.length) {
         if (result.limited) return 'The recorded labels cannot verify your restrictions.';

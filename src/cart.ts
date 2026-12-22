@@ -62,7 +62,7 @@ export function requireEligible({ cart, cap }: Awaited<ReturnType<typeof evaluat
   const issue = cart.issues[0];
   if (issue) {
     throw new Problem(issue, 'Basket does not qualify. No changes committed.', 409, {
-      issues: cart.issues, total_inr: cart.total_inr, cap_inr: cap / 100,
+      issues: cart.issues, total_inr: cart.total_inr, cap_inr: Number.isFinite(cap) ? cap / 100 : null,
       requires_extra_confirmation: cart.requires_extra_confirmation,
     });
   }

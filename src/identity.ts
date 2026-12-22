@@ -48,7 +48,7 @@ export async function issueToken(db: Pool, input: z.infer<typeof tokenRequest> |
       INSERT INTO principals (email,password_salt,password_hash,diet,allergens,city,budget_paise,address,lat,lng)
       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) ON CONFLICT (email) DO NOTHING RETURNING id`, [
       account?.email, salt, hash, input.diet, normalizeAllergens(input.allergens), city,
-      toPaise(input.budget), account?.address, position.lat, position.lng,
+      input.budget === undefined ? null : toPaise(input.budget), account?.address, position.lat, position.lng,
     ]);
     if (!rows.length) throw new Problem('ACCOUNT_EXISTS', 'An account already exists.');
     return issueSession(client, rows[0].id, browser);

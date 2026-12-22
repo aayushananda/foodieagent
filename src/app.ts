@@ -115,6 +115,7 @@ export function createApp(db: Pool, clock?: Clock, provider: Provider = disabled
   const errors: ErrorRequestHandler = (error, _req, res, next) => {
     if (res.headersSent) return next(error);
     if (error instanceof Problem) {
+      if (error.status === 429 && error.code === 'BUSY') res.set('Retry-After', '1');
       res.status(error.status).json(error.body());
       return;
     }

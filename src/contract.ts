@@ -61,6 +61,8 @@ const preview = cart.extend({
 const edit = z.strictObject({
   operation: z.enum(['add', 'set', 'remove', 'replace']).optional().describe('Defaults to add. Other operations require line_id.'),
   dish_id: id.optional().describe('Required for add or replace.'),
+  additional_items: z.array(z.strictObject({ dish_id: id, quantity })).min(1).max(2).optional()
+    .describe('Other selections from the same kitchen, committed atomically with an add or replacement.'),
   quantity: quantity.optional().describe('Portions to add or new count, defaults to one. Required for set.'),
   line_id: z.uuid().optional(), switch_restaurant: z.boolean().optional()
     .describe('Only true with permission to discard a different kitchen’s basket.'),

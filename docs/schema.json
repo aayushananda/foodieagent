@@ -600,6 +600,33 @@
             "maxLength": 128,
             "pattern": "^[^\\0]+$"
           },
+          "additional_items": {
+            "description": "Other selections from the same kitchen, committed atomically with an add or replacement.",
+            "minItems": 1,
+            "maxItems": 2,
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "dish_id": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 128,
+                  "pattern": "^[^\\0]+$"
+                },
+                "quantity": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 99
+                }
+              },
+              "required": [
+                "dish_id",
+                "quantity"
+              ],
+              "additionalProperties": false
+            }
+          },
           "quantity": {
             "description": "Portions to add or new count, defaults to one. Required for set.",
             "type": "integer",

@@ -38,10 +38,12 @@ export function Choices({ view, send }: { view: View; send: Send }) {
     </section>;
   })}</div>;
 }
-function Lines({ cart }: { cart: View['cart'] }) {
+function Lines({ cart, remove }: { cart: View['cart']; remove?: Send }) {
   return <div className="lines"><p>{cart.restaurant}</p>
     {cart.lines.map((line, i) => <div className="between" key={i}>
       <span>{line.quantity} × {line.name}</span><b>{price(line.total)}</b>
+      {remove && <button className="icon" aria-label={'Remove ' + line.name}
+        onClick={() => remove('Remove line ' + (i + 1))}><Trash2/></button>}
     </div>)}</div>;
 }
 export function Decision({ view, send, edit }: { view: View; send: Send; edit: () => void }) {
@@ -100,7 +102,7 @@ export function Basket({ view, profile, send, settings }: { view: View; profile:
         <h3>{view.order ? 'Ready for next time' : 'Nothing here yet'}</h3>
         <p>Meals you add will appear here for review.</p></div> :
         <>
-          <Lines cart={cart}/>
+          <Lines cart={cart} remove={line ? undefined : send}/>
           {line && <div className="between step-row"><div className="step">
             <button aria-label="Decrease quantity" disabled={line.quantity <= 1} onClick={() => send('Make it ' + (line.quantity - 1))}><Minus/></button>
             <b>{line.quantity}</b>

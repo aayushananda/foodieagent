@@ -128,7 +128,11 @@ export async function editBasket(db: PoolClient, clock: Clock, user: Principal, 
       next = input.operation === 'replace' ? next.filter(line => line.line_id === input.line_id) : [];
     }
   }
+  if (input.additional_items && (input.operation === 'set' || input.operation === 'remove')) {
+    throw new Problem('INVALID_EDIT', 'Only add and replace support additional items.', 400);
+  }
   next = propose(next, input);
+  for (const item of input.additional_items ?? []) next = propose(next, item);
   const state = await evaluate(db, clock, user, { ...previous, lines: next, revision: previous.revision + 1 }, guard.constraints);
   // Allow removal of unsafe lines after a policy change, even when another line is still held.
   if (input.operation !== 'remove') {

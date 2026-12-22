@@ -4,6 +4,7 @@ import type { Principal } from '../profile.ts';
 import { Gateway, type Progress, type Hooks } from './client.ts';
 import { binding, cap, current, limits, parseIntent, unverified } from './intent.ts';
 import { proposal, type Provider } from './provider.ts';
+import { suggestions } from './baskets.ts';
 import { Conversations, stale, type Session, type State, type Write, type Result } from './store.ts';
 
 type Event = { version: number; id: string; text: string };
@@ -124,7 +125,7 @@ export class Controller {
     const intent = parseIntent(event.text, previous);
     const filters = intent.filters;
     // Persist retirement before planning, even on denial, transport failure or model timeout.
-    const next: State = { history: previous.history, orders: previous.orders, filters, busy: true };
+    const next: State = { history: previous.history, orders: previous.orders, filters, parts: intent.parts, busy: true };
     const version = await this.store.begin(owner, event.version, event.id, next);
     const api = new Gateway(port, this.store, session, version, progress, this.hooks);
     const save = () => this.store.save(owner, version, next);
@@ -167,16 +168,19 @@ export class Controller {
       return 'Review ' + terms(quote) + '. ' + rupees(effectiveCap - quote.total_inr) + ' left. Place this order?';
     };
     const find = async (search: SearchInput) => {
-      const args = { ...search, limit: 3 };
-      const proposed = await proposal(api, this.provider, owner, 'search_restaurants', args);
-      const page = await api.call('search_restaurants', proposed, { bound: binding(cart) });
-      next.choices = page.matches;
-      if (!page.matches.length) {
-        if (page.coverage === 'limited_evidence') return 'The recorded labels cannot verify your restrictions.';
-        return 'No matching open kitchen right now. Which limit would you like to change?';
+      if (next.parts && (next.parts.length > 3 || next.parts.some(p => p.quantity < 1 || p.quantity > 99))) {
+        return 'Which one to three dishes and quantities between 1 and 99 should I check?';
       }
-      return page.matches.length === 1 ? 'I found one option. Select it to review the total.' :
-        'Here are ' + page.matches.length + ' options. Which would you like?';
+      const args = { ...search, limit: next.parts ? 50 : 3 };
+      const proposed = await proposal(api, this.provider, owner, 'search_restaurants', args);
+      const result = await suggestions(api, cart, proposed, next.parts, user.budget_paise / 100, rupees);
+      next.choices = result.choices.slice(0, 3);
+      if (!next.choices.length) {
+        if (result.limited) return 'The recorded labels cannot verify your restrictions.';
+        return result.alternative ?? 'No matching open kitchen right now. Which limit would you like to change?';
+      }
+      return next.choices.length === 1 ? 'I found one option. Select it to review the total.' :
+        'Here are ' + next.choices.length + ' options. Which would you like?';
     };
 
     const run = async () => {
@@ -185,7 +189,8 @@ export class Controller {
       const valid = current(previous, cart);
       const pending = valid ? previous.pending : undefined;
       const choices = valid ? previous.choices ?? [] : [];
-      const line = cart.lines.length === 1 ? cart.lines[0] : undefined;
+      const line = intent.lineIndex !== undefined ? cart.lines[intent.lineIndex] :
+        cart.lines.length === 1 ? cart.lines[0] : undefined;
       const t = intent.text;
       if (intent.deny || /\b(or|maybe)\b/.test(t)) {
         if (!intent.changed) next.choices = choices;
@@ -217,8 +222,8 @@ export class Controller {
         if (!line) return 'Which item should I calculate for?';
         const qty = intent.quantity ?? (/doubl/.test(t) ? 2 * line.quantity : undefined);
         if (!qty || qty > 99) return 'How many portions from 1 to 99 should I calculate for?';
-        const amount = line.price_inr * qty;
-        return qty + ' portions would cost ' + rupees(amount) +
+        const amount = cart.total_inr - line.total_inr + line.price_inr * qty;
+        return (cart.lines.length === 1 ? qty + ' portions would cost ' : 'Your basket would cost ') + rupees(amount) +
           (amount > effectiveCap ? ', ' + rupees(amount - effectiveCap) + ' over your limit.' : '.') + ' Your basket is unchanged.';
       }
       if (intent.question && !intent.search) {
@@ -328,6 +333,14 @@ export class Controller {
         const selected = choices[target]!;
         edit.dish_id = selected.dish_id;
         edit.quantity = intent.quantity ?? clarified?.quantity ?? selected.quantity;
+        if (selected.items) {
+          if (intent.quantity || clarified?.quantity) {
+            next.choices = choices;
+            return 'This option has several dishes. Which quantities should I search for?';
+          }
+          edit.quantity = selected.items[0]!.quantity;
+          edit.additional_items = selected.items.slice(1).map(({ dish_id, quantity }) => ({ dish_id, quantity }));
+        }
         if (replace && selected.restaurant_id !== cart.restaurant_id) {
           if (!/switch kitchen/.test(t)) {
             next.choices = choices;
@@ -335,7 +348,7 @@ export class Controller {
           }
           edit.switch_restaurant = true;
         }
-        requestLabel = (replace ? 'Swap for ' : 'Add ') + edit.quantity + ' × ' + selected.dish_name;
+        requestLabel = (replace ? 'Swap for ' : 'Add ') + (selected.items ? '' : edit.quantity + ' × ') + selected.dish_name;
       }
       requested = edit.quantity ?? 1;
       if (requested > 99 || requested < 1) return 'Choose between 1 and 99 portions.';

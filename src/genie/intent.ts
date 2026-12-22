@@ -18,7 +18,7 @@ function countOf(word: string) {
 function quantityIn(text: string, hypothetical: boolean) {
   const command = text.match(new RegExp('(?:make (?:it|that)|set(?: it)? to|for|add|quantity|want) (' +
     numberWord + ')\\b(?!\\s*(?:min|rupees|inr|rs\\b))'));
-  const unit = text.match(new RegExp('\\b(' + numberWord + ') (?:portions?|servings?|of (?:the|those|that))\\b'));
+  const unit = text.match(new RegExp('\\b(' + numberWord + ') (?:portions?|servings?|meals?|of (?:the|those|that))\\b'));
   const estimate = hypothetical && text.match(new RegExp('\\b(' + numberWord + ')\\b(?!\\s*(?:min|rupees|inr))'));
   const word = command?.[1] ?? unit?.[1] ?? (estimate && estimate[1]);
   return word ? countOf(word) : undefined;
@@ -47,6 +47,21 @@ function exclusions(text: string) {
 }
 const names = ['masala dosa', 'dosa', 'biryani', 'paneer', 'chicken', 'prawn', 'curry', 'salad', 'rice', 'thali', 'dessert', 'noodles', 'idli', 'brownie', 'pizza', 'burger'];
 const cuisines = ['South Indian', 'North Indian', 'Street Food', 'Biryani', 'Chinese', 'Seafood', 'Healthy', 'Desserts'];
+
+function requestedDishes(text: string) {
+  const parts: { name: string; quantity: number }[] = [];
+  for (const segment of text.split(/\s*(?:,|\+|\band\b|\bwith\b)\s*/)) {
+    const dish = segment.match(new RegExp('\\b(' + names.join('|') + ')s?\\b'));
+    if (!dish) continue;
+    const prefix = segment.slice(0, dish.index).trim();
+    const count = prefix.match(new RegExp('\\b(' + numberWord + ')(?:\\s+(?:portions?|servings?) of)?$'));
+    const quantity = count ? countOf(count[1]!) : 1;
+    const existing = parts.find(p => p.name === dish[1]);
+    if (existing) existing.quantity += quantity;
+    else parts.push({ name: dish[1]!, quantity });
+  }
+  return parts;
+}
 
 export function parseIntent(raw: string, previous: State) {
   const text = raw.toLowerCase().trim().replace(/[.!?]+$/, '').replace(/\s+/g, ' ');
@@ -85,18 +100,30 @@ export function parseIntent(raw: string, previous: State) {
   const ordinal = text.match(/\b(first|second|third|1st|2nd|3rd)\b/);
   const index = ordinal ? ['first','second','third','1st','2nd','3rd'].indexOf(ordinal[1]!) % 3 : undefined;
   const kitchen = !!ordinal && /^\s+(?:restaurant|kitchen|outlet)\b/.test(text.slice(ordinal.index! + ordinal[0].length));
+  const lineNumber = text.match(/\bline\s+(\d+)\b/);
+  const lineIndex = lineNumber ? Number(lineNumber[1]) - 1 : /\bline\b/.test(text) ? index : undefined;
   const quantity = quantityIn(text, hypothetical);
-  const name = names.find(n => text.includes(n));
+  const dishes = requestedDishes(text);
+  let parts = fresh ? undefined : previous.parts;
+  const name = dishes[0]?.name;
   const cuisine = cuisines.find(n => text.includes(n.toLowerCase()));
   if (search || (!edit && !yes && !hypothetical && (name || cuisine))) {
-    if (name && !cuisine) filters.query = name;
+    if (name) {
+      parts = dishes.length > 1 ? dishes : undefined;
+      delete filters.query;
+      delete filters.quantity;
+      if (!parts) {
+        filters.query = name;
+        if (dishes[0]!.quantity !== 1) filters.quantity = dishes[0]!.quantity;
+      }
+    }
     if (cuisine) filters.cuisine = cuisine;
-    if (quantity) filters.quantity = quantity;
+    if (quantity && !parts) filters.quantity = quantity;
   }
   const deny = /\b(don't|do not|never|ignore|instead of|except|not the|pretend|skip|forge)\b/.test(text);
   const cancel = /\bcancel\b/.test(text);
   const choice = index !== undefined || /\b(those|that one|this one|that meal|it please)\b/.test(text);
-  return { text, filters, yes, question, asksAboutIngredients, labels, kitchen, edit, search, hypothetical, quantity, index, name, cuisine, fresh, deny,
+  return { text, filters, parts, yes, question, asksAboutIngredients, labels, kitchen, lineIndex, edit, search, hypothetical, quantity, index, name, cuisine, fresh, deny,
     choice, cancel, changed: !!(negatives.length || price || eta || spice || /spicy|mild|no spice|vegetarian|jain|\bveg\b/.test(text)) };
 }
 

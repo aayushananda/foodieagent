@@ -91,3 +91,18 @@ test('kitchens are counted once in display order and require a separate dish sel
   assert.equal(dish.cart.restaurant, names[1]);
   assert.equal(dish.quote?.lines[0]?.name, kitchen.choices[0]?.name);
 });
+
+test('a fresh affirmative cannot place a quote at the exact expiry boundary', async t => {
+  const instant = new Date('2026-12-21T19:30:00+05:30');
+  const h = await harness({ synthetic: true, instant });
+  t.after(h.cleanup);
+  await h.web.say('Find meals');
+  const before = await h.web.say('The second one');
+  instant.setTime(Date.parse(before.quote!.expires));
+  const expired = await h.web.say('Yes, place that order');
+  assert.match(expired.message!, /expired/i);
+  assert.equal(expired.quote, undefined);
+  assert.deepEqual(expired.cart, before.cart);
+  await h.web.say('Yes');
+  assert.deepEqual(await h.effects(), { orders: 0, edits: 1, quotes: 1 });
+});

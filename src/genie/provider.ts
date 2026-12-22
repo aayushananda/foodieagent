@@ -20,6 +20,7 @@ export const meanings = {
   max_eta_minutes: 'deliver within this many minutes', veg_only: 'vegetarian only', jain_only: 'Jain only',
   exclude_allergens: 'avoid these allergens', operation: 'requested change', dish_id: 'selected dish code',
   switch_restaurant: 'user requested switching kitchens',
+  additional_items: 'other selected items with exact quantities in the same basket',
 } as const;
 const instruction = 'Translate the user request into a single local function call using the supplied schema. Map each stated requirement to its matching parameter. Omit unstated options and defaults, including operation for a simple addition. The server binds any required basket line. Never assume approval, change quantities or substitute dishes. Return no prose.';
 const unavailable = () => new Problem('PROVIDER_UNAVAILABLE', 'Model unavailable.');

@@ -7,13 +7,15 @@ import { transaction } from '../db.ts';
 import { Problem } from '../errors.ts';
 
 export type Result<K extends ToolName> = z.infer<(typeof tools)[K]['outputSchema']>;
-export type Choice = Result<'search_restaurants'>['matches'][number];
+export type Match = Result<'search_restaurants'>['matches'][number];
+export type Requirement = { name: string; quantity: number };
+export type Choice = Match & { items?: Match[] };
 export type Pending = { kind: 'approve' | 'extra'; quote: Result<'preview_order'>; challenge?: string }
   | { kind: 'cheaper'; quantity: number } | { kind: 'cancel'; order: string }
   | { kind: 'clarify'; replace: boolean; quantity?: number };
 export type Write = { name: 'add_to_cart' | 'place_order' | 'cancel_order'; args: Record<string, unknown> };
 export type State = {
-  filters?: SearchInput; pending?: Pending; bound?: Bound; choices?: Choice[]; writing?: Write;
+  filters?: SearchInput; parts?: Requirement[]; pending?: Pending; bound?: Bound; choices?: Choice[]; writing?: Write;
   history?: { role: 'user' | 'genie'; text: string }[]; orders?: string[];
   busy?: boolean; message?: string;
 };

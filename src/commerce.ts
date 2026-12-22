@@ -31,7 +31,7 @@ export class Commerce {
       const run = async () => {
         switch (name) {
           case 'search_restaurants':
-            return search(db, this.clock, user, parse(tools[name].inputSchema), guard.explainAllergens);
+            return search(db, this.clock, user, parse(tools[name].inputSchema), guard);
           case 'get_menu':
             return menu(db, this.clock, user, parse(tools[name].inputSchema).restaurant_id);
           case 'view_cart':

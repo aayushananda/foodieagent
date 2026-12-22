@@ -1,0 +1,78 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { harness } from './genie-helpers.ts';
+import type { SearchInput } from '../src/contract.ts';
+
+for (const city of ['Bengaluru', 'Pune', 'Delhi']) test(city + ' category, eligible pages and closed hours', async t => {
+  const queries: SearchInput[] = [];
+  const instant = new Date('2026-12-21T10:00:00+05:30');
+  const h = await harness({ copy: true, instant, hooks: { onSearch: q => queries.push(q) } });
+  t.after(h.cleanup);
+  const { web } = h;
+  if (city !== 'Bengaluru') await web.signup({ city });
+  const first = await web.say(city === 'Pune' ? 'Find desserts under ₹400' : 'Find a dessert under ₹400');
+  const second = await web.say('Show more');
+  assert.deepEqual(queries, [{ cuisine: 'Desserts', under_inr: 400, limit: 3 },
+    { cuisine: 'Desserts', under_inr: 400, limit: 3, offset: 3 }]);
+  assert.equal(first.choices.length, 3);
+  assert.equal(second.choices.length, 3);
+  const shown = first.choices.concat(second.choices);
+  for (const item of shown) {
+    assert.equal(item.cuisine, 'Desserts');
+    assert.equal(item.diet, 'veg');
+    assert.ok(item.total < 400 && !item.allergens.includes('peanut') && !item.allergens.includes('egg'));
+    const evidence = await h.db.query(`SELECT 1 FROM restaurants r JOIN dishes d ON d.restaurant_id=r.id
+      WHERE r.name=$1 AND r.city=$2 AND r.is_open AND r.open_hours='10:00-23:00' AND d.name=$3 AND d.price_paise=$4`,
+      [item.restaurant, city, item.name, Math.round(item.total * 100)]);
+    assert.ok(evidence.rowCount);
+  }
+  assert.notDeepEqual(first.choices, second.choices);
+  const specific = await web.say('Find gulab jamun');
+  assert.ok(specific.choices.length && specific.choices.every(d => /gulab jamun/i.test(d.name)));
+  assert.equal(queries.at(-1)?.offset, undefined);
+  const conflict = await web.say('Find peanut chikki');
+  assert.equal(conflict.choices.length, 0);
+  assert.match(conflict.message!, /excluded allergen.*peanut/);
+  instant.setHours(instant.getHours() + 13);
+  assert.equal((await web.say('Show desserts')).choices.length, 0);
+  assert.equal((await web.read()).cart.revision, 0);
+  assert.equal((await h.db.query('SELECT count(*)::int AS n FROM cart_edits')).rows[0].n, 0);
+});
+
+test('a named kitchen binds the dish, subsequent pages and constraints regardless of words in its name', async t => {
+  const h = await harness({ copy: true });
+  t.after(h.cleanup);
+  const page = await h.web.say('Find rasmalai from Dosa Junction 7');
+  assert.ok(page.choices.length);
+  assert.ok(page.choices.every(c => c.restaurant === 'Dosa Junction 7' && /rasmalai/i.test(c.name)));
+  const more = await h.web.say('Show more');
+  assert.ok(more.choices.length && more.choices.every(c => c.restaurant === 'Dosa Junction 7'));
+  const last = await h.web.say('Next page');
+  assert.match(last.message!, /last matches/);
+  const falseMatch = await h.web.say('Find dosa from Dosa Junction 7');
+  assert.equal(falseMatch.choices.length, 0);
+  const other = await h.web.say('Find a dessert at Desi Cafe 55');
+  assert.ok(other.choices.length && other.choices.every(c => c.restaurant === 'Desi Cafe 55'));
+  assert.ok((await h.web.say('Under ₹400')).choices.every(c => c.restaurant === 'Desi Cafe 55'));
+  const mismatch = await h.web.say('Find desserts at Chaat Hub 1');
+  assert.equal(mismatch.choices.length, 0);
+  assert.match(mismatch.message!, /other restaurants/);
+  assert.equal((await h.web.say('Yes')).choices.length, 0);
+  assert.equal((await h.web.say('Show desserts')).choices.length, 0);
+  await h.web.say('New search');
+  assert.ok((await h.web.say('Show dessert')).choices.length);
+  assert.deepEqual(await h.effects(), { orders: 0, quotes: 0, edits: 0 });
+});
+
+test('a disabled restaurant, ambiguous or unknown name cannot silently become a city-wide order', async t => {
+  const h = await harness({ copy: true });
+  t.after(h.cleanup);
+  await h.web.signup({ city: 'Delhi' });
+  for (const target of ['Sweet Kitchen 39','Unknown Cafe 999','Sweet Kitchen 39 and Dosa Co 87']) {
+    const page = await h.web.say('Find a meal from ' + target);
+    assert.equal(page.choices.length, 0);
+    assert.match(page.message!, /restaurant/);
+    assert.equal((await h.web.say('Show desserts')).choices.length, 0);
+    assert.equal((await h.web.say('Add the first dish')).cart.revision, 0);
+  }
+});

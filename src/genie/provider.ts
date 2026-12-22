@@ -16,6 +16,7 @@ export type Provider = {
 // Only normalized user constraints and the selected public dish ID may leave the server.
 // Keep function arguments, internal line handles and consent under independent controller checks.
 export const meanings = {
+  restaurant_id: 'requested restaurant code', offset: 'number of matching meals already shown',
   query: 'meal to look for', cuisine: 'cuisine requested', quantity: 'number of portions',
   limit: 'maximum suggestions to show', min_spice: 'spice level at least', max_spice: 'spice level at most',
   under_inr: 'total strictly below this many rupees', max_price_inr: 'total at most this many rupees',

@@ -15,6 +15,7 @@ export type Pending = { kind: 'approve' | 'extra'; quote: Result<'preview_order'
   | { kind: 'clarify'; replace: boolean; quantity?: number };
 export type Write = { name: 'add_to_cart' | 'place_order' | 'cancel_order'; args: Record<string, unknown> };
 export type State = {
+  unresolvedRestaurant?: boolean; nextOffset?: number | null;
   filters?: SearchInput; parts?: Requirement[]; pending?: Pending; bound?: Bound; choices?: Choice[]; writing?: Write;
   history?: { role: 'user' | 'genie'; text: string }[]; orders?: string[];
   busy?: boolean; message?: string;

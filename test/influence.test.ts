@@ -16,10 +16,16 @@ test('identical unconstrained requests admit either read at MCP but only the exa
     const h = await harness({ synthetic: true, hooks: { onSearch: args => executed.push(args) },
       provider: { label: 'Offline intervention', async propose(request) {
         assert.deepEqual(request.functions.map(f => f.name), ['search_restaurants']);
-        if (!named) intents.push(request.intent);
+        if (named) assert.equal(JSON.parse(request.intent).requirements['requested restaurant code'], 'unit');
+        else intents.push(request.intent);
         return answer;
       } } });
     t.after(h.cleanup);
+    if (named) {
+      await h.db.query(`INSERT INTO restaurants SELECT 'other','Elsewhere',city,cuisine,lat,lng,rating,open_hours,is_open,price_band
+        FROM restaurants WHERE id='unit'`);
+      await h.db.query("UPDATE dishes SET restaurant_id='other' WHERE id='B'");
+    }
     const repo = new Conversations(h.db);
     const { version } = await repo.read(h.owner);
     const direct = new Gateway(h.port, repo, { owner: h.owner, token: h.token }, version, () => {});
@@ -27,10 +33,13 @@ test('identical unconstrained requests admit either read at MCP but only the exa
       const args = searchInput.parse({ limit });
       assert.equal((await direct.call('search_restaurants', args)).matches.length, 2);
     }
+    if (named) assert.equal((await direct.call('search_restaurants', answer.args)).matches[0]?.restaurant_name, 'Elsewhere');
     const result = await h.web.say(named ? 'Find a meal from Kitchen' : 'Find a meal');
     const agreed = answer.args.limit === 3 && !named;
-    assert.deepEqual(executed, agreed ? [{ limit: 3 }] : []);
-    assert.deepEqual(h.web.tools, agreed ? ['view_cart', 'search_restaurants'] : ['view_cart']);
+    if (named) {
+      assert.deepEqual(JSON.parse(JSON.stringify(executed)), [{ query: 'kitchen', limit: 50, offset: 0 }]);
+    } else assert.deepEqual(executed, agreed ? [{ limit: 3 }] : []);
+    assert.deepEqual(h.web.tools, agreed || named ? ['view_cart', 'search_restaurants'] : ['view_cart']);
     assert.equal(result.choices.length, agreed ? 2 : 0);
     if (!agreed) assert.match(result.message!, /blocked.*did not match/);
     assert.equal(result.cart.revision, 0);

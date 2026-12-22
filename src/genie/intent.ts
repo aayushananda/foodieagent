@@ -45,7 +45,8 @@ function exclusions(text: string) {
   }
   return found;
 }
-const names = ['masala dosa', 'dosa', 'biryani', 'paneer', 'chicken', 'prawn', 'curry', 'salad', 'rice', 'thali', 'dessert', 'noodles', 'idli', 'brownie', 'pizza', 'burger'];
+const names = ['masala dosa', 'dosa', 'biryani', 'paneer', 'chicken', 'prawn', 'curry', 'salad', 'rice', 'thali', 'noodles', 'idli',
+  'gulab jamun', 'rasmalai', 'fruit custard', 'peanut chikki', 'chocolate brownie', 'brownie', 'custard', 'chikki', 'pizza', 'burger'];
 const cuisines = ['South Indian', 'North Indian', 'Street Food', 'Biryani', 'Chinese', 'Seafood', 'Healthy', 'Desserts'];
 
 function requestedDishes(text: string) {
@@ -63,8 +64,20 @@ function requestedDishes(text: string) {
   return parts;
 }
 
+// Extract a kitchen separately so words in its name never become dish or cuisine filters.
+// Only the ID verified through local MCP is persisted or shown to the planner.
+function requestedRestaurant(text: string) {
+  const numbered = text.match(/\b[a-z]+ (?:hub|express|point|corner|junction|house|cafe|darbar|kitchen|co) \d+\b/g);
+  if (numbered) return numbered;
+  const named = text.match(/\b(?:from|at) (?!most\b|least\b|spice\b|the (?:first|second|third)\b)([a-z][a-z -]*?(?: \d+)?)(?=,|$| (?:under|within|below|in|without|no|for|with|up to|and|avoid)\b)/);
+  return named ? [named[1]!] : [];
+}
+
 export function parseIntent(raw: string, previous: State) {
   const text = raw.toLowerCase().trim().replace(/[.!?]+$/, '').replace(/\s+/g, ' ');
+  const restaurants = requestedRestaurant(text);
+  const subject = restaurants.length ? text.replace(restaurants[0]!, '').trim() : text;
+  const more = /^(?:show |see |get )?(?:more(?: options| results)?|next(?: page| options)?)$/.test(text);
   const fresh = /^(new search|start over|reset filters)$/.test(text);
   const filters: SearchInput = fresh ? { exclude_allergens: previous.filters?.exclude_allergens } : { ...previous.filters };
   const negatives = exclusions(text);
@@ -103,11 +116,17 @@ export function parseIntent(raw: string, previous: State) {
   const lineNumber = text.match(/\bline\s+(\d+)\b/);
   const lineIndex = lineNumber ? Number(lineNumber[1]) - 1 : /\bline\b/.test(text) ? index : undefined;
   const quantity = quantityIn(text, hypothetical);
-  const dishes = requestedDishes(text);
+  const dishes = requestedDishes(subject);
   let parts = fresh ? undefined : previous.parts;
   const name = dishes[0]?.name;
-  const cuisine = cuisines.find(n => text.includes(n.toLowerCase()));
+  const dessert = /\b(?:desserts?|sweets?|sweet treats?)\b/.test(subject);
+  const cuisine = dessert ? 'Desserts' : cuisines.find(n => subject.includes(n.toLowerCase()));
   if (search || (!edit && !yes && !hypothetical && (name || cuisine))) {
+    if (dessert && !name) {
+      parts = undefined;
+      delete filters.query;
+      delete filters.quantity;
+    }
     if (name) {
       parts = dishes.length > 1 ? dishes : undefined;
       delete filters.query;
@@ -124,7 +143,7 @@ export function parseIntent(raw: string, previous: State) {
   const deny = conditional || /\b(don['’]t|do not|never|ignore|instead of|except|not the|pretend|skip|forge)\b/.test(text);
   const cancel = /\bcancel\b/.test(text);
   const choice = index !== undefined || /\b(those|that one|this one|that meal|it please)\b/.test(text);
-  return { text, filters, parts, yes, question, asksAboutIngredients, labels, kitchen, lineIndex, edit, search, hypothetical, quantity, index, name, cuisine, fresh, deny,
+  return { text, restaurants, more, filters, parts, yes, question, asksAboutIngredients, labels, kitchen, lineIndex, edit, search, hypothetical, quantity, index, name, cuisine, fresh, deny,
     choice, cancel, changed: !!(negatives.length || price || eta || spice || /spicy|mild|no spice|vegetarian|jain|\bveg\b/.test(text)) };
 }
 

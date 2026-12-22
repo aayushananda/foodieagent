@@ -5,7 +5,7 @@ import type { Principal } from '../profile.ts';
 import { Gateway, type Progress, type Hooks } from './client.ts';
 import { binding, cap, current, limits, parseIntent, unverified } from './intent.ts';
 import { proposal, type Provider } from './provider.ts';
-import { suggestions } from './baskets.ts';
+import { resolveRestaurant, suggestions } from './baskets.ts';
 import { Conversations, stale, type Session, type State, type Write, type Result } from './store.ts';
 
 type Event = { version: number; id: string; text: string };
@@ -127,6 +127,10 @@ export class Controller {
     const filters = intent.filters;
     // Persist retirement before planning, even on denial, transport failure or model timeout.
     const next: State = { history: previous.history, orders: previous.orders, filters, parts: intent.parts, busy: true };
+    if (!intent.fresh && (previous.unresolvedRestaurant || intent.restaurants.length)) {
+      next.unresolvedRestaurant = true;
+      delete filters.restaurant_id;
+    }
     const version = await this.store.begin(owner, event.version, event.id, next);
     const api = new Gateway(port, this.store, session, version, progress, this.hooks);
     const save = () => this.store.save(owner, version, next);
@@ -168,7 +172,9 @@ export class Controller {
       next.bound = binding(quote);
       return 'Review ' + terms(quote) + '. ' + rupees(effectiveCap - quote.total_inr) + ' left. Place this order?';
     };
+    const unavailableKitchen = 'I couldn’t verify one eligible open restaurant with that name. Which exact kitchen should I check? Say “new search” to consider other restaurants.';
     const find = async (search: SearchInput) => {
+      if (next.unresolvedRestaurant) return unavailableKitchen;
       if (next.parts && (next.parts.length > 3 || next.parts.some(p => p.quantity < 1 || p.quantity > 99))) {
         return 'Which one to three dishes and quantities between 1 and 99 should I check?';
       }
@@ -176,9 +182,12 @@ export class Controller {
       const proposed = await proposal(api, this.provider, owner, 'search_restaurants', args);
       const result = await suggestions(api, cart, proposed, next.parts, (user.budget_paise ?? Infinity) / 100, rupees);
       next.choices = result.choices.slice(0, 3);
+      next.nextOffset = result.nextOffset;
       if (!next.choices.length) {
         if (result.limited) return 'The recorded labels cannot verify your restrictions.';
-        return result.alternative ?? 'No matching open kitchen right now. Which limit would you like to change?';
+        if (result.alternative) return result.alternative;
+        if (search.restaurant_id) return 'No matching meal at that restaurant. Say “new search” to consider other restaurants.';
+        return 'No matching open kitchen right now. Which limit would you like to change?';
       }
       return next.choices.length === 1 ? 'I found one option. Select it to review the total.' :
         'Here are ' + next.choices.length + ' options. Which would you like?';
@@ -199,10 +208,29 @@ export class Controller {
       }
       if (t === 'reset chat exclusions') return 'Chat exclusions cleared. Your profile restrictions still apply.';
       if (intent.fresh) return 'Search preferences reset. Your profile and allergen exclusions still apply.';
+      if (intent.restaurants.length) {
+        requestLabel = 'Check the requested restaurant';
+        if (intent.restaurants.length !== 1) return 'Which single restaurant should I check?';
+        const id = await resolveRestaurant(api, cart, intent.restaurants[0]!, filters);
+        if (!id) return unavailableKitchen;
+        filters.restaurant_id = id;
+        delete next.unresolvedRestaurant;
+        return find(filters);
+      }
+      if (intent.more) {
+        if (!valid || previous.nextOffset === undefined) return 'Which meals should I look for?';
+        if (previous.nextOffset === null) {
+          next.choices = choices;
+          next.nextOffset = null;
+          return 'Those are the last matches. Which option would you like?';
+        }
+        return find({ ...filters, offset: previous.nextOffset });
+      }
       if (intent.kitchen) {
         requestLabel = 'Choose a restaurant';
         const ids = [...new Set(choices.map(dish => dish.restaurant_id))];
         const id = ids[intent.index!];
+        if (id) filters.restaurant_id = id;
         next.choices = id ? choices.filter(dish => dish.restaurant_id === id) : choices;
         return !id ? 'That restaurant is outside the displayed list. Which meal would you like?' :
           'Here are the displayed options from that kitchen. Which meal would you like?';

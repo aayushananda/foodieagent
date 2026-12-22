@@ -1,8 +1,27 @@
 import type { Cart, SearchInput } from '../contract.ts';
-import { toPaise } from '../units.ts';
+import { normalize, toPaise } from '../units.ts';
 import type { Gateway } from './client.ts';
 import type { Choice, Match, Requirement } from './store.ts';
 import { binding, cap } from './intent.ts';
+
+// Resolve a label, never a partial match, before asking the planner to search that kitchen.
+export async function resolveRestaurant(api: Gateway, cart: Cart, query: string, filters: SearchInput) {
+  if (query.length > 128) return;
+  const { exclude_allergens, veg_only, jain_only } = filters;
+  const args = { query, exclude_allergens, veg_only, jain_only, limit: 50 };
+  const ids = new Set<string>();
+  let offset = 0;
+  for (;;) {
+    const page = await api.call('search_restaurants', { ...args, offset }, { bound: binding(cart) });
+    for (const row of page.matches) {
+      if (normalize(row.restaurant_name) === query) ids.add(row.restaurant_id);
+    }
+    if (page.next_offset === null) break;
+    if (page.next_offset <= offset || page.next_offset >= page.total_matches) return;
+    offset = page.next_offset;
+  }
+  return ids.size === 1 ? [...ids][0] : undefined;
+}
 
 function summarize(items: Match[]): Choice {
   const first = items[0]!;
@@ -49,7 +68,9 @@ export function combinations(rows: Match[], parts: Requirement[], budget: number
 // offering a verified change. An incomplete scan must never imply feasibility.
 async function collect(api: Gateway, cart: Cart, args: SearchInput, parts: Requirement[] | undefined,
                        budget: number, full: boolean) {
-  const guard = { bound: binding(cart), explainAllergens: !full };
+  // Preserve price and ETA comparisons for broad searches. Restrict dish queries to dish labels.
+  const specific = !!(args.query || args.restaurant_id || args.cuisine || args.exclude_allergens?.length);
+  const guard = { bound: binding(cart), dishQuery: !!args.query, explainAllergens: specific && !full };
   let page = await api.call('search_restaurants', args, guard);
   const rows = [...page.matches];
   while (full && page.next_offset !== null) {
@@ -61,6 +82,7 @@ async function collect(api: Gateway, cart: Cart, args: SearchInput, parts: Requi
   }
   return {
     choices: parts ? combinations(rows, parts, cap(budget, args)) : rows,
+    nextOffset: page.next_offset,
     limited: page.coverage === 'limited_evidence',
   };
 }
@@ -68,7 +90,7 @@ async function collect(api: Gateway, cart: Cart, args: SearchInput, parts: Requi
 export async function suggestions(api: Gateway, cart: Cart, args: SearchInput, parts: Requirement[] | undefined,
                                   budget: number, price: (amount: number) => string) {
   const result = await collect(api, cart, args, parts, budget, !!parts);
-  if (result.choices.length || result.limited) return { ...result, alternative: undefined };
+  if (result.choices.length || result.limited || args.offset) return { ...result, alternative: undefined };
   // Counterfactual reads do not change active filters, displayed options or approval.
   if (cap(budget, args) < budget) {
     const { under_inr, max_price_inr, ...same } = args;

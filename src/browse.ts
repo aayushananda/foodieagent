@@ -1,3 +1,4 @@
+import type { Guard } from './authority.ts';
 import type { PoolClient } from 'pg';
 import type { Dish, Restaurant } from './catalog.ts';
 import { type SearchInput, type SearchOutput } from './contract.ts';
@@ -8,14 +9,14 @@ import { normalize } from './units.ts';
 
 type Row = { r: Restaurant; d: Dish };
 
-export async function search(db: PoolClient, clock: Clock, user: Principal, input: SearchInput, explain = false) {
+export async function search(db: PoolClient, clock: Clock, user: Principal, input: SearchInput, guard: Guard = {}) {
   const { rows } = await db.query<Row>(`
     SELECT row_to_json(r) AS r, row_to_json(d) AS d FROM restaurants r
     JOIN dishes d ON d.restaurant_id=r.id WHERE r.city=$1`, [user.city]);
-  return qualify(rows, user, input, await clock(db), explain);
+  return qualify(rows, user, input, await clock(db), guard);
 }
 
-export function qualify(rows: Row[], user: Principal, input: SearchInput, now: Date, explain = false) {
+export function qualify(rows: Row[], user: Principal, input: SearchInput, now: Date, guard: Guard = {}) {
   const rules = policy(user, input);
   const conflicts = new Set<string>();
   const matches: SearchOutput['matches'] = [];
@@ -25,12 +26,12 @@ export function qualify(rows: Row[], user: Principal, input: SearchInput, now: D
     if (input.city && normalize(r.city) !== normalize(input.city)) continue;
     if (input.restaurant_id && r.id !== input.restaurant_id) continue;
     if (input.cuisine && normalize(input.cuisine) !== normalize(r.cuisine)) continue;
-    if (query && !normalize(d.name).includes(query) && !normalize(r.name).includes(query)) continue;
+    if (query && !normalize(d.name).includes(query) && (guard.dishQuery || !normalize(r.name).includes(query))) continue;
     if (r.rating < (input.min_rating ?? 0) || d.rating < (input.min_dish_rating ?? 0)) continue;
     if (d.spice_level < (input.min_spice ?? 0) || d.spice_level > (input.max_spice ?? 5)) continue;
     if (rules.kitchen(r, now).length) continue;
     const issues = rules.dish(d);
-    if (issues.length && !(explain && issues.length === 1 && issues[0] === 'ALLERGEN_CONFLICT')) continue;
+    if (issues.length && !(guard.explainAllergens && issues.length === 1 && issues[0] === 'ALLERGEN_CONFLICT')) continue;
     const kitchen = kitchenFacts(r, user, now);
     const meal = mealFacts(d, quantity, kitchen.distance_km);
     if (rules.basket(d.price_paise * quantity, meal.eta_minutes).length) continue;

@@ -100,7 +100,7 @@ export function createApp(db: Pool, clock?: Clock, provider: Provider = disabled
   app.patch('/api/profile', authorize, json, async (req, res) => {
     res.json(await updateProfile(db, res.locals.principal.id, updateRequest.parse(req.body)));
   });
-  chatRoutes(app, authorize, json, new Controller(new Conversations(db), provider, hooks));
+  const stopTracking = chatRoutes(app, authorize, json, new Controller(new Conversations(db), provider, hooks));
   app.all('/mcp', authorize, (req, res) => mcp.handle(req, res));
   for (const name of Object.keys(tools) as ToolName[]) {
     app.post('/api/' + name, authorize, json, async (req, res) => {
@@ -130,5 +130,8 @@ export function createApp(db: Pool, clock?: Clock, provider: Provider = disabled
     res.status(503).json({ code: 'SERVICE_UNAVAILABLE' });
   };
   app.use(errors);
-  return { app, close: mcp.close };
+  return { app, async close() {
+    stopTracking();
+    await mcp.close();
+  } };
 }

@@ -9,7 +9,7 @@ function start(res: Response) {
   res.set({ 'Content-Type': 'text/event-stream', 'X-Accel-Buffering': 'no', 'Cache-Control': 'no-store' });
   res.flushHeaders();
   return (name: string, data: object) => {
-    if (!res.destroyed) res.write('event: ' + name + '\ndata: ' + JSON.stringify(data) + '\n\n');
+    if (!res.destroyed && !res.writableEnded) res.write('event: ' + name + '\ndata: ' + JSON.stringify(data) + '\n\n');
   };
 }
 export function chatRoutes(app: Express, auth: RequestHandler, json: RequestHandler, genie: Controller) {
@@ -32,25 +32,34 @@ export function chatRoutes(app: Express, auth: RequestHandler, json: RequestHand
       res.end();
     }
   });
+  const streams = new Set<Response>();
+  let stopping = false;
   app.get('/api/genie/progress', auth, async (req, res) => {
+    if (stopping || res.destroyed) { res.end(); return; }
+    // The stream stays open until completion. Do not keep its socket idle after the final frame.
+    res.shouldKeepAlive = false;
+    streams.add(res);
+    res.once('close', () => streams.delete(res));
     const send = start(res);
-    let timer: NodeJS.Timeout | undefined;
     const port = req.socket.localPort!;
-    res.once('close', () => clearTimeout(timer));
     // At most one outstanding request. A reconnect reads the durable order again.
-    for (let poll = 0; poll < 120 && !res.destroyed; poll++) {
+    for (let poll = 0; poll < 120 && !stopping && !res.destroyed; poll++) {
       try {
         const order = await genie.progress(session(res), port);
-        if (!order) break;
+        if (!order || stopping) break;
         send('order', order);
         if (res.destroyed || ['CANCELLED','DELIVERED'].includes(order.status)) break;
       } catch { break; }
       await new Promise<void>(resolve => {
-        const done = () => { res.off('close', done); resolve(); };
-        timer = setTimeout(done, 5000);
+        const done = () => { clearTimeout(timer); res.off('close', done); resolve(); };
+        const timer = setTimeout(done, 5000);
         res.once('close', done);
       });
     }
-    res.end();
+    if (!res.writableEnded) res.end();
   });
+  return function stopTracking() {
+    stopping = true;
+    for (const res of streams) res.end();
+  };
 }

@@ -45,7 +45,9 @@ For reproducible offline checks at any hour, use `node --test test/acceptance.te
 
 No environment variables are needed for offline commands. Read the [Run 1 report](docs/run1-report.md) and [frozen measurements](docs/run1-baseline.md). Use `bash scripts/run1-frozen.sh offline` to reproduce the measured baseline. Run `node scripts/qualify.ts offline` for the current implementation. Each uses disposable database schemas and the same injected clock and cases.
 
-The [server loader](src/genie/config.ts) reads only `GROQ_API_KEY` and `GEMINI_API_KEY` from the ignored root .env. Never put credentials in browser variables. The only permitted pilot routes are Groq openai/gpt-oss-120b and Gemini gemini-3.8-flash. Each requires separate free-only verification and measured capacity. Keep `LLM_PROVIDER`, `LLM_FREE_CONFIRMED`, `LLM_REMAINING_REQUESTS` and `LLM_REMAINING_TOKENS` scoped to one authorized process. The activation value must name the same route as the selected provider. The server ignores billing or quota flags in .env. No provider is enabled for a normal offline start.
+The [server loader](src/genie/config.ts) reads the selected credential from the ignored root `.env`. Use `LLM_PROVIDER=groq npm start` for openai/gpt-oss-120b or `LLM_PROVIDER=gemini npm start` for gemini-3.8-flash. Credentials are `GROQ_API_KEY` and `GEMINI_API_KEY`. The selection and matching key are sufficient. Never put credentials in browser variables. Plain `npm start` with no selected provider keeps inference off.
+
+The [live qualification report](docs/live-qualification.md) records usage and limitations. All inference paths share the 20-attempt cap per model across restarts, including failures and retries. Keep the private ledger intact. No automatic provider switching. `bash scripts/run1-frozen.sh` defaults to the offline adapter. Explicit live routes run only outstanding cases. A single named follow-up on an incomplete case is supported.
 
 ## Get a test token
 

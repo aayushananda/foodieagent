@@ -9,9 +9,9 @@ for (const route of ['groq','gemini']) {
     throw new Error('Synthetic disconnect');
   };
   const { provider } = serverConfig({
-    LLM_PROVIDER: route, LLM_FREE_CONFIRMED: route, LLM_REMAINING_REQUESTS: '200', LLM_REMAINING_TOKENS: '1000000',
+    LLM_PROVIDER: route,
   }, { GROQ_API_KEY: 'test', GEMINI_API_KEY: 'test' });
   for (let i=0; i<12; i++) await provider.propose({ intent: '', functions: [] }, 'dummy').catch(() => {});
   counts.push(dispatched);
 }
-console.log(JSON.stringify([...counts, attempts().length]));
+console.log(JSON.stringify([...counts, attempts().filter(a => a.reserved).length]));

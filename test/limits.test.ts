@@ -6,17 +6,15 @@ import { resolve } from 'node:path';
 import { serverConfig } from '../src/genie/config.ts';
 import { disabled } from '../src/genie/provider.ts';
 
-test('dotenv cannot confirm billing or choose a route, and confirmation is scoped to the selected key', () => {
-  const file = { GROQ_API_KEY: 'test', GEMINI_API_KEY: 'test', LLM_FREE_CONFIRMED: 'gemini',
-    LLM_REMAINING_REQUESTS: '400', LLM_REMAINING_TOKENS: '400000' };
-  const launch = { LLM_PROVIDER: 'gemini', LLM_FREE_CONFIRMED: 'groq' };
-  assert.equal(serverConfig(launch, file).provider, disabled);
-  const limits = { LLM_REMAINING_REQUESTS: '4', LLM_REMAINING_TOKENS: '10000' };
-  assert.equal(serverConfig({ ...limits, ...launch }, file).provider, disabled);
-  const ready = { ...limits, ...launch, LLM_FREE_CONFIRMED: 'gemini' };
+test('a selected route uses only its matching key and a supported model', () => {
+  const file = { GROQ_API_KEY: 'test', GEMINI_API_KEY: 'test' };
+  const ready = { LLM_PROVIDER: 'gemini' };
+  assert.equal(serverConfig({}, file).provider, disabled);
+  assert.equal(serverConfig(ready, { GROQ_API_KEY: 'test' }).provider, disabled);
   assert.equal(serverConfig({ ...ready, GEMINI_MODEL: 'other' }, file).provider, disabled);
   assert.equal(serverConfig(ready, {}).provider, disabled);
   assert.match(serverConfig(ready, file).provider.label, /gemini-3.8-flash/);
+  assert.match(serverConfig({ LLM_PROVIDER: 'groq' }, file).provider.label, /gpt-oss-120b/);
 });
 
 test('offline reservation ledger counts dropped attempts across restarts and caps each model at 20', async t => {

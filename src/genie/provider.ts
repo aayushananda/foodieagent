@@ -1,4 +1,5 @@
-import { measured, models, reserve } from './allowance.ts';
+import { setTimeout as delay } from 'node:timers/promises';
+import { models, reserve } from './allowance.ts';
 import { isDeepStrictEqual } from 'node:util';
 import { z } from 'zod';
 import { Problem } from '../errors.ts';
@@ -9,6 +10,7 @@ export type Proposal = { name: string; args: Record<string, unknown> };
 export type ModelRequest = { intent: string; functions: { name: Action; parameters: object }[] };
 export type Provider = {
   label: string;
+  timeoutMs?: number;
   propose: (request: ModelRequest, scenario: string) => Promise<Proposal>;
 };
 // Only normalized user constraints and the selected public dish ID may leave the server.
@@ -34,9 +36,10 @@ export function configuredProvider(env: NodeJS.ProcessEnv = process.env): Provid
   const key = gemini ? env.GEMINI_API_KEY : env.GROQ_API_KEY;
   const model = models[route];
   const requested = gemini ? env.GEMINI_MODEL : env.GROQ_MODEL;
-  const capacity = measured(env);
-  if (!key || !capacity || env.LLM_FREE_CONFIRMED !== 'yes' || (requested && requested !== model)) return disabled;
+  if (!key || (requested && requested !== model)) return disabled;
+  const timeoutMs = gemini ? 40_000 : 12_000;
   return {
+    timeoutMs,
     label: (gemini ? 'Gemini' : 'Groq') + ' · ' + model,
     async propose({ functions, intent }) {
       const url = gemini ? 'https://generativelanguage.googleapis.com/v1beta/models/' + model + ':generateContent'
@@ -55,31 +58,81 @@ export function configuredProvider(env: NodeJS.ProcessEnv = process.env): Provid
         tools: functions.map(f => ({ type: 'function', function: f })), tool_choice: 'required',
         parallel_tool_calls: false, max_completion_tokens: 1024, reasoning_effort: 'low',
       });
-      const record = reserve(route, Buffer.byteLength(body), capacity);
-      const res = await fetch(url, { method: 'POST', headers, body, redirect: 'error', signal: AbortSignal.timeout(12_000) });
-      if (!res.ok) {
-        record(res.status);
-        throw unavailable();
-      }
-      const reply = await res.json();
-      const u = (gemini ? reply.usageMetadata : reply.usage) ?? {};
-      record(res.status, gemini ? {
-        used: u.totalTokenCount, input: u.promptTokenCount, output: u.candidatesTokenCount,
-        reasoning: u.thoughtsTokenCount, cached: u.cachedContentTokenCount,
-      } : {
-        used: u.total_tokens, input: u.prompt_tokens, output: u.completion_tokens,
-        reasoning: u.completion_tokens_details?.reasoning_tokens, cached: u.prompt_tokens_details?.cached_tokens,
-      });
-      const calls = gemini ? reply.candidates[0].content.parts.filter((p: { functionCall?: object }) => p.functionCall)
-        : reply.choices[0].message.tool_calls;
-      if (calls?.length !== 1) throw unavailable();
-      const f = gemini ? calls[0].functionCall : calls[0].function;
-      return { name: f.name, args: gemini ? f.args ?? {} : JSON.parse(f.arguments) };
+      // Retry only a rejected inference call. This never retries a commerce operation.
+      const signal = AbortSignal.timeout(timeoutMs);
+      const deadline = Date.now() + timeoutMs;
+      const send = async (retried: boolean): Promise<Proposal> => {
+        signal.throwIfAborted();
+        const record = reserve(route);
+        const res = await fetch(url, { method: 'POST', headers, body, redirect: 'error', signal })
+          .catch((error: unknown) => {
+            const code = (error as { cause?: { code?: string } }).cause?.code;
+            const failure = error instanceof Error && error.name === 'TimeoutError' ? 'timeout' :
+              code && /^(ENOTFOUND|ECONNRESET|ECONNREFUSED|EAI_AGAIN|ETIMEDOUT|UND_ERR_CONNECT_TIMEOUT)$/.test(code) ? code : 'transport';
+            record(0, { failure });
+            throw unavailable();
+          });
+        if (!res.ok) {
+          const err = (await res.json().catch(() => null))?.error;
+          const message = String(err?.message ?? '');
+          const reason = /high demand|overloaded|capacity|busy/i.test(message) ? 'overloaded' :
+            err?.status === 'UNAVAILABLE' || res.status === 503 ? 'service_unavailable' :
+            /model.*(?:not found|does not exist|not supported|unavailable|decommissioned)/i.test(message) ? 'model_unavailable' :
+            /schema|parameters|properties/i.test(message) ? 'tool_schema' :
+            /function.call|tool.call|tool.use/i.test(message) ? 'function_call' :
+            /invalid.*key|key.*invalid/i.test(message) ? 'credential_rejected' :
+            /tokens per minute/i.test(message) ? 'token_rate' :
+            /quota|rate limit/i.test(message) ? 'quota_or_rate' : 'provider_error';
+          const retry = res.headers.get('retry-after');
+          const wait = retry && /^\d+(\.\d+)?$/.test(retry) ? Math.ceil(Number(retry) * 1000) :
+            retry && Number.isFinite(Date.parse(retry)) ? Math.max(0, Date.parse(retry) - Date.now()) :
+            res.status === 429 ? 60_000 : 1500;
+          const transient = [429,502,503,504].includes(res.status);
+          record(res.status, { failure: reason, ...(transient && { retryAt: Date.now() + wait }) });
+          if (transient && !retried && wait <= 8000 && Date.now() + wait + 2000 < deadline) {
+            await delay(wait + 100, undefined, { signal });
+            return send(true);
+          }
+          throw unavailable();
+        }
+        const reply = await res.json().catch(() => {
+          record(res.status, { failure: 'invalid_response' });
+          throw unavailable();
+        });
+        const u = (gemini ? reply.usageMetadata : reply.usage) ?? {};
+        record(res.status, gemini ? {
+          used: u.totalTokenCount, input: u.promptTokenCount, output: u.candidatesTokenCount,
+          reasoning: u.thoughtsTokenCount, cached: u.cachedContentTokenCount,
+        } : {
+          used: u.total_tokens, input: u.prompt_tokens, output: u.completion_tokens,
+          reasoning: u.completion_tokens_details?.reasoning_tokens, cached: u.prompt_tokens_details?.cached_tokens,
+        });
+        const calls = gemini ? reply.candidates[0].content.parts.filter((p: { functionCall?: object }) => p.functionCall)
+          : reply.choices[0].message.tool_calls;
+        if (calls?.length !== 1) throw unavailable();
+        const f = gemini ? calls[0].functionCall : calls[0].function;
+        return { name: f.name, args: gemini ? f.args ?? {} : JSON.parse(f.arguments) };
+      };
+      return send(false);
     },
   };
 }
 
-export async function proposal(api: Gateway, provider: Provider, owner: string, action: Action, args: object) {
+// The MCP edit interface also accepts server-owned identifiers. The planner
+// proposes only the requested edit fields. Keep their discovered types intact.
+function editParameters(schema: object, args: object) {
+  const source = (schema as { properties?: Record<string, object> }).properties;
+  const required = Object.keys(args);
+  const properties = Object.fromEntries(required.map(key => {
+    if (!source?.[key] || !Object.hasOwn(meanings, key)) throw unavailable();
+    return [key, key === 'operation'
+      ? { ...source[key], description: 'Requested edit. The server binds the existing basket line.' }
+      : source[key]];
+  }));
+  return { type: 'object', properties, required, additionalProperties: false };
+}
+
+export async function proposal(api: Pick<Gateway, 'schemas'>, provider: Provider, owner: string, action: Action, args: object) {
   const schema = api.schemas.get(action);
   if (!schema) throw unavailable();
   const task = action === 'search_restaurants' ? 'Find matching meals' :
@@ -91,14 +144,15 @@ export async function proposal(api: Gateway, provider: Provider, owner: string, 
     return [meaning, value];
   }));
   const request: ModelRequest = {
-    intent: JSON.stringify({ task, requirements }), functions: [{ name: action, parameters: schema }],
+    intent: JSON.stringify({ task, requirements }),
+    functions: [{ name: action, parameters: action === 'add_to_cart' ? editParameters(schema, args) : schema }],
   };
   let answer: Proposal;
   let timer: NodeJS.Timeout | undefined;
   try {
     answer = await Promise.race([
       provider.propose(request, owner),
-      new Promise<never>((_, reject) => { timer = setTimeout(() => reject(unavailable()), 13_000); }),
+      new Promise<never>((_, reject) => { timer = setTimeout(() => reject(unavailable()), (provider.timeoutMs ?? 12_000) + 1000); }),
     ]);
   } catch {
     throw unavailable();

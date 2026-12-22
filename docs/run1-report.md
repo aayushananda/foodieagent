@@ -1,5 +1,7 @@
 # Genie engineering report · Run 1 · 22 December 2026
 
+This historical report predates live authorization. See [live qualification](live-qualification.md) for current activation, provider outcomes and attempt counts.
+
 Phases 0–4 only, on local branch `dev/genie-qualification`. The original controller and scenarios were measured before behavior changes. Historical measurements, exact catalog and schema fingerprints, timings and definitions are in the [frozen baseline](run1-baseline.md).
 
 | Revision | Role |
@@ -63,7 +65,7 @@ git diff --exit-code -- docs/schema.json
 bash scripts/run1-frozen.sh offline
 node scripts/qualify.ts offline
 node --test --test-isolation=none test/qualification.test.ts test/basket-search.test.ts
-env -u LLM_FREE_CONFIRMED -u LLM_PROVIDER npm start
+env -u LLM_PROVIDER npm start
 ```
 
 In another terminal while Bengaluru kitchens are open, run the direct checks.
@@ -77,6 +79,4 @@ The original 52 developer tests plus 16 regressions passed, 68/68. The build suc
 
 ## Resume boundary
 
-Once a route is independently verified free-only, scope its matching `LLM_PROVIDER`, provider-named `LLM_FREE_CONFIRMED`, measured `LLM_REMAINING_REQUESTS` and `LLM_REMAINING_TOKENS` to that single process. Run `bash scripts/run1-frozen.sh groq` or `bash scripts/run1-frozen.sh gemini` only for the authorized route. The launcher extracts only the pinned tracked source and verifies catalog fingerprints. It reuses this checkout's private ledger and first-outcome files. Preserve `.local/pilot.jsonl` and `.local/run1/`. Started cases are skipped on restart. Inspect incomplete cases before any discretionary repeat. Compare the same five cases across eligible routes first. No automatic failover or paid fallback.
-
-Remaining limitations include bounded English recognition, up to three distinct recognized dishes per combined option and unverified live function calling. No provider selection, optimization, official evaluation, independent QA, publication or deployment was performed.
+The frozen launcher extracts the pinned controller, cases and tool schemas, then loads the current provider adapter and driver. Keep the private attempt ledger and first-outcome files across restarts. The later [live report](live-qualification.md) supersedes the original activation requirements.

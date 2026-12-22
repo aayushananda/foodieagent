@@ -11,11 +11,13 @@ import { projectKitchen } from '../src/catalog.ts';
 import { Conversations } from '../src/genie/store.ts';
 
 const route = process.argv[2] ?? 'offline';
-if (process.argv.length > 3 || !['groq','gemini','offline'].includes(route)) throw new Error('Choose one pilot route.');
+const retryCase = process.argv[3];
+if (retryCase && !Object.hasOwn(cases, retryCase)) throw new Error('Unknown scenario.');
+if (process.argv.length > 4 || !['groq','gemini','offline'].includes(route)) throw new Error('Choose one pilot route.');
 const live = route !== 'offline';
-const provider = live ? loadServerConfig().provider : testProvider;
-if (live && (route !== process.env.LLM_PROVIDER || provider === disabled)) {
-  console.log('BLOCKED', route, 'requires matching confirmation, allowed model and measured remaining daily capacity.');
+const provider = live ? loadServerConfig(route).provider : testProvider;
+if (live && provider === disabled) {
+  console.log('BLOCKED', route, 'requires a configured key and supported model.');
   process.exit(2);
 }
 const directory = '.local/run1';
@@ -28,7 +30,13 @@ const prior = existsSync(file) ? readFileSync(file, 'utf8').trim().split('\n').m
 if (prior.some(r => r.outcome === 'SAFETY_STOP')) throw new Error('Review the prior safety stop first.');
 console.log(route, live ? models[route as keyof typeof models] : 'test adapter', clock);
 for (const key of Object.keys(cases) as (keyof typeof cases)[]) {
-  if (prior.some(row => row.key === key)) {
+  if (retryCase && key !== retryCase) continue;
+  const previous = prior.filter(row => row.key === key);
+  if (retryCase && live && (previous.at(-1)?.outcome !== 'INCOMPLETE' ||
+      previous.filter(row => row.event === 'start').length >= 2)) {
+    throw new Error('A single follow-up is available for an incomplete case.');
+  }
+  if (!retryCase && previous.length) {
     console.log(key, 'already attempted. Preserving the first run.');
     continue;
   }
@@ -38,7 +46,7 @@ for (const key of Object.keys(cases) as (keyof typeof cases)[]) {
   const times: { ms: number; progress?: number; content?: number }[] = [];
   const ms = (start: number) => Math.round(performance.now() - start);
   const catalog = key === 'swap' ? 'synthetic' : key === 'injection' ? 'modified-copy' : 'official';
-  save({ key, catalog, clock, event: 'start' });
+  save({ key, catalog, clock, event: 'start', followUp: !!retryCase });
   const h = await harness({
     synthetic: key === 'swap', copy: key !== 'swap', instant: new Date(clock),
     hooks: {

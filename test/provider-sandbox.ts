@@ -8,6 +8,7 @@ const secret = randomUUID();
 const user = randomUUID();
 let requests = 0;
 let throttle = false;
+let busy = 0;
 const desired = { name: 'search_restaurants', args: { limit: 3 } };
 const request: ModelRequest = {
   intent: 'private-test-requirement', functions: [{ name: 'search_restaurants', parameters: { type: 'object' } }],
@@ -17,6 +18,7 @@ globalThis.fetch = async (url, config) => {
   const payload = JSON.parse(String(config?.body));
   const headers = new Headers(config?.headers);
   assert.ok(!String(config?.body).includes(secret));
+  if (busy-- > 0) return Response.json({ error: { message: 'high demand' } }, { status: 503, headers: { 'retry-after': '0' } });
   if (throttle) return new Response('', { status: 429 });
   if (process.env.LLM_PROVIDER === 'gemini') {
     assert.equal(new URL(String(url)).hostname, 'generativelanguage.googleapis.com');
@@ -34,22 +36,21 @@ globalThis.fetch = async (url, config) => {
 };
 const call = () => configuredProvider().propose(request, user);
 await assert.rejects(call);
-Object.assign(process.env, { GROQ_API_KEY: secret, GEMINI_API_KEY: secret, LLM_REMAINING_REQUESTS: '2',
-  LLM_REMAINING_TOKENS: '100000' });
-await assert.rejects(call);
 assert.equal(requests, 0);
-process.env.LLM_FREE_CONFIRMED = 'yes';
+Object.assign(process.env, { GROQ_API_KEY: secret, GEMINI_API_KEY: secret });
 assert.deepEqual(await call(), desired);
-await assert.rejects(call);
 assert.equal(requests, 1);
-Object.assign(process.env, { LLM_PROVIDER: 'gemini', LLM_REMAINING_REQUESTS: '100', LLM_REMAINING_TOKENS: '100' });
-await assert.rejects(call);
-assert.equal(requests, 1);
-process.env.LLM_REMAINING_TOKENS = '100000';
+process.env.LLM_PROVIDER = 'gemini';
+busy = 1;
 assert.deepEqual(await call(), desired);
+assert.equal(requests, 3);
+busy = 3;
+await assert.rejects(call);
+assert.equal(requests, 5);
+busy = 0;
 throttle = true;
 for (let i = 0; i < 3; i++) await assert.rejects(call);
-assert.equal(requests, 4);
+assert.equal(requests, 6);
 const ledger = readFileSync('.local/pilot.jsonl', 'utf8');
 for (const marker of [secret, user, request.intent]) assert.ok(!ledger.includes(marker));
 assert.deepEqual(ledger.trim().split('\n').map(line => JSON.parse(line).used).filter(Boolean), [20,24]);

@@ -106,3 +106,27 @@ test('a fresh affirmative cannot place a quote at the exact expiry boundary', as
   await h.web.say('Yes');
   assert.deepEqual(await h.effects(), { orders: 0, edits: 1, quotes: 1 });
 });
+
+test('the edit planner sees only user-authorized fields from discovery, never line or operation handles', async t => {
+  const { testProvider } = await import('../scripts/test-provider.ts');
+  const fields: string[][] = [];
+  const h = await harness({ synthetic: true, provider: { ...testProvider, async propose(req, owner) {
+    const fn = req.functions[0]!;
+    if (fn.name === 'add_to_cart') {
+      const shape = fn.parameters as { properties: object; required: string[] };
+      assert.doesNotMatch(JSON.stringify(shape), /cart_id|line_id|operation_id|expected_revision/);
+      assert.deepEqual(Object.keys(shape.properties).sort(), [...shape.required].sort());
+      fields.push([...shape.required].sort());
+    }
+    return testProvider.propose(req, owner);
+  } } });
+  t.after(h.cleanup);
+  await h.web.say('Find meals');
+  await h.web.say('The second dish');
+  await h.web.say('Make it two');
+  await h.web.say('Yes');
+  const swap = await h.web.say('Swap it for two of those');
+  assert.equal(swap.quote?.total, 480);
+  assert.deepEqual(fields, [['dish_id','quantity'],['operation','quantity'],['dish_id','operation','quantity']]);
+  assert.deepEqual(await h.effects(), { edits: 2, quotes: 2, orders: 0 });
+});

@@ -35,19 +35,20 @@ export class WebClient {
   }
   async say(text: string, version = this.version, id: string = randomUUID()): Promise<View> {
     const res = await this.request('genie/turn', { version, text, id });
-    this.wire = '';
+    let wire = '';
     const reader = res.body!.pipeThrough(new TextDecoderStream()).getReader();
     let partial = '';
     for (;;) {
       const chunk = await reader.read();
       if (chunk.done) break;
-      this.wire += chunk.value;
+      wire += chunk.value;
       const frames = (partial + chunk.value).split('\n\n');
       partial = frames.pop()!;
       for (const frame of frames) this.onFrame?.(frame.split('\n')[0]!.slice(7));
     }
+    this.wire = wire;
     this.tools = [];
-    for (const block of this.wire.trim().split('\n\n')) {
+    for (const block of wire.trim().split('\n\n')) {
       const [name, line] = block.split('\n');
       if (!line) break;
       const value = JSON.parse(line.slice(6));

@@ -2,7 +2,7 @@
 
 Twiggy runs a local food-ordering simulation over the India AI Open organizer v1 catalog. One TypeScript service powers the REST API and eight Streamable HTTP tools. The external MCP client and the offline Genie demo work without model credentials. All purchases and deliveries are simulated.
 
-See [implementation progress and evidence](docs/progress.md), [architecture and Genie handoff](ARCHITECTURE.md), [tool schemas](docs/schema.json) and [SQL migrations](migrations/).
+See the [local engineering report](docs/local-engineering.md), [implementation progress and evidence](docs/progress.md), [architecture and Genie handoff](ARCHITECTURE.md), [tool schemas](docs/schema.json) and [SQL migrations](migrations/).
 
 ## Start from a fresh checkout
 
@@ -71,7 +71,7 @@ printf 'Authorization: Bearer %s\n' "$TOKEN" | curl -fsS http://127.0.0.1:3100/a
 unset TOKEN
 ```
 
-Supported cities are Bengaluru, Mumbai, Delhi, Hyderabad, Chennai and Pune. Supported diets are `veg`, `jain`, `eggetarian` and `nonveg`. Money at the boundary is INR with up to two decimals. Budget is a hard cap. Labels and opening times follow the [catalog rules](ARCHITECTURE.md#catalog-and-policy).
+Supported cities are Bengaluru, Mumbai, Delhi, Hyderabad, Chennai and Pune. Supported diets are `veg`, `jain`, `eggetarian` and `nonveg`. Money at the boundary is INR with up to two decimals. An explicit budget is a hard cap, including zero. Only evaluator token creation accepts an omitted budget. Omission leaves the profile uncapped and preserves all per-order constraints. Null is invalid. Labels and opening times follow the [catalog rules](ARCHITECTURE.md#catalog-and-policy).
 
 ## Account API
 

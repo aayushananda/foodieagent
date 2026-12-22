@@ -11,11 +11,11 @@ import { mcpEndpoint } from './mcp.ts';
 
 import { Controller } from './genie/controller.ts';
 import { Conversations } from './genie/store.ts';
-import { configuredProvider, type Provider } from './genie/provider.ts';
+import { disabled, type Provider } from './genie/provider.ts';
 import { chatRoutes } from './genie/routes.ts';
 import type { Hooks } from './genie/client.ts';
 
-export function createApp(db: Pool, clock?: Clock, provider: Provider = configuredProvider(), hooks?: Hooks) {
+export function createApp(db: Pool, clock?: Clock, provider: Provider = disabled, hooks?: Hooks) {
   const app = express();
   const commerce = new Commerce(db, clock);
   const mcp = mcpEndpoint(commerce);

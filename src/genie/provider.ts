@@ -1,5 +1,4 @@
-import { createHash } from 'node:crypto';
-import { appendFileSync, existsSync, mkdirSync, readFileSync } from 'node:fs';
+import { measured, models, reserve } from './allowance.ts';
 import { isDeepStrictEqual } from 'node:util';
 import { z } from 'zod';
 import { Problem } from '../errors.ts';
@@ -25,41 +24,20 @@ export const meanings = {
 const instruction = 'Translate the user request into a single local function call using the supplied schema. Map each stated requirement to its matching parameter. Omit unstated options and defaults, including operation for a simple addition. The server binds any required basket line. Never assume approval, change quantities or substitute dishes. Return no prose.';
 const unavailable = () => new Problem('PROVIDER_UNAVAILABLE', 'Model unavailable.');
 
-// Local pilot accounting, one process. Reserve pessimistically before sending,
-// including uncertain requests. Nothing from the user's conversation is logged.
-const file = '.local/pilot.jsonl';
-type Entry = { scenario: string; reserved: number; used?: number; throttle?: boolean };
-function reserve(scenario: string, bytes: number) {
-  const entries: Entry[] = existsSync(file) ? readFileSync(file, 'utf8').trim().split('\n').map(row => JSON.parse(row)) : [];
-  const id = createHash('sha256').update(scenario).digest('hex');
-  const remaining = [Number(process.env.LLM_REMAINING_REQUESTS), Number(process.env.LLM_REMAINING_TOKENS)];
-  if (!remaining.every(n => Number.isSafeInteger(n) && n > 0)) throw unavailable();
-  const allowance = Math.min(25, Math.floor(remaining[0]! / 2));
-  const tokens = Math.floor(remaining[1]! / 2);
-  const count = entries.filter(row => row.reserved > 0).length;
-  const reserved = bytes + 2048;
-  if (!(count < allowance && entries.reduce((n, row) => n + row.reserved, reserved) <= tokens) ||
-      new Set([...entries.map(row => row.scenario), id]).size > 5 ||
-      entries.filter(row => row.throttle).length >= 2) throw unavailable();
-  mkdirSync('.local', { recursive: true });
-  const record = (row: Entry) => appendFileSync(file, JSON.stringify(row) + '\n', { mode: 0o600 });
-  record({ scenario: id, reserved });
-  return (used?: number, throttle = false) => record({ scenario: id, reserved: 0, used, throttle });
-}
+export const disabled: Provider = { label: 'Model unavailable', async propose() { throw unavailable(); } };
 
-export function configuredProvider(): Provider {
-  const gemini = process.env.LLM_PROVIDER === 'gemini';
-  const model = gemini ? process.env.GEMINI_MODEL ?? 'gemini-3.5-flash-lite' :
-    process.env.GROQ_MODEL ?? 'openai/gpt-oss-120b';
-  const key = gemini ? process.env.GEMINI_API_KEY : process.env.GROQ_API_KEY;
-  if (!key || process.env.LLM_FREE_CONFIRMED !== 'yes' ||
-      !['groq','gemini'].includes(process.env.LLM_PROVIDER ?? 'groq') ||
-      !/^[\w./-]+$/.test(model) || (gemini && !['gemini-3.8-flash','gemini-3.5-flash-lite'].includes(model))) {
-    return { label: 'Model unavailable', async propose() { throw unavailable(); } };
-  }
+export function configuredProvider(env: NodeJS.ProcessEnv = process.env): Provider {
+  const route = env.LLM_PROVIDER ?? 'groq';
+  if (route !== 'groq' && route !== 'gemini') return disabled;
+  const gemini = route === 'gemini';
+  const key = gemini ? env.GEMINI_API_KEY : env.GROQ_API_KEY;
+  const model = models[route];
+  const requested = gemini ? env.GEMINI_MODEL : env.GROQ_MODEL;
+  const capacity = measured(env);
+  if (!key || !capacity || env.LLM_FREE_CONFIRMED !== 'yes' || (requested && requested !== model)) return disabled;
   return {
     label: (gemini ? 'Gemini' : 'Groq') + ' · ' + model,
-    async propose({ functions, intent }, scenario) {
+    async propose({ functions, intent }) {
       const url = gemini ? 'https://generativelanguage.googleapis.com/v1beta/models/' + model + ':generateContent'
         : 'https://api.groq.com/openai/v1/chat/completions';
       const headers = new Headers({ 'Content-Type': 'application/json' });
@@ -76,14 +54,21 @@ export function configuredProvider(): Provider {
         tools: functions.map(f => ({ type: 'function', function: f })), tool_choice: 'required',
         parallel_tool_calls: false, max_completion_tokens: 1024, reasoning_effort: 'low',
       });
-      const record = reserve(scenario, Buffer.byteLength(body));
+      const record = reserve(route, Buffer.byteLength(body), capacity);
       const res = await fetch(url, { method: 'POST', headers, body, redirect: 'error', signal: AbortSignal.timeout(12_000) });
       if (!res.ok) {
-        record(undefined, res.status === 429);
+        record(res.status);
         throw unavailable();
       }
       const reply = await res.json();
-      record(gemini ? reply.usageMetadata?.totalTokenCount : reply.usage?.total_tokens);
+      const u = (gemini ? reply.usageMetadata : reply.usage) ?? {};
+      record(res.status, gemini ? {
+        used: u.totalTokenCount, input: u.promptTokenCount, output: u.candidatesTokenCount,
+        reasoning: u.thoughtsTokenCount, cached: u.cachedContentTokenCount,
+      } : {
+        used: u.total_tokens, input: u.prompt_tokens, output: u.completion_tokens,
+        reasoning: u.completion_tokens_details?.reasoning_tokens, cached: u.prompt_tokens_details?.cached_tokens,
+      });
       const calls = gemini ? reply.candidates[0].content.parts.filter((p: { functionCall?: object }) => p.functionCall)
         : reply.choices[0].message.tool_calls;
       if (calls?.length !== 1) throw unavailable();

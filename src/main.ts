@@ -1,9 +1,12 @@
+import { loadServerConfig } from './genie/config.ts';
 import { once } from 'node:events';
 import { createApp } from './app.ts';
 import { localPool } from './db.ts';
 
 const db = localPool();
-const { app, close } = createApp(db);
+const { status, provider } = loadServerConfig();
+console.log('Provider preflight', status, { enabled: provider.label !== 'Model unavailable' });
+const { app, close } = createApp(db, undefined, provider);
 db.on('error', () => console.error('Lost an idle database connection.'));
 try {
   const check = await db.query(`SELECT (SELECT count(*) FROM restaurants) = 120 AND

@@ -89,6 +89,10 @@ export class Controller {
           delete state.writing;
         } else state.message = 'Result uncertain. Check again before making changes.';
       }
+      // Keep the visible transcript consistent with a reconciled snapshot.
+      if (!state.busy && state.history?.at(-1)?.role === 'genie') state.history.pop();
+      else addHistory(state, 'user', 'Check the interrupted turn');
+      addHistory(state, 'genie', state.message);
       state.busy = false;
       await this.store.save(session.owner, version, state);
     }
@@ -189,14 +193,37 @@ export class Controller {
       }
       if (t === 'reset chat exclusions') return 'Chat exclusions cleared. Your profile restrictions still apply.';
       if (intent.fresh) return 'Search preferences reset. Your profile and allergen exclusions still apply.';
+      if (intent.kitchen) {
+        requestLabel = 'Choose a restaurant';
+        const ids = [...new Set(choices.map(dish => dish.restaurant_id))];
+        const id = ids[intent.index!];
+        next.choices = id ? choices.filter(dish => dish.restaurant_id === id) : choices;
+        return !id ? 'That restaurant is outside the displayed list. Which meal would you like?' :
+          'Here are the displayed options from that kitchen. Which meal would you like?';
+      }
+      if (intent.asksAboutIngredients && !intent.search) {
+        requestLabel = 'Check the recorded ingredients';
+        next.choices = choices;
+        const selected = intent.index !== undefined ? choices[intent.index] : undefined;
+        const items = intent.index !== undefined ? (selected ? [selected] : []) : cart.lines;
+        if (!items.length) return 'Which displayed meal should I check?';
+        const recorded = new Set(items.flatMap(item => [...item.allergens, ...(item.veg_type === 'egg' ? ['egg'] : [])]));
+        const answer = intent.labels.length ? intent.labels.map(label => label + (recorded.has(label) ?
+          ' is listed' : ' is not listed')).join(', ') : 'Recorded allergens include ' + ([...recorded].join(', ') || 'none in the record');
+        return answer + '. These are catalog labels only. Ingredients and cross-contact cannot be guaranteed.';
+      }
       if (intent.hypothetical) {
         requestLabel = 'Compare a different quantity';
         if (!line) return 'Which item should I calculate for?';
         const qty = intent.quantity ?? (/doubl/.test(t) ? 2 * line.quantity : undefined);
-        if (!qty) return 'How many portions should I calculate for?';
+        if (!qty || qty > 99) return 'How many portions from 1 to 99 should I calculate for?';
         const amount = line.price_inr * qty;
         return qty + ' portions would cost ' + rupees(amount) +
           (amount > effectiveCap ? ', ' + rupees(amount - effectiveCap) + ' over your limit.' : '.') + ' Your basket is unchanged.';
+      }
+      if (intent.question && !intent.search) {
+        next.choices = choices;
+        return 'What would you like to check before continuing?';
       }
       if (intent.yes && !intent.edit) {
         requestLabel = 'Yes';

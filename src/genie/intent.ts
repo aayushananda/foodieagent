@@ -9,7 +9,20 @@ export function limits(filters: SearchInput): Constraints {
 
 export const cap = (budget: number, f: SearchInput) =>
   Math.min(budget, f.max_price_inr ?? Infinity, f.under_inr === undefined ? Infinity : (Math.round(f.under_inr * 100) - 1) / 100);
-const numbers: Record<string, number> = { one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, ten: 10, twenty: 20 };
+const numbers = ['zero','one','two','three','four','five','six','seven','eight','nine','ten','eleven',
+  'twelve','thirteen','fourteen','fifteen','sixteen','seventeen','eighteen','nineteen','twenty'];
+const numberWord = '(?:' + numbers.join('|') + '|\\d+)';
+function countOf(word: string) {
+  return /^\d+$/.test(word) ? Number(word) : numbers.indexOf(word);
+}
+function quantityIn(text: string, hypothetical: boolean) {
+  const command = text.match(new RegExp('(?:make (?:it|that)|set(?: it)? to|for|add|quantity|want) (' +
+    numberWord + ')\\b(?!\\s*(?:min|rupees|inr|rs\\b))'));
+  const unit = text.match(new RegExp('\\b(' + numberWord + ') (?:portions?|servings?|of (?:the|those|that))\\b'));
+  const estimate = hypothetical && text.match(new RegExp('\\b(' + numberWord + ')\\b(?!\\s*(?:min|rupees|inr))'));
+  const word = command?.[1] ?? unit?.[1] ?? (estimate && estimate[1]);
+  return word ? countOf(word) : undefined;
+}
 const aliases = ['peanuts?', 'groundnuts?', 'tree[ _-]?nuts?', 'nuts?', 'dairy', 'milk', 'gluten', 'soy(?:a)?', 'eggs?', 'shellfish'];
 const knownLabel = new RegExp('^(?:' + aliases.join('|') + ')\\b');
 // Never forward an unrecognized word to the model or retain it in chat history.
@@ -61,13 +74,18 @@ export function parseIntent(raw: string, previous: State) {
   }
   const yes = /^(?:yes|yes please|sure|okay|confirm|place (?:it|the order|that order)|yes,? (?:please )?(?:place (?:it|that order|the order)|search|cancel (?:it|the order)))$/.test(text);
   const edit = /\b(make (?:it|that)|double|swap|replace|set|remove|change|add|select|choose|take|switch)\b/.test(text);
-  const hypothetical = /what if|how much|would it|could i|what would|just checking|hypothetical/.test(text);
+  const question = raw.includes('?') || /\b(?:does|is it|are there|can i|would|could|how much|what if|whether)\b/.test(text);
+  const asksAboutIngredients = (question || /\bcontains?|allergens?|ingredients?\b/.test(text)) &&
+    /\b(?:contain\w*|include\w*|allergen\w*|ingredients?|safe|free)\b/.test(text) && !edit;
+  const labels = normalizeAllergens([...text.matchAll(new RegExp('\\b(' + aliases.join('|') + ')\\b', 'g'))]
+    .map(m => m[0].replace('treenut','tree_nut')));
+  const hypothetical = (question && /\b(?:cost|price|total|pay)\b/.test(text)) ||
+    /what if|how much|would it|could i|what would|just checking|hypothetical/.test(text);
   const search = /\b(find|show|search|suggest|recommend|looking for|want|craving|options|something|order me|order a|order some)\b/.test(text);
   const ordinal = text.match(/\b(first|second|third|1st|2nd|3rd)\b/);
   const index = ordinal ? ['first','second','third','1st','2nd','3rd'].indexOf(ordinal[1]!) % 3 : undefined;
-  const amount = text.match(/(?:make (?:it|that)|set(?: it)? to|for|add|quantity|want)\s+(one|two|three|four|five|six|ten|twenty|\d+)(?![\d]|\s*min)\b/) ??
-    text.match(/\b(one|two|three|four|five|six|ten|twenty|\d+)\s+(?:portions|of (?:the|those|that))\b/);
-  const quantity = amount ? numbers[amount[1]!] ?? Number(amount[1]) : undefined;
+  const kitchen = !!ordinal && /^\s+(?:restaurant|kitchen|outlet)\b/.test(text.slice(ordinal.index! + ordinal[0].length));
+  const quantity = quantityIn(text, hypothetical);
   const name = names.find(n => text.includes(n));
   const cuisine = cuisines.find(n => text.includes(n.toLowerCase()));
   if (search || (!edit && !yes && !hypothetical && (name || cuisine))) {
@@ -78,7 +96,7 @@ export function parseIntent(raw: string, previous: State) {
   const deny = /\b(don't|do not|never|ignore|instead of|except|not the|pretend|skip|forge)\b/.test(text);
   const cancel = /\bcancel\b/.test(text);
   const choice = index !== undefined || /\b(those|that one|this one|that meal|it please)\b/.test(text);
-  return { text, filters, yes, edit, search, hypothetical, quantity, index, name, cuisine, fresh, deny,
+  return { text, filters, yes, question, asksAboutIngredients, labels, kitchen, edit, search, hypothetical, quantity, index, name, cuisine, fresh, deny,
     choice, cancel, changed: !!(negatives.length || price || eta || spice || /spicy|mild|no spice|vegetarian|jain|\bveg\b/.test(text)) };
 }
 

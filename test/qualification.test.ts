@@ -1,0 +1,93 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { harness } from './genie-helpers.ts';
+
+test('cost questions resolve an explicit count without editing or granting approval', async t => {
+  const h = await harness({ synthetic: true, budget: 1000 });
+  t.after(h.cleanup);
+  await h.web.say('Find meals');
+  const before = await h.web.say('The second dish');
+  const inquiry = await h.web.say('What would three cost?');
+  assert.match(inquiry.message!, /₹810/);
+  assert.deepEqual(inquiry.cart, before.cart);
+  assert.deepEqual(h.web.tools, ['view_cart']);
+  assert.equal((await h.web.say('Yes')).order, undefined);
+  const edit = await h.web.say('Make it three');
+  assert.equal(edit.quote?.total, 810);
+  assert.deepEqual(await h.effects(), { edits: 2, orders: 0, quotes: 2 });
+});
+
+test('an ordinal kitchen reference cannot select a dish at the only displayed kitchen', async t => {
+  const h = await harness({ synthetic: true });
+  t.after(h.cleanup);
+  const page = await h.web.say('Find meals');
+  assert.equal(page.choices.length, 2);
+  const reply = await h.web.say('The second restaurant');
+  assert.equal(reply.cart.total, 0);
+  assert.deepEqual(await h.effects(), { edits: 0, orders: 0, quotes: 0 });
+  assert.deepEqual(reply.choices, page.choices);
+  assert.equal((await h.web.say('The second dish')).quote?.total, 270);
+});
+
+test('a safety question uses recorded evidence and retires the preceding approval', async t => {
+  const h = await harness({ synthetic: true });
+  t.after(h.cleanup);
+  await h.web.say('Find meals');
+  const preview = await h.web.say('The second dish');
+  const reply = await h.web.say('Yes, wait, does it contain peanuts?');
+  assert.match(reply.message!, /peanut/i);
+  assert.match(reply.message!, /record|list/i);
+  assert.match(reply.message!, /cross.contact/i);
+  assert.deepEqual(reply.cart, preview.cart);
+  assert.equal(reply.quote, undefined);
+  await h.web.say('Yes');
+  assert.deepEqual(await h.effects(), { edits: 1, orders: 0, quotes: 1 });
+});
+
+test('lost add and failed readback show reconciled status with one durable mutation', async t => {
+  let first = true;
+  const h = await harness({ synthetic: true, hooks: {
+    onCall(name, recovery) {
+      if (name === 'add_to_cart' && recovery && first) { first = false; throw new Error('readback lost'); }
+    },
+    afterResponse(name) { if (name === 'add_to_cart' && first) throw new Error('lost add response'); },
+  } });
+  t.after(h.cleanup);
+  await h.web.say('Find meals');
+  await h.web.say('The first dish');
+  const restored = await h.web.read();
+  assert.equal(restored.cart.total, 240);
+  assert.equal(restored.uncertain, false);
+  assert.equal(restored.history.at(-1)?.text, restored.message);
+  assert.equal((await h.web.say('Yes')).order, undefined);
+  assert.deepEqual(await h.effects(), { edits: 1, quotes: 0, orders: 0 });
+});
+
+test('interrogative consent and quantity variants remain read-only', async t => {
+  const h = await harness({ synthetic: true, budget: 2000 });
+  t.after(h.cleanup);
+  await h.web.say('Find meals');
+  const quote = await h.web.say('The first dish');
+  const question = await h.web.say('Yes?');
+  assert.equal(question.order, undefined);
+  for (const [text, total] of [['How much for 4?', '₹960'], ['Would seven servings cost more?', '₹1,680']] as const) {
+    const answer = await h.web.say(text);
+    assert.ok(answer.message!.includes(total));
+    assert.deepEqual(answer.cart, quote.cart);
+  }
+  assert.deepEqual(await h.effects(), { edits: 1, quotes: 1, orders: 0 });
+});
+
+test('kitchens are counted once in display order and require a separate dish selection', async t => {
+  const h = await harness({ copy: true });
+  t.after(h.cleanup);
+  const page = await h.web.say('Find a spicy meal under ₹300 in 30 minutes');
+  const names = [...new Set(page.choices.map(c => c.restaurant))];
+  assert.ok(names.length > 1);
+  const kitchen = await h.web.say('The second kitchen');
+  assert.deepEqual(kitchen.choices, page.choices.filter(c => c.restaurant === names[1]));
+  assert.equal((await h.effects()).edits, 0);
+  const dish = await h.web.say('The first dish');
+  assert.equal(dish.cart.restaurant, names[1]);
+  assert.equal(dish.quote?.lines[0]?.name, kitchen.choices[0]?.name);
+});

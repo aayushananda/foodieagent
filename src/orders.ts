@@ -17,7 +17,7 @@ type Order = { order_id: string; terms: Cart; placed_at: Date; cancelled_at: Dat
 
 export async function preview(db: PoolClient, clock: Clock, user: Principal, constraints: Constraints, genie = false) {
   const state = await evaluate(db, clock, user, await readBasket(db, user.id), constraints);
-  requireEligible(state);
+  requireEligible(state, genie);
   const { cart, now } = state;
   const expires = new Date(now.getTime() + 300_000);
   const { rows: [quote] } = await db.query(`
@@ -75,7 +75,7 @@ export async function place(db: PoolClient, clock: Clock, user: Principal, input
   }
   const state = await evaluate(db, clock, user, basket, quote.constraints_json);
   if (state.now >= quote.expires_at) throw new Problem('EXPIRED_CONFIRMATION', 'Preview expired. Preview again.');
-  requireEligible(state);
+  requireEligible(state, genie);
   const { cart } = state;
   if (!isDeepStrictEqual(cart, quote.terms)) {
     throw new Problem('TERMS_CHANGED', 'Price, availability or delivery terms changed. Preview again.');

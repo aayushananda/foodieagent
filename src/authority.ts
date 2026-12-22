@@ -7,7 +7,7 @@ import { Problem } from './errors.ts';
 export const digest = (token: string) => createHash('sha256').update(token).digest();
 export type Bound = { cart_id: string; revision: number; profile_revision: number };
 export type Guard = {
-  bound?: Bound; constraints?: Constraints; recover?: boolean;
+  explainAllergens?: boolean; bound?: Bound; constraints?: Constraints; recover?: boolean;
   min_spice?: number; max_spice?: number;
 };
 

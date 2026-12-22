@@ -49,7 +49,7 @@ export function combinations(rows: Match[], parts: Requirement[], budget: number
 // offering a verified change. An incomplete scan must never imply feasibility.
 async function collect(api: Gateway, cart: Cart, args: SearchInput, parts: Requirement[] | undefined,
                        budget: number, full: boolean) {
-  const guard = { bound: binding(cart) };
+  const guard = { bound: binding(cart), explainAllergens: !full };
   let page = await api.call('search_restaurants', args, guard);
   const rows = [...page.matches];
   while (full && page.next_offset !== null) {

@@ -1,4 +1,5 @@
 import type { Cart, Edit, SearchInput } from '../contract.ts';
+import { allergen } from '../catalog.ts';
 import { Problem } from '../errors.ts';
 import type { Principal } from '../profile.ts';
 import { Gateway, type Progress, type Hooks } from './client.ts';
@@ -376,6 +377,12 @@ export class Controller {
       if (error instanceof Problem && error.code === 'STALE_TURN') throw error;
       if (next.writing) {
         next.message = 'The result is uncertain. Refresh to reconcile before making another change.';
+      } else if (error instanceof Problem && error.code === 'ALLERGEN_CONFLICT') {
+        const labels = allergen.array().nonempty().safeParse(error.details.conflicting_allergens);
+        next.message = labels.success ?
+          'The catalog lists an excluded allergen (' + labels.data.join(', ') + '). ' +
+            (edited ? 'Review the updated basket.' : 'Basket unchanged.') + ' No order placed.' :
+          issues.ALLERGEN_CONFLICT!;
       } else if (error instanceof Problem && error.code === 'BUDGET_EXCEEDED') {
         const total = Number(error.details.total_inr);
         next.pending = { kind: 'cheaper', quantity: requested };

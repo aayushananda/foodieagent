@@ -54,14 +54,16 @@ export async function evaluate(db: PoolClient, clock: Clock, user: Principal, ba
     distance_km: lines.length ? km : null, issues: [...new Set(issues)],
     requires_extra_confirmation: highValue(total),
   };
-  return { cart, now, cap: rules.cap };
+  const conflicts = [...new Set(rows.flatMap(({ d }) => rules.conflicts(d)))];
+  return { cart, now, cap: rules.cap, conflicts };
 }
 
-export function requireEligible({ cart, cap }: Awaited<ReturnType<typeof evaluate>>) {
+export function requireEligible({ cart, cap, conflicts }: Awaited<ReturnType<typeof evaluate>>, explain = false) {
   if (!cart.lines.length) throw new Problem('EMPTY_CART', 'Add a dish first.');
   const issue = cart.issues[0];
   if (issue) {
     throw new Problem(issue, 'Basket does not qualify. No changes committed.', 409, {
+      ...(explain && conflicts.length && { conflicting_allergens: conflicts }),
       issues: cart.issues, total_inr: cart.total_inr, cap_inr: Number.isFinite(cap) ? cap / 100 : null,
       requires_extra_confirmation: cart.requires_extra_confirmation,
     });
@@ -136,7 +138,7 @@ export async function editBasket(db: PoolClient, clock: Clock, user: Principal, 
   const state = await evaluate(db, clock, user, { ...previous, lines: next, revision: previous.revision + 1 }, guard.constraints);
   // Allow removal of unsafe lines after a policy change, even when another line is still held.
   if (input.operation !== 'remove') {
-    requireEligible(state);
+    requireEligible(state, !!guard.bound);
     if (state.cart.lines.some(line => line.spice_level < (guard.min_spice ?? 0) ||
         line.spice_level > (guard.max_spice ?? 5))) throw new Problem('SPICE_CONFLICT', 'Spice level outside request.');
   }

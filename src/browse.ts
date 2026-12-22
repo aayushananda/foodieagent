@@ -8,15 +8,16 @@ import { normalize } from './units.ts';
 
 type Row = { r: Restaurant; d: Dish };
 
-export async function search(db: PoolClient, clock: Clock, user: Principal, input: SearchInput) {
+export async function search(db: PoolClient, clock: Clock, user: Principal, input: SearchInput, explain = false) {
   const { rows } = await db.query<Row>(`
     SELECT row_to_json(r) AS r, row_to_json(d) AS d FROM restaurants r
     JOIN dishes d ON d.restaurant_id=r.id WHERE r.city=$1`, [user.city]);
-  return qualify(rows, user, input, await clock(db));
+  return qualify(rows, user, input, await clock(db), explain);
 }
 
-export function qualify(rows: Row[], user: Principal, input: SearchInput, now: Date) {
+export function qualify(rows: Row[], user: Principal, input: SearchInput, now: Date, explain = false) {
   const rules = policy(user, input);
+  const conflicts = new Set<string>();
   const matches: SearchOutput['matches'] = [];
   const quantity = input.quantity ?? 1;
   const query = normalize(input.query ?? '');
@@ -27,11 +28,22 @@ export function qualify(rows: Row[], user: Principal, input: SearchInput, now: D
     if (query && !normalize(d.name).includes(query) && !normalize(r.name).includes(query)) continue;
     if (r.rating < (input.min_rating ?? 0) || d.rating < (input.min_dish_rating ?? 0)) continue;
     if (d.spice_level < (input.min_spice ?? 0) || d.spice_level > (input.max_spice ?? 5)) continue;
-    if (rules.kitchen(r, now).length || rules.dish(d).length) continue;
+    if (rules.kitchen(r, now).length) continue;
+    const issues = rules.dish(d);
+    if (issues.length && !(explain && issues.length === 1 && issues[0] === 'ALLERGEN_CONFLICT')) continue;
     const kitchen = kitchenFacts(r, user, now);
     const meal = mealFacts(d, quantity, kitchen.distance_km);
     if (rules.basket(d.price_paise * quantity, meal.eta_minutes).length) continue;
+    // Only attribute a miss to an allergen after every other requested filter passed.
+    if (issues.length) {
+      for (const label of rules.conflicts(d)) conflicts.add(label);
+      continue;
+    }
     matches.push({ ...kitchen, ...meal });
+  }
+  if (!matches.length && conflicts.size) {
+    throw new Problem('ALLERGEN_CONFLICT', 'Excluded labels on otherwise matching meals.', 409,
+      { conflicting_allergens: [...conflicts].sort() });
   }
   matches.sort((a, b) => b.rating - a.rating || a.eta_minutes - b.eta_minutes ||
     a.total_inr - b.total_inr || a.dish_id.localeCompare(b.dish_id, 'en'));

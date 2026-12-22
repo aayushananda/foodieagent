@@ -5,7 +5,7 @@ import type { Guard } from '../authority.ts';
 import type { Conversations, Result, Session } from './store.ts';
 
 export type Progress = (tool: ToolName, status: 'working' | 'done' | 'blocked' | 'uncertain') => void;
-export type Hooks = { onCall?: (name: ToolName) => void; afterResponse?: (name: ToolName) => void };
+export type Hooks = { onCall?: (name: ToolName, recovery: boolean) => void; onHttp?: () => void; afterResponse?: (name: ToolName) => void };
 
 export class Gateway {
   private url: URL;
@@ -33,7 +33,10 @@ export class Gateway {
       { versionNegotiation: { mode: { pin: '2026-07-28' } } });
     const transport = new StreamableHTTPClientTransport(this.url, {
       authProvider: { token: async () => token }, requestInit: { redirect: 'error' },
-      fetch: (url, init) => fetch(url, { ...init, signal: AbortSignal.timeout(8000), redirect: 'error' }),
+      fetch: (url, init) => {
+        this.hooks?.onHttp?.();
+        return fetch(url, { ...init, signal: AbortSignal.timeout(8000), redirect: 'error' });
+      },
     });
     this.emit(name, 'working');
     try {
@@ -41,7 +44,7 @@ export class Gateway {
       if (!this.schemas.size) {
         for (const tool of (await client.listTools()).tools) this.schemas.set(tool.name, tool.inputSchema);
       }
-      this.hooks?.onCall?.(name);
+      this.hooks?.onCall?.(name, !!guard.recover);
       const result = await client.callTool({ name, arguments: parsed }, { timeout: 10_000 });
       const data = result.structuredContent;
       if (result.isError) {

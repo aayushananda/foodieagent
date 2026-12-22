@@ -43,9 +43,9 @@ For reproducible offline checks at any hour, use `node --test test/acceptance.te
 
 ### Optional provider pilot
 
-No environment variables are needed for the offline commands. The [server adapter](src/genie/provider.ts) reads only server environment settings. Never use a Vite variable for a credential. Select the provider manually with `LLM_PROVIDER`. Groq defaults to openai/gpt-oss-120b with `GROQ_API_KEY` and optional `GROQ_MODEL`. The Gemini route uses `GEMINI_API_KEY` and optional `GEMINI_MODEL` for gemini-3.5-flash-lite or gemini-3.8-flash where available. Account availability is unverified.
+No environment variables are needed for offline commands. Read the [Run 1 report](docs/run1-report.md) and [frozen measurements](docs/run1-baseline.md). Use `bash scripts/run1-frozen.sh offline` to reproduce the measured baseline. Run `node scripts/qualify.ts offline` for the current implementation. Each uses disposable database schemas and the same injected clock and cases.
 
-Only enable `LLM_FREE_CONFIRMED` after confirming zero billing and setting verified `LLM_REMAINING_REQUESTS` and `LLM_REMAINING_TOKENS`. See the adapter for the guard. Restart the main listener, then use `node scripts/chat.ts --configured` for one search. Exit 2 signals blocked model access. Use one synthetic account per pilot scenario and a single main process. Do not replay consent or switch providers automatically. Keep the private usage ledger across restarts.
+The [server loader](src/genie/config.ts) reads only `GROQ_API_KEY` and `GEMINI_API_KEY` from the ignored root .env. Never put credentials in browser variables. The only permitted pilot routes are Groq openai/gpt-oss-120b and Gemini gemini-3.8-flash. Each requires separate free-only verification and measured capacity. Keep `LLM_PROVIDER`, `LLM_FREE_CONFIRMED`, `LLM_REMAINING_REQUESTS` and `LLM_REMAINING_TOKENS` scoped to one authorized process. The activation value must name the same route as the selected provider. The server ignores billing or quota flags in .env. No provider is enabled for a normal offline start.
 
 ## Get a test token
 
@@ -99,7 +99,7 @@ Every MCP tool also accepts JSON at `POST /api/<tool_name>`. Use IDs from result
 | `track_order` | `{"order_id":"<from receipt>"}` returns the current simulated status and original terms. |
 | `cancel_order` | Same order ID. Allowed through ACCEPTED. Repeated cancellation returns the cancelled order. |
 
-For `add_to_cart`, use `operation: "set"` with `line_id` and `quantity`, `"remove"` with `line_id`, or `"replace"` with `line_id`, `dish_id` and optional quantity. Each line supports 1–99 portions. Include `cart_id` and `expected_revision` to reject stale edits. Switching kitchens clears the old basket only when explicitly authorized with `switch_restaurant: true` and the new basket qualifies.
+For `add_to_cart`, use `operation: "set"` with `line_id` and `quantity`, `"remove"` with `line_id`, or `"replace"` with `line_id`, `dish_id` and optional quantity. Each line supports 1–99 portions. For a single atomic add or replacement, optional `additional_items` accepts up to two more pairs of `dish_id` and `quantity` from that kitchen. All selected lines pass the same policy and share a single edit receipt. Include `cart_id` and `expected_revision` to reject stale edits. Switching kitchens clears the old basket only when explicitly authorized with `switch_restaurant: true` and the new basket qualifies.
 
 **Above ₹2,000** the first placement returns `EXTRA_CONFIRMATION_REQUIRED` with `challenge_id`, total and expiry. Ask the user to acknowledge the amount again. Send the same `confirmation_id`, the issued `challenge_id` and the exact numeric `acknowledged_total_inr`. A lower profile budget still applies. Expired or changed terms require a new preview.
 

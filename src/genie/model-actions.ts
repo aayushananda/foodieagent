@@ -39,9 +39,16 @@ function refers(text: string, names: string[]) {
   const words = new Set(norm(text).split(' '));
   return names.some(name => norm(name).split(' ').some(w => w.length > 2 && words.has(w)));
 }
+// Prefer an explicitly named dish over partial word overlap. If two complete
+// names occur, both candidates remain and the caller must disambiguate.
+function mentioned<T>(rows: T[], text: string, names: (row: T) => string[]) {
+  const phrase = ' ' + norm(text) + ' ';
+  const exact = rows.filter(row => names(row).some(name => phrase.includes(' ' + norm(name) + ' ')));
+  return exact.length ? exact : rows.filter(row => refers(text, names(row)));
+}
 function dishReference<T extends { dish_name: string }>(rows: T[], index: number | undefined, text: string) {
   const ordinal = position(text, rows.length);
-  const named = rows.filter(row => refers(text, [row.dish_name]));
+  const named = mentioned(rows,text,row => [row.dish_name]);
   if (ordinal && index && index !== ordinal) invalid('WRONG_DISH');
   if (!ordinal && rows.length > 1 && named.length !== 1) invalid('WHICH_DISH');
   const row = choose(rows, ordinal ?? index ?? (named[0] ? rows.indexOf(named[0]) + 1 : undefined), 'WHICH_DISH');
@@ -50,7 +57,7 @@ function dishReference<T extends { dish_name: string }>(rows: T[], index: number
 }
 function checkEdit(text: string, operation: NonNullable<Edit['operation']>) {
   const changes = {
-    add: /\b(?:add|put|take|choose|pick|include|want|select|basket|cart|jod\w*|daal\w*|lena|lelo)\b/i,
+    add: /\b(?:add|put|take|choose|pick|include|want|select|jod\w*|daal\w*|lena|lelo)\b/i,
     replace: /\b(?:swap|switch|change|replace|instead|exchange|badal\w*|jagah)\b/i,
     set: /\b(?:make|change|set|increase|decrease|reduce|double|triple|update|quantity|portions?|plates?|kar do|karo|badal\w*)\b/i,
     remove: /\b(?:remove|delete|drop|empty|clear|take out|hata\w*|nikaal\w*)\b/i,
@@ -85,7 +92,8 @@ export function opening(f: Facts, hi: boolean, kitchen?: Facts['catalog']['kitch
   const name = kitchen?.restaurant_name ?? f.user.city;
   const start = kitchen?.open_hours.slice(0,5) ?? (tomorrow ? times[0]! : next ?? times[0]!);
   const day = tomorrow || start <= local ? pick('tomorrow','kal') : pick('today','aaj');
-  if (tomorrow) return pick(name + ' opens tomorrow at ' + start + ' IST.', name + ' kal ' + start + ' baje khulega.');
+  if (tomorrow) return pick((kitchen ? name : 'The first kitchen in ' + name) + ' opens tomorrow at ' + start + ' IST.',
+    name + (kitchen ? '' : ' mein pehla kitchen') + ' kal ' + start + ' baje khulega.');
   if (kitchen?.is_open) return pick(name + ' is open now. Its hours are ' + kitchen.open_hours + ' IST.',
     name + ' abhi khula hai. Timing ' + kitchen.open_hours + ' IST hai.');
   if (!kitchen && enabled.some(k => k.is_open)) return pick('Kitchens are open. The first opening today was ' + times[0] + ' IST.',
@@ -205,10 +213,10 @@ export async function execute(call: Call, f: Facts, next: State, api: Gateway, o
       }
       const ordinal = position(text, choices.length);
       const visible = [...new Map([...choices, ...cart.lines].map(row => [row.dish_id, row])).values()];
-      const named = visible.filter(row => refers(text, [row.dish_name]));
+      const named = mentioned(visible,text,row => [row.dish_name]);
       const selected = (option || ordinal) ? dishReference(choices, option, text) :
         named.length === 1 ? named[0] : !dish && visible.length === 1 ? visible[0] : undefined;
-      if (dish && !refers(text, [dish]) && !selected) invalid('WRONG_DISH');
+      if (dish && !selected && !(' ' + norm(text) + ' ').includes(' ' + norm(dish) + ' ')) invalid('WRONG_DISH');
       if (selected && dish && !norm(selected.dish_name).includes(norm(dish))) invalid('WRONG_DISH');
       let matches: { dish_name: string; price_inr: number; allergens: string[] }[] = [];
       if (selected) {
@@ -291,7 +299,7 @@ export async function execute(call: Call, f: Facts, next: State, api: Gateway, o
       const { order, dish } = call.args;
       if (!orders.length) return pick('No orders found.', 'Koi order nahi mila.');
       const ordinal = position(text, orders.length);
-      const named = orders.filter(o => refers(text, o.lines.map(l => l.dish_name)));
+      const named = mentioned(orders,text,o => o.lines.map(l => l.dish_name));
       const targets = named.length ? named : orders;
       const all = call.name === 'track_order' && call.args.all && /\b(?:all|both|har|sab|dono|orders)\b/i.test(text);
       if (dish && !targets.some(o => o.lines.some(l => norm(l.dish_name).includes(norm(dish))))) invalid('WRONG_ORDER');

@@ -294,3 +294,39 @@ test('a planner outage never repeats a write, and short commands remain availabl
   assert.equal(calls,2);
   assert.deepEqual(await effects(),{edits:1,quotes:1,orders:1});
 });
+
+test('shared dish words require clarification while the full name binds a price and an order', async t => {
+  const { say, db, effects } = await setup(t);
+  await db.query("UPDATE dishes SET name='Idli Bowl' WHERE id='A'");
+  await say('Show meals',search);
+  const ambiguous = await say('How much for the bowl?',get('price',{option:1}));
+  assert.match(ambiguous.message!,/Which dish/);
+  const price = await say('How much for the idli bowl?',get('price',{option:2}));
+  assert.match(price.message!,/Idli Bowl.*₹270/);
+  await say('Add the first dish');
+  const first = (await say('Yes')).order!;
+  await say('Find more meals',search);
+  await say('Add the second dish');
+  const second = (await say('Yes')).order!;
+  const wrong = await say('Cancel the Palak Bowl', {name:'cancel_order',args:{order:2}});
+  assert.equal(wrong.pending,undefined);
+  const ask = await say('Cancel the Palak Bowl', {name:'cancel_order',args:{order:1}});
+  assert.equal(ask.pending,'cancel');
+  const done = await say('Yes');
+  assert.deepEqual(done.orders.map(o=>[o.id,o.status]),[[first.id,'CANCELLED'],[second.id,'PLACED']]);
+  assert.equal((await effects()).orders,2);
+});
+
+test('a chat budget is scoped to the order while a chat exclusion carries forward', async t => {
+  const { say } = await setup(t);
+  await say('I have a milk allergy',change('exclude','milk'));
+  await say('Limit this purchase to 300', {name:'change_limit',args:{operation:'budget',inr:300}});
+  const page = await say('Find dinner',search);
+  assert.equal(page.cap,300);
+  assert.deepEqual(page.choices.map(c=>c.total),[270]);
+  await say('Add the first dish');
+  const done = await say('Yes');
+  assert.equal(done.order?.total,270);
+  assert.equal(done.cap,500);
+  assert.deepEqual(done.avoid,['peanut','dairy']);
+});

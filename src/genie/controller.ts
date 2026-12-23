@@ -269,6 +269,11 @@ export class Controller {
         const receipt = await mutate('place_order', next.approved.args);
         note({ result: 'placed' });
         next.orders = [...ids, receipt.order_id];
+        if (model) {
+          // Price limits apply to this purchase. Chat allergies survive it.
+          delete filters.max_price_inr;
+          delete filters.under_inr;
+        }
         return 'Order placed for ' + rupees(receipt.total_inr) + '. Your receipt is ready.';
       } catch (error) {
         if (error instanceof Problem && error.code === 'EXTRA_CONFIRMATION_REQUIRED' &&

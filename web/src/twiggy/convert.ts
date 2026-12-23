@@ -123,7 +123,7 @@ export function orderFrom(o: Receipt): Placed | null {
   return {
     id: o.id,
     code: codeOf(o),
-    number: o.number,
+    number: tail(o),
     kitchen: o.kitchen,
     lines: o.lines.map(lineFrom),
     total: o.total,
@@ -135,11 +135,12 @@ export function orderFrom(o: Receipt): Placed | null {
     review: o.review,
   };
 }
-/** Short enough to read out loud, such as "BLR 0417". */
-export const codeOf = (o: Pick<Receipt, 'number' | 'city'>) => `${cityOf(cityNamed(o.city)).short} ${o.number}`;
+const tail = (o: Pick<Receipt, 'id'>) => o.id.slice(-4).toUpperCase();
+/** Short enough to read out loud, such as "BLR 8F16". */
+export const codeOf = (o: Pick<Receipt, 'id' | 'city'>) => `${cityOf(cityNamed(o.city)).short} ${tail(o)}`;
 
 /** Genie's words, without the parts that only made sense on the old screens or name an order by its raw id. */
-export function plain(words: string, orders: Pick<Receipt, 'id' | 'number' | 'city'>[]): string {
+export function plain(words: string, orders: Pick<Receipt, 'id' | 'city'>[]): string {
   return words
     .replace(/#([0-9a-f]{8})\b/g, (_, head: string) => {
       const order = orders.find((o) => o.id.startsWith(head));

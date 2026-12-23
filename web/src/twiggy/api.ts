@@ -262,19 +262,22 @@ export function createApi(slow: (waiting: boolean) => void) {
           leave();
         };
         let timer = setTimeout(hush, QUIET);
-        let answer: Answer | null = null;
+        let answered!: (answer: Answer) => void;
+        const answer = new Promise<Answer>((resolve) => (answered = resolve));
         try {
           const [path, init] = request('/api/table/ask', question);
           // Genie may think for a while. Only a server that says nothing at all is asleep.
           const res = await patiently(fetch(path, { ...init, signal: stop.signal }));
           if (!res.ok) await verdict(res);
-          await events(res, () => undefined, (name, data) => {
+          const stream = events(res, () => undefined, (name, data) => {
             clearTimeout(timer);
             timer = setTimeout(hush, QUIET);
             if (name === 'step') step((data as { tool: string | null }).tool);
-            if (name === 'answer') answer = data as Answer;
+            if (name === 'answer') answered(data as Answer);
             if (name === 'problem') throw new Refusal(data as { code: string });
           });
+          // The answer counts as soon as it is here. A stream that ends without one was cut off.
+          return await Promise.race([answer, stream.then(() => Promise.reject(new Unreachable()))]);
         } catch (error) {
           if (silent) throw new Silent();
           throw error instanceof Refusal || error instanceof SignedOut ? error : new Unreachable();
@@ -282,8 +285,6 @@ export function createApi(slow: (waiting: boolean) => void) {
           clearTimeout(timer);
           signal.removeEventListener('abort', leave);
         }
-        if (!answer) throw new Unreachable();
-        return answer;
       });
     },
     /** Ends what Genie is doing, on both sides, and says what the order and the orders look like now. */

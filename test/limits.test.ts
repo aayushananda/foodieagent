@@ -1,29 +1,370 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { execFileSync } from 'node:child_process';
-import { mkdtemp, rm } from 'node:fs/promises';
-import { resolve } from 'node:path';
-import { serverConfig } from '../src/genie/config.ts';
-import { disabled } from '../src/genie/provider.ts';
+import type { Answer } from '../web/src/twiggy/api.ts';
+import { UNLISTED } from '../web/src/twiggy/convert.ts';
+import { speech } from '../web/src/twiggy/state.ts';
+import { menu, plate, visit } from './web-helpers.ts';
 
-test('a selected route uses only its matching key and a supported model', () => {
-  const file = { GROQ_API_KEY: 'test', GEMINI_API_KEY: 'test' };
-  const ready = { LLM_PROVIDER: 'gemini' };
-  assert.equal(serverConfig({}, file).provider, disabled);
-  assert.equal(serverConfig(ready, { GROQ_API_KEY: 'test' }).provider, disabled);
-  assert.equal(serverConfig({ ...ready, GEMINI_MODEL: 'other' }, file).provider, disabled);
-  assert.equal(serverConfig(ready, {}).provider, disabled);
-  assert.match(serverConfig(ready, file).provider.label, /gemini-3.8-flash/);
-  assert.match(serverConfig({ LLM_PROVIDER: 'groq' }, file).provider.label, /gpt-oss-120b/);
+const last = <T>(list: T[]) => list.at(-1)!;
+type Page = Awaited<ReturnType<typeof visit>>;
+const says = (page: Page) => speech(page.look(), page.look().six);
+const names = (page: Page) => page.look().six.map(d => d.id);
+async function everything(t: Parameters<typeof visit>[0], more?: Parameters<typeof visit>[1]) {
+  const page = await visit(t, more);
+  page.ask('Show everything');
+  await page.pass(10);
+  return page;
+}
+
+test('sixty steps of a slider change the lids at once and send one search', async t => {
+  const page = await everything(t);
+  assert.equal(page.to('search').length, 1);
+  for (let i = 0; i < 60; i++) {
+    page.setLimit({ price: 400 - i * 5 });
+    assert.equal(page.look().limits.price, 400 - i * 5);
+    await page.pass(16, 16);
+  }
+  assert.equal(page.to('search').length, 1);
+  await page.pass(283, 283);
+  assert.equal(page.to('search').length, 1);
+  await page.pass(5, 5);
+  assert.equal(page.to('search').length, 2);
+  assert.equal(last(page.to('search')).body.limits.price, 105);
+  assert.equal(page.to('ask').length, 0);
 });
 
-test('offline reservation ledger counts dropped attempts across restarts and caps each model at 20', async t => {
-  const cwd = await mkdtemp('.local/allowance-');
-  t.after(() => rm(cwd, { recursive: true, force: true }));
-  const run = () => JSON.parse(execFileSync(process.execPath, [resolve('test/limits-child.ts')], {
-    cwd, env: {}, encoding: 'utf8',
-  }));
-  assert.deepEqual(run(), [12,12,24]);
-  assert.deepEqual(run(), [8,8,40]);
-  assert.deepEqual(run(), [0,0,40]);
+test('when the first search answers after the second one, only the second is shown', async t => {
+  const page = await everything(t);
+  page.hold('search');
+  page.setLimit({ price: 250 });
+  await page.pass(300);
+  page.setLimit({ price: 100 });
+  await page.pass(300);
+  const [, first, second] = page.to('search');
+  assert.deepEqual([first!.cancelled, second!.cancelled], [true, false]);
+  second!.answer(page.laid(menu.filter(d => d.price <= 100)));
+  await page.pass(10);
+  const shown = names(page);
+  assert.ok(shown.length && shown.every(id => ['naan','lassi','jamun'].includes(id)));
+  // The late one changes nothing, and nobody hears about it.
+  first!.answer(page.laid(menu));
+  await page.pass(10);
+  assert.deepEqual([names(page), page.look().note, page.look().busy], [shown, null, null]);
+});
+
+test('a cancelled request shows no error, whatever takes its place', async t => {
+  const page = await everything(t);
+  page.hold('search', 'menu');
+  page.setLimit({ price: 200 });
+  await page.pass(300);
+  page.openKitchen('Tadka Cafe 73');
+  await page.pass(10);
+  page.go('opening');
+  await page.pass(5000);
+  assert.deepEqual([page.look().note, page.look().busy, page.look().scene], [null, null, 'opening']);
+});
+
+test('food only changes under a lid, and dishes that are still right stay where they are', async t => {
+  const page = await everything(t);
+  const seen: [string | null, string][] = [];
+  page.subscribe(() => {
+    const { busy, six } = page.look();
+    seen.push([busy, six.map(d => d.id).join()]);
+  });
+  page.setLimit({ price: 100 });
+  await page.pass(320, 10);
+  // Closed first, with the old food. Then the new food and the open lids together.
+  const at = seen.findIndex(([busy]) => busy);
+  assert.equal(seen[at]![1], seen[0]![1]);
+  assert.deepEqual(seen.slice(at + 1).map(([busy]) => busy), [null]);
+  assert.notEqual(last(seen)[1], seen[0]![1]);
+  seen.length = 0;
+  const before = page.look().six;
+  page.setLimit({ price: 120 });
+  await page.pass(320, 10);
+  assert.equal(page.to('search').length, 3);
+  assert.ok(seen.every(([busy]) => !busy));
+  assert.ok(page.look().six.every((d, i) => d === before[i]));
+});
+
+test('"Show everything" and menus come from memory for a while, and still close the lids first', async t => {
+  const page = await everything(t);
+  page.openKitchen('Dosa Junction 7');
+  assert.equal(page.look().busy, "Reading Dosa Junction 7's menu");
+  await page.pass(10);
+  assert.deepEqual([page.look().found?.kitchen?.id, page.look().six.every(d => d.kitchenId === 'R2')], ['R2', true]);
+  page.openKitchen(null);
+  assert.equal(page.look().busy, 'Looking through the kitchens');
+  await page.pass(10);
+  assert.equal(page.look().found?.kitchen, null);
+  page.openKitchen('Dosa Junction 7');
+  await page.pass(10);
+  assert.deepEqual([page.to('menu/R2').length, page.to('search').length], [1, 1]);
+  await page.pass(60_000, 5000);
+  page.openKitchen(null);
+  await page.pass(10);
+  assert.equal(page.to('search').length, 2);
+});
+
+test('a menu is put in order here, so a drag inside it asks the server nothing', async t => {
+  const page = await everything(t);
+  page.openKitchen('Tadka Cafe 73');
+  await page.pass(10);
+  const sent = page.calls.length;
+  page.setLimit({ price: 100 });
+  await page.pass(310);
+  assert.equal(page.calls.length, sent);
+  assert.deepEqual(names(page).length, 4);
+  page.setLimit({ taste: 'spicy' });
+  await page.pass(310);
+  assert.equal(page.calls.length, sent);
+});
+
+test('the kitchen on the bill opens by its id, even when another one has the same name', async t => {
+  const page = await visit(t);
+  page.add({ ...page.dish('dosa'), kitchen: 'Tadka Cafe 73' }, 1);
+  await page.pass(10);
+  page.openKitchen('Dosa Junction 7');
+  await page.pass(10);
+  assert.equal(page.look().found?.kitchen?.id, 'R2');
+});
+
+test('more dishes are turned over six at a time, fetched when they run out, and start again at the end', async t => {
+  const page = await visit(t);
+  page.hold('search');
+  page.ask('Show everything');
+  await page.pass(10);
+  const dish = (i: number) => plate('d' + i, { name: 'Dish ' + i, minutes: 20 + Math.floor(i / 6) });
+  const many = Array.from({ length: 40 }, (_, i) => dish(i));
+  last(page.to('search')).answer(page.laid(many.slice(0, 30), { next: 30 }));
+  await page.pass(10);
+  const turn = async () => {
+    void page.more();
+    assert.equal(page.look().busy, 'Getting more dishes');
+    await page.pass(10);
+    return names(page)[0];
+  };
+  for (const first of ['d6','d12','d18','d24']) assert.equal(await turn(), first);
+  assert.equal(page.to('search').length, 1);
+  void page.more();
+  await page.pass(10);
+  assert.equal(last(page.to('search')).body.offset, 30);
+  last(page.to('search')).answer(page.laid(many.slice(29), { next: null }));
+  await page.pass(10);
+  assert.deepEqual([names(page)[0], page.look().found!.dishes.length], ['d30', 40]);
+  assert.equal(await turn(), 'd36');
+  assert.equal(await turn(), 'd0');
+  assert.equal(page.to('search').length, 2);
+});
+
+test('saved limits show at once, are sent once, and go back when they can not be saved', async t => {
+  const page = await everything(t);
+  const old = page.look().mine;
+  page.hold('PATCH');
+  page.saveMine({ ...old, price: 200, diet: 'vegetarian', avoid: ['peanut'] });
+  assert.deepEqual([page.look().mine.price, page.look().mine.diet], [200, 'vegetarian']);
+  page.saveMine(page.look().mine);
+  await page.pass(10);
+  const saves = page.calls.filter(call => call.method === 'PATCH');
+  assert.deepEqual(saves.map(call => call.body), [{ budget: 200, diet: 'veg', allergens: ['peanut'] }]);
+  saves[0]!.fail();
+  await page.pass(10);
+  assert.deepEqual([page.look().mine, page.look().note?.text], [old, "Twiggy can't be reached right now. That wasn't saved."]);
+  // Trying again shows it again, and doesn't only save it.
+  page.release();
+  page.act(page.look().note!.button!.act);
+  assert.equal(page.look().mine.price, 200);
+  await page.pass(10);
+  assert.deepEqual([page.look().mine.price, page.db.person.budget, page.db.person.diet], [200, 200, 'veg']);
+});
+
+test('the longest wait stays in this browser, and joins every search', async t => {
+  const kept = new Map<string, string>();
+  Object.assign(globalThis, { localStorage: { getItem: (key: string) => kept.get(key) ?? null, setItem: (key: string, value: string) => kept.set(key, value) } });
+  t.after(() => Reflect.deleteProperty(globalThis, 'localStorage'));
+  const page = await everything(t);
+  page.saveMine({ ...page.look().mine, minutes: 25 });
+  await page.pass(310);
+  assert.ok(!page.calls.some(call => call.method === 'PATCH'));
+  assert.equal(last(page.to('search')).body.limits.minutes, 25);
+  assert.equal(page.look().limits.minutes, null);
+  assert.deepEqual(JSON.parse(kept.get('twiggy')!).people, { k1: { minutes: 25 } });
+  assert.ok(!kept.get('twiggy')!.includes('Sample Street'));
+});
+
+test('a bill over their own cap waits for them, and is sent once the cap is raised', async t => {
+  const page = await visit(t, { person: { budget: 300 } });
+  page.add(page.dish('paneer'), 1);
+  await page.pass(10);
+  page.setQty('paneer', 2);
+  await page.pass(2000);
+  assert.deepEqual([page.to('cart', 'POST').length, page.look().bill.total, page.look().bill.state], [1, 544, 'checking']);
+  page.hold('PATCH');
+  page.loosen('price', 550);
+  assert.equal(page.look().mine.price, 550);
+  await page.pass(1000);
+  // The server has to know about the new cap before it can accept the change.
+  assert.equal(page.to('cart', 'POST').length, 1);
+  page.release();
+  page.reply(page.calls.find(call => call.method === 'PATCH')!);
+  await page.pass(10);
+  assert.deepEqual([page.to('cart', 'POST').length, page.look().bill.state, page.look().basket.total], [2, 'open', 544]);
+});
+
+test('a bill over the limit of this ask is saved, but not looked at until something gives', async t => {
+  const page = await everything(t);
+  page.setLimit({ price: 300 });
+  await page.pass(310);
+  page.add(page.dish('paneer'), 2);
+  await page.pass(10);
+  assert.deepEqual([page.look().basket.total, page.to('review').length], [544, 0]);
+  page.setQty('paneer', 1);
+  await page.pass(410);
+  assert.deepEqual([page.look().bill.state, last(page.to('review')).body.limits.price], ['open', 300]);
+});
+
+const reply = (page: Page, more: Partial<Answer>): Answer => ({
+  ...page.me(), says: 'Here are 3 options. Which would you like?', sets: [], steps: [{ tool: 'search_restaurants', ok: true }], failure: null, lead: 'results',
+  order: null, limits: { price: null, minutes: null, taste: null, diet: 'any', avoid: [] }, topic: {}, kitchen: null,
+  table: { ...page.laid(menu.slice(0, 6)), named: null }, ...more, talk: { version: 1, avoid: [], words: [], ...more.talk },
+});
+async function asked(page: Page, words: string, more: Partial<Answer>) {
+  page.ask(words);
+  await page.pass(10);
+  const stream = last(page.to('ask')).open();
+  await page.pass(10);
+  stream.send('answer', reply(page, more));
+  stream.end();
+  await page.pass(10);
+}
+
+test('Genie says what it is doing, and everything lands in one step', async t => {
+  const page = await visit(t);
+  page.hold('ask');
+  page.ask('something spicy under 300');
+  assert.deepEqual([page.look().scene, page.look().busy, page.look().six.length], ['results','Thinking', 2]);
+  page.ask('something spicy under 300');
+  await page.pass(10);
+  assert.equal(page.to('ask').length, 1);
+  assert.deepEqual(page.to('ask')[0]!.body, { text: 'something spicy under 300', fresh: true, seen: 0, topic: {}, kitchen: null, shown: ['D1815','D0169'],
+    limits: { price: null, minutes: null, taste: null, diet: 'any', avoid: [] } });
+  const stream = page.to('ask')[0]!.open();
+  const seen: unknown[] = [];
+  page.subscribe(() => seen.push([page.look().busy, page.look().limits.price, page.look().six.length]));
+  stream.send('step', { tool: 'search_restaurants' });
+  await page.pass(10);
+  stream.send('answer', reply(page, { limits: { price: 300, minutes: null, taste: 'spicy', diet: 'any', avoid: [] } }));
+  await page.pass(10);
+  assert.deepEqual(seen, [['Looking through the kitchens', null, 2], [null, 300, 6]]);
+  assert.deepEqual([says(page).says, page.look().turns[0]!.you], ['Here are 3 options. Which would you like?', 'something spicy under 300']);
+});
+
+test('an answer in words only leaves the food where it is, and stands alone when there is none', async t => {
+  const page = await visit(t);
+  page.hold('ask');
+  const words = { says: 'I can find food and place orders.', lead: null, table: null, steps: [] };
+  await asked(page, 'what can you do', words);
+  assert.deepEqual([page.look().six.length, says(page).says], [0, 'I can find food and place orders.']);
+  page.go('opening');
+  page.ask('Show everything');
+  await page.pass(10);
+  const before = page.look().six;
+  await asked(page, 'thanks', words);
+  assert.deepEqual([page.look().six, says(page).says], [before, 'I can find food and place orders.']);
+  // Moving a limit by hand is a new question, and the words answer that one.
+  page.setLimit({ price: 280 });
+  assert.match(says(page).says, /fit/);
+});
+
+test('a limit that was moved while Genie was thinking still counts, and is looked up afterwards', async t => {
+  const page = await everything(t);
+  page.hold('ask');
+  page.ask('something vegetarian');
+  await page.pass(10);
+  page.setLimit({ price: 100 });
+  await page.pass(1000);
+  assert.equal(page.to('search').length, 1);
+  const stream = last(page.to('ask')).open();
+  stream.send('answer', reply(page, { limits: { price: null, minutes: null, taste: null, diet: 'vegetarian', avoid: [] } }));
+  await page.pass(10);
+  assert.deepEqual([page.look().limits.price, page.look().limits.diet], [100, 'vegetarian']);
+  await page.pass(310);
+  assert.deepEqual(last(page.to('search')).body.limits, { price: 100, minutes: null, taste: null, diet: 'vegetarian', avoid: [] });
+});
+
+test('something new stops Genie, and the order is read again because it may have changed', async t => {
+  const page = await everything(t);
+  page.hold('ask');
+  page.ask('add the first one');
+  await page.pass(10);
+  page.db.lines = [{ dish: menu[1]!, quantity: 1 }];
+  page.db.revision++;
+  page.openKitchen('Tadka Cafe 73');
+  await page.pass(10);
+  assert.equal(last(page.to('ask')).cancelled, true);
+  assert.equal(page.to('stop').length, 1);
+  assert.deepEqual([page.look().basket.lines.map(l => l.dish.id), page.look().note], [['naan'], null]);
+  // Asking again needs no extra call, because the new answer brings the order along.
+  page.ask('something light');
+  await page.pass(10);
+  page.ask('something sweet');
+  await page.pass(10);
+  assert.deepEqual(page.to('ask').slice(-2).map(call => call.cancelled), [true, false]);
+  assert.equal(page.to('stop').length, 1);
+});
+
+test('after thirty quiet seconds Genie is stopped, and one press tries again', async t => {
+  const page = await everything(t);
+  page.hold('ask');
+  page.ask('something light');
+  await page.pass(30_100, 1000);
+  assert.deepEqual([page.look().busy, page.look().note?.text, page.look().note?.button?.label], [null, "Genie didn't answer.", 'Try again']);
+  assert.equal(page.look().six.length, 6);
+  page.act(page.look().note!.button!.act);
+  await page.pass(10);
+  assert.deepEqual([page.to('ask').length, page.look().note], [2, null]);
+});
+
+test('Genie offers the one thing that helps', async t => {
+  const page = await visit(t, { person: { budget: 200 } });
+  page.hold('ask');
+  const near = { ...page.laid([menu[0]!]), named: 'paneer' };
+  const none = { price: 500, minutes: null, taste: 'spicy' as const, diet: 'any' as const, avoid: [] };
+  await asked(page, 'spicy under 500', { limits: none, table: near, says: 'Nothing fits.' });
+  assert.deepEqual([says(page).says, says(page).offer?.label], ['Your cap is ₹200, so I kept to that. Nothing fits.', 'Raise my cap to ₹500']);
+  page.act(says(page).offer!.act);
+  assert.deepEqual([page.look().mine.price, says(page).says, page.look().six.length], [500, 'Only Kadai Paneer fits. It takes 27 minutes.', 1]);
+  await asked(page, 'no peanuts please', { limits: { ...none, price: null, taste: null, avoid: ['peanut'] }, talk: { version: 2, avoid: ['peanut'], words: [] } });
+  assert.equal(says(page).offer?.label, 'Always avoid peanut');
+  page.act(says(page).offer!.act);
+  await page.pass(10);
+  assert.deepEqual([page.db.person.allergens, says(page).offer], [['peanut'], null]);
+  await asked(page, 'no kiwi', { limits: { ...none, price: null, taste: null, avoid: ['peanut','unverified_exclusion'] } });
+  assert.equal(says(page).offer?.label, 'That was a mistake');
+  page.act(says(page).offer!.act);
+  assert.deepEqual(page.look().limits.avoid, ['peanut']);
+  assert.ok(!page.look().limits.avoid.includes(UNLISTED));
+});
+
+test('with Genie away, the buttons still do everything', async t => {
+  const page = await visit(t);
+  page.hold('ask');
+  await asked(page, 'something spicy', { says: 'The model did not respond safely. Check your basket before continuing.', failure: 'off', lead: null, table: null, steps: [] });
+  assert.deepEqual([page.look().six.length, says(page).says], [0, "Genie can't answer right now. You can still look around and order."]);
+  page.ask('Show everything');
+  await page.pass(10);
+  const words = says(page).says;
+  await asked(page, 'something spicy', { says: '', failure: 'used-up', lead: null, table: null, steps: [] });
+  assert.deepEqual([says(page).says, page.look().six.length, page.look().note?.text],
+    [words, 6, 'Genie has answered all it can today. You can still look around and order.']);
+});
+
+test('at night it says when the kitchens open', async t => {
+  const page = await visit(t);
+  page.hold('search');
+  page.ask('Show everything');
+  await page.pass(10);
+  last(page.to('search')).answer(page.laid(menu.slice(0, 6), { closed: true, opens: '2026-12-22T04:30:00.000Z' }));
+  await page.pass(10);
+  assert.equal(says(page).says, 'Every kitchen in Bengaluru is closed right now. You can look around, and order from 10:00 am.');
 });

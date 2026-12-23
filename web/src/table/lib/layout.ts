@@ -41,10 +41,11 @@ export interface LayoutInput {
   w: number;
   h: number;
   scene: Scene;
-  /** Length of the sentence on the results page, to know how many lines it takes. */
-  words: number;
+  /** The sentence on the results page in pieces that can't be broken, to know how many lines it takes. */
+  words: string[];
   addLink: boolean;
-  chips: boolean;
+  /** What stands on the choices under the sentence. None when a budget or a time is being dragged. */
+  chips: string[];
   /** For each dish on the table: is its lid on, and does its name need two lines on a phone? */
   shut: boolean[];
   long: boolean[];
@@ -72,6 +73,22 @@ export const CARD = { w: 440, h: 620 };
 /** Past four dishes the paper gets longer. A long list of allergens gets a line of its own, because all of it must be readable. */
 export const ownLine = (allergens: string[], capped: boolean) => allergens.join(', ').length > (capped ? 24 : 42);
 export const billHeight = (lines: number, two: boolean) => BILL.h + Math.max(0, lines - 4) * BILL.row + (two ? 26 : 0);
+
+/** How many rows these words take when each one stays in one piece. The width of a letter was measured with the real typeface. */
+export function rowsOf(words: string[], size: number, room: number, edge = 0, gap = size * 0.25): number {
+  let rows = 1;
+  let used = 0;
+  for (const word of words) {
+    const wide = word.length * size * 0.49 + edge;
+    if (used && used + wide > room) {
+      rows++;
+      used = 0;
+    }
+    rows += Math.max(1, Math.ceil(wide / room)) - 1;
+    used += wide + gap;
+  }
+  return rows;
+}
 
 export function layout(i: LayoutInput) {
   const { w, h, scene } = i;
@@ -108,11 +125,18 @@ export function layout(i: LayoutInput) {
 
   // results
   const f = phone ? (w < 380 ? 20 : 22) : Math.max(24, Math.min(38, w * 0.0264));
-  const chars = i.words + (i.addLink && !phone ? 10 : 0);
-  const rows = Math.max(1, Math.ceil((chars * f * 0.515) / (w - (phone ? 40 : 80))));
+  const room = w - (phone ? 40 : 80);
+  const link = i.addLink && !phone;
+  const chars = i.words.join(' ').length + (link ? 10 : 0);
+  // a word that doesn't fit takes a new line, so a long kitchen's name can need one more than the letters alone
+  const rows = Math.max(Math.ceil((chars * f * 0.515) / room), rowsOf(link ? [...i.words, 'Add a limit'] : i.words, f, room));
+  // two rows of choices fit on a phone. Seven allergies only do when they stand closer together
+  const loose = rowsOf(i.chips, 17, room, 38, 10);
+  const tight = phone && loose > 2;
+  const chipRows = tight ? rowsOf(i.chips, 15, room, 20, 6) : loose;
   const say = small ? 56 : phone ? 64 : 80;
   const ruler = say + rows * f * 1.3 + (phone ? (small ? 6 : 12) + (i.addLink ? 36 : 0) : 16);
-  const top = ruler + (phone ? (i.chips ? 108 : small ? 50 : 62) : 64);
+  const top = ruler + (phone ? (i.chips.length ? 4 + 52 * Math.max(2, chipRows) : small ? 50 : 62) : 12 + 52 * chipRows);
   // on a laptop the answer usually takes one line
   const tall = !phone && i.reply * 9.6 > w * 0.53;
   const bottom = h - (phone ? (small ? 161 : 168) : tall ? 124 : 100);
@@ -120,6 +144,7 @@ export function layout(i: LayoutInput) {
     say,
     saySize: f,
     ruler,
+    tight,
     genie: phone ? h - 158 : h - (tall ? 112 : 86),
     genieWidth: phone ? w - 40 : w * 0.53,
     alone: top + (phone ? 14 : 34),
@@ -145,8 +170,7 @@ export function layout(i: LayoutInput) {
   const dish = { back: phone ? 56 : 62, name: nameTop, nameSize, more: nameTop + nameSize * 0.86 * lines + (phone ? 12 : 18) };
 
   // beside the bill
-  const room = billHome.x - 170;
-  const third = room / 3;
+  const third = (billHome.x - 170) / 3;
   const wd = Math.min(third * 0.68, 170);
   const headSize = phone ? 29 : Math.min(60, w * 0.044);
   const headTop = phone ? by - 52 : 88;

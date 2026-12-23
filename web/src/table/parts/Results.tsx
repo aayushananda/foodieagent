@@ -101,7 +101,7 @@ export function Results({ className, app, at, w, edit, text, onType, onAsk, onGe
           dishes={app.dishes.map((d) => (edit.slider === 'price' ? d.price : d.minutes))}
         />
       ) : (
-        <div className="tw-opts" style={{ top: px(r.ruler) }}>
+        <div className={`tw-opts ${r.tight ? 'tight' : ''}`} style={{ top: px(r.ruler) }}>
           {edit.choices.map((c) => (
             <button key={c.label} type="button" className={`tw-op ${c.on ? 'on' : ''}`} aria-pressed={c.on} onClick={c.pick}>
               {c.label}

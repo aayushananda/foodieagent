@@ -116,8 +116,7 @@ export async function orders(db: PoolClient, clock: Clock, owner: string) {
   return rows.map(row => {
     const order = receipt(row, now);
     return {
-      // The number on the bill stays the same once the bill has become an order.
-      id: order.order_id, number: tail(row.cart_id), city: row.city as string, kitchen_id: order.restaurant_id!, kitchen: order.restaurant_name!,
+      id: order.order_id, city: row.city as string, kitchen_id: order.restaurant_id!, kitchen: order.restaurant_name!,
       lines: lines(order, { cuisine: row.cuisine, since }), total: order.total_inr, minutes: order.eta_minutes!,
       placed_at: order.placed_at, status: order.status as (typeof states)[number], can_cancel: order.can_cancel,
       // The review this order came from. It tells the browser whether an order whose answer got lost was placed.

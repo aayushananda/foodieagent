@@ -188,7 +188,6 @@ test('a review belongs to one version of the order, runs out, and places at most
   const presses = await Promise.all([1, 2, 3].map(() => app.place(third.review)));
   assert.equal(new Set(presses.map(p => p.order)).size, 1);
   assert.equal(presses[0]!.orders[0]!.review, third.review);
-  assert.equal(presses[0]!.orders[0]!.number, third.number);
   assert.deepEqual(presses[0]!.orders[0]!.lines.map(l => [l.dish.id, l.quantity]), [[dish!.id, 2]]);
   assert.deepEqual((await app.call<Tray>('cart')).lines, []);
   assert.equal((await app.place('00000000-0000-4000-8000-000000000000')).refused.code, 'INVALID_CONFIRMATION');

@@ -24,12 +24,15 @@ export const billDate = (d: Date) => ({ day: `${d.getDate()} ${MONTHS[d.getMonth
 
 export const dietWord = (l: Limits) => ({ any: '', eggetarian: 'eggs are fine', vegetarian: 'vegetarian', jain: 'Jain' })[l.diet];
 
-/** The limits as one sentence, which is also the heading of the results page. */
-export function sentence(l: Limits, kitchen: string | null = null): string {
-  const p = [`Something ${l.taste ?? 'of any taste'}${kitchen ? ` from ${kitchen}` : ''}`];
-  if (l.diet !== 'any') p.push(dietWord(l));
-  if (l.price != null) p.push(`under ${rupees(l.price)}`);
-  if (l.minutes != null) p.push(`within ${l.minutes} min`);
-  if (l.avoid.length) p.push(`no ${l.avoid.join(' or ')}`);
-  return p.join(', ');
+/**
+ * The heading of the results page: the limits as one sentence, in the pieces that stay together on a line. Every limit in it is
+ * a button, so "Urban Junction 109" is never broken in two.
+ */
+export function sentence(l: Limits, kitchen: string | null = null): string[] {
+  const p = [['Something', l.taste ?? 'of any taste', ...(kitchen ? ['from', kitchen] : [])]];
+  if (l.diet !== 'any') p.push([dietWord(l)]);
+  if (l.price != null) p.push(['under', rupees(l.price)]);
+  if (l.minutes != null) p.push(['within', `${l.minutes} min`]);
+  if (l.avoid.length) p.push(['no', l.avoid.join(' or ')]);
+  return p.flatMap((part, i) => (i < p.length - 1 ? [...part.slice(0, -1), `${part[part.length - 1]!},`] : part));
 }

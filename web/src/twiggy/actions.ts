@@ -27,6 +27,7 @@ const PRESS = 400;
 const TWICE = 350;
 const FADE = 7000;
 const AWAY = "Twiggy can't be reached right now.";
+const NOTHING = `${AWAY} Nothing was ordered.`;
 const NEW = { diet: 'nonveg', allergens: [], budget: NO_CAP } as const;
 
 type Timer = ReturnType<typeof setTimeout> | undefined;
@@ -73,7 +74,8 @@ export function createTwiggy() {
   function fade() {
     clearTimeout(fading);
     const { note } = state;
-    if (note?.tone === 'info') fading = setTimeout(() => state.note === note && say(null), FADE);
+    // A question stays until it is answered.
+    if (note?.tone === 'info' && note.button?.act.do !== 'move') fading = setTimeout(() => state.note === note && say(null), FADE);
   }
   const say = (note: Notice | null) => send({ type: 'note', note });
   let retry: (() => void) | null = null;
@@ -83,7 +85,7 @@ export function createTwiggy() {
   };
   function noteFor(error: unknown): Notice {
     mistake(error);
-    if (!(error instanceof Refusal)) return { text: `${AWAY} Nothing was ordered.`, tone: 'problem' };
+    if (!(error instanceof Refusal)) return { text: NOTHING, tone: 'problem' };
     const { code, details } = error;
     const lines = shownLines(state);
     const o = { labels: details.conflicting_allergens, kitchen: lines[0]?.dish.kitchen, total: details.total_inr, cap: details.cap_inr, basket: { lines } };
@@ -122,12 +124,15 @@ export function createTwiggy() {
     if (name) rememberFor(key, { name });
     learn(me.cart);
     const kept = recall().people?.[key] ?? {};
-    const moved = picked && cityOf(picked).name !== home ? picked : undefined;
+    const other = picked && cityOf(picked).name !== home ? picked : undefined;
+    // A bill that is still open belongs to their old city, so they are asked first.
+    const moved = me.cart.lines.length ? undefined : other;
+    picked = null;
     // The order matters: whatever they wanted waits for this, and starts as soon as they are signed in.
     if (moved) move(moved, cityNamed(home), address ?? '');
-    picked = null;
     send({ type: 'started', allergens, me, kept: { ...kept, city: moved } });
     remember({ last: { key, name: state.me!.name }, city: state.city });
+    if (other && !moved) chooseCity(other);
   }
   /** The server doesn't know them any more. Everything stays as it is, and goes on after they have signed in. */
   function signedOut(then: (() => void) | null = null) {
@@ -183,17 +188,19 @@ export function createTwiggy() {
   // ---- their account. It changes on the screen at once, and goes back if the server says no.
   let saves = 0;
   let saving: Promise<void> = Promise.resolve();
-  function save(change: Profile, back: () => void) {
+  function save(change: Profile, back: () => void, again: () => void) {
     saves++;
     saving = saving.then(() => loading).then(async () => {
       try {
+        // An order from the old city has to be gone before they move.
+        if (change.city) await sent();
         const now = await api.save(change);
         send({ type: 'account', address: now.address ?? '', profile: now.profile_revision });
       } catch (error) {
-        if (error instanceof SignedOut) return signedOut(() => save(change, back));
+        if (error instanceof SignedOut) return signedOut(() => save(change, back, again));
         mistake(error);
         back();
-        say({ text: `${AWAY} That wasn't saved.`, tone: 'problem', button: tryAgain(() => save(change, back)) });
+        say({ text: `${AWAY} That wasn't saved.`, tone: 'problem', button: tryAgain(again) });
       } finally {
         saves--;
         carryOn(state);
@@ -206,31 +213,41 @@ export function createTwiggy() {
     if (!me || mine === old) return;
     if (mine.minutes !== old.minutes) rememberFor(me.key, { minutes: mine.minutes });
     const change = savedTo(mine);
-    if (JSON.stringify(change) !== JSON.stringify(savedTo(old))) save(change, () => state.mine === mine && send({ type: 'mine', mine: old }));
+    if (JSON.stringify(change) === JSON.stringify(savedTo(old))) return;
+    save(change, () => state.mine === mine && send({ type: 'mine', mine: old }), () => saveMine(mine));
+  }
+  function changeMine(action: Action) {
+    const old = state.mine;
+    // The server has to know the new limits before anything that needs them. Until then nothing else is sent.
+    saves++;
+    send(action);
+    keepMine(old);
+    saves--;
+    carryOn(state);
   }
   function saveMine(mine: Limits) {
-    const old = state.mine;
-    if (JSON.stringify(mine) === JSON.stringify(old)) return;
-    send({ type: 'mine', mine });
-    keepMine(old);
+    if (JSON.stringify(mine) === JSON.stringify(state.mine)) return;
+    changeMine({ type: 'mine', mine });
     settle();
   }
-  function loosen(kind: 'price' | 'minutes' | 'taste', to: number | null) {
-    const old = state.mine;
-    send({ type: 'loosen', kind, to });
-    keepMine(old);
-  }
+  const loosen = (kind: 'price' | 'minutes' | 'taste', to: number | null) => changeMine({ type: 'loosen', kind, to });
   function saveAddress(text: string) {
     const address = text.trim();
     const old = state.me?.address ?? '';
     if (!state.me || !address || address === old) return;
     send({ type: 'address', address });
-    save({ address }, () => state.me?.address === address && send({ type: 'address', address: old }));
+    save({ address }, () => state.me?.address === address && send({ type: 'address', address: old }), () => saveAddress(address));
   }
   /** An address belongs to one city. Going back to a city during this visit brings its address back. */
   const addresses = new Map<CityId, string>();
-  function chooseCity(city: CityId) {
+  function chooseCity(city: CityId, sure = false) {
     const { me, city: old } = state;
+    const lines = me && city !== old ? shownLines(state) : [];
+    if (lines.length && !sure) {
+      const text = `Your order is from ${cityOf(old).name}, so it can't come along to ${cityOf(city).name}.`;
+      return say({ text, tone: 'info', button: { label: 'Move without it', act: { do: 'move', city } } });
+    }
+    for (const { dish } of lines) send({ type: 'wish', dish, qty: 0, due: 0, at: serverTime() });
     take();
     remember({ city });
     send({ type: 'city', city });
@@ -247,7 +264,7 @@ export function createTwiggy() {
       remember({ city: old });
       send({ type: 'city', city: old });
       send({ type: 'address', address: before });
-    });
+    }, () => chooseCity(city, true));
   }
 
   // ---- what is on the table. The newest question or search decides, and older answers are thrown away.
@@ -286,7 +303,7 @@ export function createTwiggy() {
   function failed(error: unknown, again: () => void, back?: Pick<State, 'limits' | 'topic' | 'found'>) {
     if (error instanceof SignedOut) return signedOut(again);
     mistake(error);
-    const text = error instanceof Refusal ? refusal(error.code) : error instanceof Silent ? "Genie didn't answer." : AWAY;
+    const text = error instanceof Refusal ? refusal(error.code) : error instanceof Silent ? "Genie didn't answer." : NOTHING;
     send({ type: 'failed', note: { text, tone: 'problem', button: tryAgain(again) }, back });
   }
 
@@ -572,7 +589,7 @@ export function createTwiggy() {
       const orders = (await api.orders()) ?? [];
       const order = orders.find((o) => o.review === review);
       if (order) placed({ order: order.id, orders });
-      else send({ type: 'not placed', note: { text: `${AWAY} Nothing was ordered.`, tone: 'problem' }, review: 'keep' });
+      else send({ type: 'not placed', note: { text: NOTHING, tone: 'problem' }, review: 'keep' });
     } catch (error) {
       if (error instanceof SignedOut) return signedOut();
       mistake(error);
@@ -610,6 +627,7 @@ export function createTwiggy() {
       case 'forget': return setLimit({ avoid: state.limits.avoid.filter((name) => name !== a.name) });
       case 'open': return openDish(a.dish);
       case 'take off': return a.dishes.forEach((dish) => setQty(dish, 0));
+      case 'move': return chooseCity(a.city, true);
       case 'reorder': return a.lines.forEach(({ dish, qty }) => send({ type: 'wish', dish, qty, due: Date.now(), at: serverTime(), open: true }));
       case 'retry': return retry?.();
     }
@@ -629,7 +647,7 @@ export function createTwiggy() {
     let first: Timer;
     const open = () => load().catch((error: unknown) => {
       mistake(error);
-      say({ text: AWAY, tone: 'problem', button: tryAgain(() => void (loading = open())) });
+      say({ text: NOTHING, tone: 'problem', button: tryAgain(() => void (loading = open())) });
     });
     loading = new Promise<void>((done) => (first = setTimeout(done, 0))).then(open);
     return () => {
@@ -650,7 +668,7 @@ export function createTwiggy() {
     start,
     does: {
       go, ask: (words: string) => void ask(words), setLimit, saveMine, loosen, openKitchen, more, openDish, nextDish, add, setQty, place, cancel, act,
-      submit, signOut, saveAddress, chooseCity,
+      submit, signOut, saveAddress, chooseCity: (city: CityId) => chooseCity(city),
       recheck: () => send({ type: 'recheck' }),
       openOrder: (order: string) => send({ type: 'order', id: order }),
       closeNote: () => say(null),

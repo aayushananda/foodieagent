@@ -21,14 +21,17 @@ test('a whole order: open a dish, add it, place it, and it is on its way', async
   await pass(10);
   assert.equal(look().bill.state, 'open');
   assert.deepEqual(last(to('cart')).body, { dish: 'paneer', quantity: 2, swap: false, diet: 'any', avoid: [], seen: 0 });
+  assert.deepEqual(look().beside, ['naan','lassi','dal']);
   void page.place();
   assert.equal(look().bill.state, 'placing');
   await pass(10);
-  // The number on the paper doesn't change when the stamp comes down, and the next bill has its own before anyone sees it.
+  // The number on the paper doesn't change when the stamp comes down. The next bill has its own before anyone sees it.
   assert.deepEqual([look().bill.state, look().bill.number, look().order], ['placed','N1', look().orders[0]!.id]);
   assert.equal(look().basket.number, 'N2');
+  // What stands beside the paper stays there too.
+  assert.deepEqual(look().beside, ['naan','lassi','dal']);
   page.go('tracking');
-  assert.deepEqual([look().scene, look().orders[0]!.code, look().bill.lines.length], ['tracking','BLR N1', 0]);
+  assert.deepEqual([look().scene, look().orders[0]!.code, look().bill.lines.length], ['tracking','BLR 0001', 0]);
   assert.ok(!calls.some(call => call.path.includes('/ask')));
 });
 

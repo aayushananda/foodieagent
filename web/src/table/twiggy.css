@@ -688,6 +688,13 @@
   background: #fff;
   font-weight: 600;
 }
+.tw-opts.tight {
+  column-gap: 6px;
+}
+.tw .tight .tw-op {
+  padding: 3px 8px 0;
+  font-size: 15px;
+}
 .tw .tw-op.on {
   border-color: var(--ink);
   background: var(--ink);

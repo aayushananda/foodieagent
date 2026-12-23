@@ -2,7 +2,7 @@ import type { TestContext } from 'node:test';
 import { createTwiggy } from '../web/src/twiggy/actions.ts';
 import type { Laid, Me, Person, Receipt, Talk, Tray } from '../web/src/twiggy/api.ts';
 import { dishFrom } from '../web/src/twiggy/convert.ts';
-import { billOf, dishesOf, phaseOf } from '../web/src/twiggy/state.ts';
+import { besideOf, billOf, dishesOf, phaseOf } from '../web/src/twiggy/state.ts';
 
 export interface Call {
   path: string; method: string; body: any; keepalive: boolean; cancelled: boolean; done: boolean;
@@ -134,9 +134,9 @@ export function pretend(t: TestContext, more: { person?: Partial<Person>; signed
         const before = db.orders.find(o => o.review === body.review);
         if (before) return { order: before.id, orders: db.orders };
         if (db.reviews.get(body.review) !== version()) return refuse('STALE_PREVIEW');
-        const { number, lines, total, minutes, kitchen, kitchen_id } = tray();
+        const { lines, total, minutes, kitchen, kitchen_id } = tray();
         const id = `${db.orders.length + 1}`.padStart(8, '0') + '-0000-4000-8000-00000000000' + (db.orders.length + 1);
-        db.orders = [{ id, number, city: db.person.city, kitchen_id: kitchen_id!, kitchen: kitchen!, lines, total, minutes: minutes!, placed_at: now(),
+        db.orders = [{ id, city: db.person.city, kitchen_id: kitchen_id!, kitchen: kitchen!, lines, total, minutes: minutes!, placed_at: now(),
           status: 'PLACED', can_cancel: true, review: body.review }, ...db.orders];
         db.lines = [];
         db.carts++;
@@ -184,7 +184,7 @@ export async function visit(t: TestContext, more: Parameters<typeof pretend>[1] 
   await kitchen.pass(10);
   const look = () => {
     const s = twiggy.read();
-    return { ...s, bill: billOf(s, phaseOf(s)), six: dishesOf(s) };
+    return { ...s, bill: billOf(s, phaseOf(s)), six: dishesOf(s), beside: besideOf(s).map(d => d.id) };
   };
-  return { ...kitchen, ...twiggy.does, look, dish: (id: string) => dishFrom(menu.find(d => d.id === id)!) };
+  return { ...kitchen, ...twiggy.does, subscribe: twiggy.subscribe, look, dish: (id: string) => dishFrom(menu.find(d => d.id === id)!) };
 }

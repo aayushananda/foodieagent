@@ -16,6 +16,7 @@ export function serverConfig(env: NodeJS.ProcessEnv, file: NodeJS.ProcessEnv) {
   const status = { groqPresent: !!keys.groq, geminiPresent: !!keys.gemini, allowedModel: !!expected };
   if (!route || !expected || !keys[route]) return { status, provider: disabled };
   const provider = configuredProvider({
+    GENIE_MODE: env.GENIE_MODE ?? file.GENIE_MODE,
     GROQ_RPM: env.GROQ_RPM ?? file.GROQ_RPM,
     GROQ_RPD: env.GROQ_RPD ?? file.GROQ_RPD,
     GROQ_TPM: env.GROQ_TPM ?? file.GROQ_TPM,

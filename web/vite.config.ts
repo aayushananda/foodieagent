@@ -19,6 +19,7 @@ const smaller: Plugin = {
 
 export default defineConfig({
   // Nothing is written into the page as data, because the server only allows files of its own.
-  build: { outDir: '../dist', emptyOutDir: true, assetsInlineLimit: 0 },
+  // There is only one script, so the helper that loads others early would never do anything.
+  build: { outDir: '../dist', emptyOutDir: true, assetsInlineLimit: 0, modulePreload: { polyfill: false } },
   plugins: [smaller],
 });

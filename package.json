@@ -21,7 +21,8 @@
     "build": "npm run check && vite build web",
     "demo": "node scripts/demo.ts",
     "chat": "node scripts/chat.ts",
-    "browser": "node scripts/browser.ts"
+    "browser": "node scripts/browser.ts",
+    "speed": "node scripts/speed.ts"
   },
   "dependencies": {
     "@fontsource-variable/dm-sans": "5.3.1",

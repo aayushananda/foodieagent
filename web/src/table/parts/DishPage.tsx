@@ -1,0 +1,156 @@
+import type { Dish, TwiggyApp } from '../types.ts';
+import { TABLE } from '../data/pictures.ts';
+import type { Layout } from '../lib/layout.ts';
+import { fixLabel, together, whyNot } from '../lib/limits.ts';
+import { list, minutes, px, rupees } from '../lib/words.ts';
+import { DietMark } from './Dabba.tsx';
+
+/** "Kadai Paneer (Regular)" becomes a big name and a small portion. */
+export function splitName(name: string) {
+  const m = /^(.*?)\s*\(([^)]+)\)\s*$/.exec(name);
+  return { title: m?.[1] ?? name, portion: m?.[2] ?? '' };
+}
+/** At most three lines, joining the shortest neighbours first. */
+export function nameLines(title: string, max = 3): string[] {
+  const l = title.split(/\s+/).filter(Boolean);
+  while (l.length > max) {
+    let at = 0;
+    for (let i = 1; i < l.length - 1; i++) if (l[i]!.length + l[i + 1]!.length < l[at]!.length + l[at + 1]!.length) at = i;
+    l.splice(at, 2, `${l[at]!} ${l[at + 1]!}`);
+  }
+  return l;
+}
+
+const labelOf = (d: Dish) => (d.allergens.length ? `The label lists ${list(d.allergens)}` : 'The label lists no allergens');
+/** How many extra lines a long kitchen name and a long label will take. */
+export const longLines = (d: Dish, phone: boolean) => {
+  const fits = phone ? 44 : 54;
+  return [`${d.kitchen}, rated 4.5, ${splitName(d.name).portion}`, labelOf(d)].filter((s) => s.length > fits).length;
+};
+
+interface Props {
+  className: string;
+  app: TwiggyApp;
+  at: Layout;
+  qty: number;
+  onQty: (n: number) => void;
+  onNext: () => void;
+}
+
+/** One dish up close. One sentence says whether it fits, and the label is always spelled out. */
+export function DishPage({ className, app, at, qty, onQty, onNext }: Props) {
+  const d = app.dish;
+  if (!d) return <section className={className} aria-label="Dish" />;
+  const { dish: t, phone } = at;
+  const l = together(app.mine, app.limits);
+  const no = whyNot(d, l);
+  const { title, portion } = splitName(d.name);
+  const spare = [
+    l.price != null && l.price > d.price && rupees(l.price - d.price),
+    l.minutes != null && l.minutes > d.minutes && minutes(l.minutes - d.minutes),
+  ].filter((s): s is string => !!s);
+  const any = l.price != null || l.minutes != null || !!l.taste || l.diet !== 'any' || l.avoid.length > 0;
+  const fits = `Fits${phone && spare.length ? '' : ' all your limits'}${spare.length ? `, with ${list(spare)} to spare` : ''}.`;
+  const label = labelOf(d);
+  const clear = l.avoid.filter((a) => !d.allergens.includes(a));
+  const fix = no ? fixLabel(no, app.mine) : '';
+  const total = rupees(d.price * qty);
+  return (
+    <section className={className} aria-label={d.name} style={{ background: TABLE[d.picture] }}>
+      <button type="button" className="tw-ln tw-back" style={{ top: px(t.back) }} onClick={() => app.go('results')}>
+        All dishes
+      </button>
+      <h2 className="tw-dn" style={{ top: px(t.name), fontSize: px(t.nameSize) }}>
+        {nameLines(title).map((line) => (
+          <span key={line}>{line} </span>
+        ))}
+      </h2>
+      <div className="tw-dm" style={{ top: px(t.more) }}>
+        <p>
+          <DietMark mark={d.mark} />{' '}
+          <button
+            type="button"
+            className="tw-kit"
+            aria-label={`${d.kitchen}, see its whole menu`}
+            onClick={() => app.openKitchen(d.kitchen)}
+          >
+            {d.kitchen}
+          </button>
+          {d.rating ? `, rated ${d.rating.toFixed(1)}` : ''}
+          {portion ? `, ${portion.toLowerCase()}` : ''}
+        </p>
+        <p className="tw-fact">
+          <span>{total}</span>
+          <span>
+            {d.minutes} <small>minutes</small>
+          </span>
+        </p>
+        {any && (
+          <p className={`tw-fit ${no ? 'no' : ''}`}>
+            <svg
+              viewBox="0 0 18 18"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="2.6"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              aria-hidden="true"
+            >
+              <path d={no ? 'M4 4l10 10M14 4L4 14' : 'M3 9.5l4 4L15 4.5'} />
+            </svg>
+            <span>{no ? `${no.text}.` : fits}</span>
+          </p>
+        )}
+        <p className="tw-lab">
+          {label}
+          {clear.length && d.allergens.length && no?.kind !== 'avoid' ? `, and no ${list(clear, 'or')}` : ''}.
+        </p>
+        {app.clash && !no && <p className="tw-lab">Your order is from {app.clash}. This would start a new one.</p>}
+        <div className="tw-act">
+          {!no && !app.clash && (
+            <>
+              <div className="tw-step" role="group" aria-label="How many">
+                <button type="button" aria-label="One less" onClick={() => onQty(Math.max(1, qty - 1))}>
+                  −
+                </button>
+                <b aria-live="polite">{qty}</b>
+                <button type="button" aria-label="One more" onClick={() => onQty(Math.min(20, qty + 1))}>
+                  +
+                </button>
+              </div>
+              <button type="button" className="tw-go" onClick={() => app.add(d, qty)}>
+                Add {qty > 1 ? `${qty}, ` : ''}
+                {total}
+              </button>
+            </>
+          )}
+          {!no && app.clash && (
+            <>
+              <button type="button" className="tw-go" onClick={() => app.add(d, qty)}>
+                Start a new order
+              </button>
+              <button type="button" className="tw-ln" onClick={() => app.go('bill')}>
+                Keep my order
+              </button>
+            </>
+          )}
+          {no && fix && (
+            <button type="button" className="tw-go" onClick={() => app.loosen(no.kind as 'price' | 'minutes' | 'taste', no.needs)}>
+              {fix}
+            </button>
+          )}
+          {no && !fix && (
+            <p>
+              <b>{no.kind === 'avoid' ? "Genie won't add this while you avoid it." : "It doesn't match what you eat."}</b>
+            </p>
+          )}
+          {!app.clash && (
+            <button type="button" className="tw-ln" onClick={onNext}>
+              Next dish
+            </button>
+          )}
+        </div>
+      </div>
+    </section>
+  );
+}

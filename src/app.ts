@@ -8,6 +8,7 @@ import { Problem } from './errors.ts';
 import { ZodError } from 'zod';
 import { authenticate, issueToken, login, logout, updateProfile } from './identity.ts';
 import { mcpEndpoint } from './mcp.ts';
+import { pages, smallerJson } from './pages.ts';
 
 import { Controller } from './genie/controller.ts';
 import { Conversations } from './genie/store.ts';
@@ -54,6 +55,7 @@ export function createApp(db: Pool, clock?: Clock, provider: Provider = disabled
     next();
   });
 
+  app.use('/api', smallerJson);
   app.post('/api/eval/token', json, async (req, res) => {
     const input = tokenRequest.safeParse(req.body);
     if (!input.success) {
@@ -120,11 +122,7 @@ export function createApp(db: Pool, clock?: Clock, provider: Provider = disabled
       res.json(await commerce.execute(name, res.locals.principal.id, req.body ?? {}, res.locals.grant));
     });
   }
-  app.use(express.static('dist', { dotfiles: 'ignore', setHeaders(res) {
-    res.setHeader('Content-Security-Policy', "default-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'; object-src 'none'; style-src 'self' 'unsafe-inline'");
-    res.setHeader('Referrer-Policy', 'no-referrer');
-    res.setHeader('X-Content-Type-Options', 'nosniff');
-  } }));
+  app.use(...pages());
   const errors: ErrorRequestHandler = (error, _req, res, next) => {
     if (res.headersSent) return next(error);
     if (error instanceof Problem) {

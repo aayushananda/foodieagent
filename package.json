@@ -18,7 +18,7 @@
     "check": "tsc --noEmit",
     "test": "npm run check && node --test --test-isolation=none test/*.test.ts",
     "smoke": "node scripts/smoke.ts",
-    "build": "npm run check && vite build web --outDir ../dist --emptyOutDir",
+    "build": "npm run check && vite build web",
     "demo": "node scripts/demo.ts",
     "chat": "node scripts/chat.ts",
     "browser": "node scripts/browser.ts"

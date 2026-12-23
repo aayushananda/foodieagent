@@ -1,0 +1,194 @@
+/**
+ * Everything the screens need, and nothing else.
+ *
+ * <TwiggyTable app={...} /> takes one object of this shape. `demo/useDemo.ts` fills it with sample data.
+ * To go live, write one hook that fills it from the real server. The screens themselves shouldn't change.
+ */
+import type { Picture } from './data/pictures.ts';
+
+export type Scene = 'opening' | 'results' | 'dish' | 'bill' | 'tracking';
+export type CityId = 'blr' | 'bom' | 'del' | 'hyd' | 'maa' | 'pnq';
+export type Taste = 'spicy' | 'sweet';
+export type Diet = 'any' | 'eggetarian' | 'vegetarian' | 'jain';
+
+export type LimitsKey = keyof Limits;
+
+/** `null`, 'any' and [] mean "no limit". */
+export interface Limits {
+  price: number | null;
+  minutes: number | null;
+  taste: Taste | null;
+  diet: Diet;
+  avoid: string[];
+}
+
+export interface Dish {
+  id: string;
+  name: string;
+  kitchen: string;
+  price: number;
+  minutes: number;
+  rating: number | null;
+  /** Which picture stands for this kind of dish. Use pictureFor(name, category). */
+  picture: Picture;
+  mark: 'veg' | 'egg' | 'nonveg';
+  taste: Taste[];
+  jain: boolean;
+  /** Exactly what the label lists. An empty list means "nothing listed", never "safe". */
+  allergens: string[];
+}
+
+/** One tap that does what Genie just suggested. */
+export interface Offer {
+  label: string;
+  run: () => void;
+}
+
+export interface Step {
+  icon: 'look' | 'check' | 'bag' | 'hold' | 'fail';
+  title: string;
+  /** Plain words. Name the MCP tool first, such as "search_restaurants: Bengaluru, up to ₹300". */
+  detail: string;
+}
+
+export interface Turn {
+  id: string;
+  /** Exactly what they typed or tapped. Leave it empty when the server doesn't know, and never make something up. */
+  you: string;
+  genie: string;
+  steps: Step[];
+}
+
+export interface Line {
+  dish: Dish;
+  qty: number;
+}
+
+export interface Bill {
+  number: string;
+  kitchen: string;
+  lines: Line[];
+  total: number;
+  /** A clock time, such as "5:04 pm". */
+  arrives: string;
+  /**
+   * checking    the server is working out the total (preview_order), so the button waits
+   * open        the server's total is on the bill, and it can be placed
+   * placing     the server is working on it
+   * second-yes  the server wants one more yes (orders over ₹2,000)
+   * stale       the price check has run out and must be done again
+   * placed      the server has confirmed it; the stamp comes down, then the screens call go('tracking')
+   *             Set `order` at the same moment, and leave these lines alone until then.
+   */
+  state: 'checking' | 'open' | 'placing' | 'second-yes' | 'stale' | 'placed';
+}
+
+export interface Order {
+  id: string;
+  /** Short and readable, such as "BLR 0417". Never a raw ID. */
+  code: string;
+  number: string;
+  kitchen: string;
+  lines: Line[];
+  total: number;
+  /** 0 placed, 1 accepted, 2 cooking, 3 on the way, 4 delivered */
+  stage: 0 | 1 | 2 | 3 | 4;
+  arrives: string;
+  placedOn: Date;
+  canCancel: boolean;
+}
+
+export interface Note {
+  text: string;
+  tone: 'info' | 'problem';
+  action?: Offer;
+}
+
+export interface Field {
+  name: string;
+  label: string;
+  type: 'text' | 'email' | 'password' | 'tel';
+  autoComplete: string;
+}
+
+export interface Account {
+  mode: 'in' | 'up';
+  fields: Field[];
+  busy: boolean;
+  error: string | null;
+  submit: (values: Record<string, string>) => void;
+  switchMode: () => void;
+}
+
+export interface TwiggyApp {
+  scene: Scene;
+  /** go('opening') starts afresh. go('results') with nothing asked yet shows everything. */
+  go: (to: Scene) => void;
+
+  /** null while signed out. The opening still works; anything else asks the visitor to sign in first. */
+  person: { name: string; place: string; address: string } | null;
+  account: Account;
+  saveAddress: (address: string) => void;
+  signOut: () => void;
+
+  city: CityId;
+  /** Goes back to the opening, in the new city's colour and language. */
+  chooseCity: (city: CityId) => void;
+
+  /** `busy` is the step Genie is on, in plain words. Every lid stays shut until it is null. `turns` has the newest first. */
+  genie: { busy: string | null; says: string; offer: Offer | null; turns: Turn[] };
+  ask: (text: string) => void;
+  /** A quick guess at the limits in half-typed text. Only moves lids on the opening. Never used to order. */
+  guess: (text: string) => Partial<Limits>;
+
+  /**
+   * At most six, in the order they should stand. Put the ones that fit first, then the nearest misses.
+   * On the opening only the first two are used: a spicy main and a sweet, to match the example that types itself.
+   * When a change brings different dishes, set `genie.busy` first, then set the new dishes and clear `busy` together.
+   * The screens keep the lids on until the swap can't be seen.
+   * When Genie answers in words only, leave the dishes as they are. With none on the table, the words stand there instead.
+   */
+  dishes: Dish[];
+  /** The one kitchen these dishes come from, or null for every kitchen. An order can only hold one kitchen, so its menu must be easy to reach. */
+  kitchen: string | null;
+  /** Opens a kitchen's whole menu on the results page (get_menu), or goes back to every kitchen with null. */
+  openKitchen: (name: string | null) => void;
+  /** Swaps in the next six, or null when there are no more. */
+  more: (() => void) | null;
+
+  /** This ask only. The screens always apply it together with `mine`, and the stricter one wins. */
+  limits: Limits;
+  /** Called on every step of a drag. Update at once, then ask the server 300 ms after the last call. */
+  setLimit: (change: Partial<Limits>) => void;
+  /** Standing limits from the "My limits" card, saved to the account. */
+  mine: Limits;
+  saveMine: (limits: Limits) => void;
+  /** Loosens one limit after an explicit tap, including the standing one when that is what's in the way. */
+  loosen: (kind: 'price' | 'minutes' | 'taste', to: number | null) => void;
+  /** Allergen names exactly as the catalogue spells them. */
+  allergens: string[];
+
+  dish: Dish | null;
+  openDish: (id: string) => void;
+  nextDish: () => void;
+
+  bill: Bill;
+  add: (dish: Dish, qty: number) => void;
+  setQty: (dishId: string, qty: number) => void;
+  /** The kitchen already on the bill, when the open dish comes from a different one. */
+  clash: string | null;
+  /** Up to three dishes from the same kitchen that also fit. */
+  goesWith: Dish[];
+  place: () => void;
+  recheck: () => void;
+
+  /** Every live order, newest first. */
+  orders: Order[];
+  order: Order | null;
+  openOrder: (id: string) => void;
+  cancel: (id: string) => void;
+
+  /** Errors and slow starts. Shown as a small paper note on any screen. */
+  note: Note | null;
+  closeNote: () => void;
+}

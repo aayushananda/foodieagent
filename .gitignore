@@ -11,6 +11,8 @@ node_modules/
 raw/
 pack/
 data/
+# The table's own lists of cities, pictures and tools. No customer or catalogue data.
+!web/src/table/data/
 eval/
 evaluation/
 answers/

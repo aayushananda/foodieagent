@@ -1,0 +1,24 @@
+import { readFile, writeFile } from 'node:fs/promises';
+import { join } from 'node:path';
+import { brotliCompressSync, gzipSync } from 'node:zlib';
+import { defineConfig, type Plugin } from 'vite';
+
+/** Leaves a small copy of each script, style and page next to the original, so the server never spends time on it. */
+const smaller: Plugin = {
+  name: 'twiggy-smaller',
+  apply: 'build',
+  async writeBundle({ dir }, files) {
+    for (const name of Object.keys(files).filter((f) => /\.(js|css|html)$/.test(f))) {
+      const path = join(dir!, name);
+      const bytes = await readFile(path);
+      await writeFile(`${path}.br`, brotliCompressSync(bytes));
+      await writeFile(`${path}.gz`, gzipSync(bytes, { level: 9 }));
+    }
+  },
+};
+
+export default defineConfig({
+  // Nothing is written into the page as data, because the server only allows files of its own.
+  build: { outDir: '../dist', emptyOutDir: true, assetsInlineLimit: 0 },
+  plugins: [smaller],
+});

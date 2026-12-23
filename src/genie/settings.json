@@ -6,5 +6,10 @@
     "GROQ_TPD": 200000,
     "maxCompletionTokens": 1024
   },
+  "usdPerMillion": {
+    "GROQ_INPUT_USD": 0.33,
+    "GROQ_CACHED_USD": 0.17,
+    "GROQ_OUTPUT_USD": 0.71
+  },
   "gemini": { "dailyLimit": 20 }
 }

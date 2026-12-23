@@ -1,5 +1,6 @@
 import type { Express, RequestHandler, Response } from 'express';
 import { z } from 'zod';
+import { measureTurn, progressSent } from './metrics.ts';
 import { Controller } from './controller.ts';
 import type { Session } from './store.ts';
 import { Problem } from '../errors.ts';
@@ -28,11 +29,16 @@ export function chatRoutes(app: Express, auth: RequestHandler, json: RequestHand
     const event = input.parse(req.body);
     const send = start(res);
     try {
-      const result = await genie.turn(session(res), req.socket.localPort!, res.locals.principal, event,
-        (tool, status) => send('tool', { tool, status }), {
-          basket: cart => send('basket', cart), reply: text => send('reply', { text }),
-        });
-      send('state', result);
+      await measureTurn(async () => {
+        const result = await genie.turn(session(res), req.socket.localPort!, res.locals.principal, event,
+          (tool, status) => {
+            if (!res.destroyed && !res.writableEnded) progressSent();
+            send('tool', { tool, status });
+          }, {
+            basket: cart => send('basket', cart), reply: text => send('reply', { text }),
+          });
+        send('state', result);
+      });
     } catch (error) {
       send('interrupted', { code: error instanceof Problem ? error.code : 'CHECK_STATE' });
     } finally {

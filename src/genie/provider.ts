@@ -1,5 +1,6 @@
 import { setTimeout as delay } from 'node:timers/promises';
 import settings from './settings.json' with { type: 'json' };
+import { groqAttempt, groqUsage } from './metrics.ts';
 import { blocked, limitsFor, models, reserve } from './allowance.ts';
 import { isDeepStrictEqual } from 'node:util';
 import { z } from 'zod';
@@ -32,7 +33,17 @@ export const meanings = {
 const instruction = 'Translate the user request into a single local function call using the supplied schema. Map each stated requirement to its matching parameter. Omit unstated options and defaults, including operation for a simple addition. The server binds any required basket line. Never assume approval, change quantities or substitute dishes. Return no prose.';
 const unavailable = () => new Problem('PROVIDER_UNAVAILABLE', 'Model unavailable.');
 
-export const disabled: Provider = { plans: ['search_restaurants'], label: 'Model unavailable', async propose() { throw unavailable(); } };
+export const searchPlans = ['search_restaurants'] as const;
+export function groqPayload({ functions, intent }: ModelRequest) {
+  return {
+    model: models.groq, messages: [{ role: 'system', content: instruction }, { role: 'user', content: intent }],
+    tools: functions.map(f => ({ type: 'function', function: f })), tool_choice: 'required',
+    parallel_tool_calls: false, max_completion_tokens: settings.groq.maxCompletionTokens, reasoning_effort: 'low',
+  };
+}
+export const estimateTokens = (json: string) => Math.ceil(Buffer.byteLength(json) / 4);
+
+export const disabled: Provider = { plans: searchPlans, label: 'Model unavailable', async propose() { throw unavailable(); } };
 
 export function configuredProvider(env: NodeJS.ProcessEnv = process.env): Provider {
   const route = env.LLM_PROVIDER ?? 'groq';
@@ -46,7 +57,7 @@ export function configuredProvider(env: NodeJS.ProcessEnv = process.env): Provid
   if (!limits) return disabled;
   const attemptMs = gemini ? 40_000 : 12_000;
   return {
-    plans: ['search_restaurants'],
+    plans: searchPlans,
     timeoutMs: 2 * attemptMs + 8100,
     label: (gemini ? 'Gemini' : 'Groq') + ' · ' + model,
     async propose({ functions, intent }) {
@@ -61,21 +72,19 @@ export function configuredProvider(env: NodeJS.ProcessEnv = process.env): Provid
         generationConfig: { maxOutputTokens: 1024 },
         tools: [{ functionDeclarations: functions.map(f => ({ name: f.name, parametersJsonSchema: f.parameters })) }],
         toolConfig: { functionCallingConfig: { mode: 'ANY' } },
-      } : {
-        model, messages: [{ role: 'system', content: instruction }, { role: 'user', content: intent }],
-        tools: functions.map(f => ({ type: 'function', function: f })), tool_choice: 'required',
-        parallel_tool_calls: false, max_completion_tokens: settings.groq.maxCompletionTokens, reasoning_effort: 'low',
-      });
+      } : groqPayload({ functions, intent }));
       // Retry only a rejected inference call. This never retries a commerce operation.
-      const estimate = gemini ? 0 : Math.ceil(Buffer.byteLength(body) / 4) + settings.groq.maxCompletionTokens;
+      const estimate = gemini ? 0 : estimateTokens(body) + settings.groq.maxCompletionTokens;
       const send = async (retried: boolean): Promise<Proposal> => {
         const record = reserve(route, limits, estimate);
         const signal = AbortSignal.timeout(attemptMs);
+        if (!gemini) groqAttempt();
         const res = await fetch(url, { method: 'POST', headers, body, redirect: 'error', signal })
           .catch((error: unknown) => {
             const code = (error as { cause?: { code?: string } }).cause?.code;
             const failure = error instanceof Error && error.name === 'TimeoutError' ? 'timeout' :
               code && /^(ENOTFOUND|ECONNRESET|ECONNREFUSED|EAI_AGAIN|ETIMEDOUT|UND_ERR_CONNECT_TIMEOUT)$/.test(code) ? code : 'transport';
+            if (!gemini) groqUsage();
             record(0, { failure });
             throw unavailable();
           });
@@ -108,10 +117,12 @@ export function configuredProvider(env: NodeJS.ProcessEnv = process.env): Provid
           throw unavailable();
         }
         const reply = await res.json().catch(() => {
+          if (!gemini) groqUsage();
           record(res.status, { failure: 'invalid_response' });
           throw unavailable();
         });
         const u = (gemini ? reply.usageMetadata : reply.usage) ?? {};
+        if (!gemini) groqUsage(u.prompt_tokens, u.completion_tokens, u.prompt_tokens_details?.cached_tokens);
         record(res.status, gemini ? {
           used: u.totalTokenCount, input: u.promptTokenCount, output: u.candidatesTokenCount,
           reasoning: u.thoughtsTokenCount, cached: u.cachedContentTokenCount,

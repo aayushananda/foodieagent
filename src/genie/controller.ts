@@ -3,6 +3,7 @@ import { allergen } from '../catalog.ts';
 import { Problem } from '../errors.ts';
 import type { Principal } from '../profile.ts';
 import { Gateway, type Progress, type Hooks } from './client.ts';
+import { note } from './metrics.ts';
 import { actionPolicy, unverified } from './actions.ts';
 import { answerLabels, blocked } from './labels.ts';
 import { binding, cap, current, limits, parseIntent } from './intent.ts';
@@ -198,16 +199,19 @@ export class Controller {
     }
 
     const review = async (direct = false) => {
+      if (direct) note({ kind: 'review' });
       const args = limits(filters);
       const proposed = direct ? args : await proposal(api, this.provider, owner, 'preview_order', args);
       const quote = await api.call('preview_order', proposed, { bound: binding(cart),
         min_spice: filters.min_spice, max_spice: filters.max_spice });
+      note({ result: 'review' });
       next.pending = { kind: 'approve', quote };
       next.bound = binding(quote);
       return 'Review ' + terms(quote) + '. ' + rupees(effectiveCap - quote.total_inr) + ' left. Reply yes to place this order.';
     };
     const unavailableKitchen = 'I couldn’t verify one eligible open restaurant with that name. Which exact kitchen should I check? Say “new search” to consider other restaurants.';
     const find = async (search: SearchInput, combinationOffset = 0) => {
+      note({ kind: 'search' });
       if (next.unresolvedRestaurant) return unavailableKitchen;
       if (next.parts && (next.parts.length > 3 || next.parts.some(p => p.quantity < 1 || p.quantity > 99))) {
         return 'Which one to three dishes and quantities between 1 and 99 should I check?';
@@ -221,6 +225,7 @@ export class Controller {
           proposed = await proposal(api, this.provider, owner, 'search_restaurants', args);
         } catch (error) {
           if (!(error instanceof Problem) || !['GENIE_BUSY','GENIE_DAILY','PROVIDER_UNAVAILABLE'].includes(error.code)) throw error;
+          note({ fallback: error.code === 'GENIE_DAILY' ? 'daily' : error.code === 'GENIE_BUSY' ? 'busy' : 'unavailable' });
           notice = error.code === 'GENIE_DAILY' ? 'Genie has reached its limit for today. ' : 'Genie is busy right now. ';
           notice += 'You can still browse and order from the menu. ';
         }
@@ -230,6 +235,7 @@ export class Controller {
       next.choices = result.choices.slice(combinationOffset, end);
       next.nextOffset = next.parts ? (end < result.choices.length ? end : null) : result.nextOffset;
       if (!next.choices.length) {
+        note({ result: 'no_matches' });
         if (result.limited) return 'The recorded labels cannot verify your restrictions.';
         if (result.alternative) return result.alternative;
         if (search.restaurant_id) return 'No matching meal at that restaurant. Say “new search” to consider other restaurants.';
@@ -250,11 +256,13 @@ export class Controller {
       const t = intent.text;
       if (rules.labelQuestion) {
         requestLabel = 'Check the recorded allergens';
+        note({ kind: 'allergy' });
         next.choices = choices;
         return answerLabels(api, cart, choices, rules.labels, t, intent.name, intent.index);
       }
       if (valid && pending?.kind === 'save' && rules.saveLabels) {
         requestLabel = 'Save these allergies to my profile';
+        note({ kind: 'allergy' });
         const saved = await this.store.saveAllergens(session, version, previous.bound!);
         cart = await api.call('view_cart');
         next.bound = binding(cart);
@@ -269,6 +277,7 @@ export class Controller {
       if (intent.fresh) return 'Search preferences reset. Your profile and allergen exclusions still apply.';
       if (intent.track && !intent.cancel) {
         requestLabel = 'Track my orders';
+        note({ kind: 'track' });
         next.choices = choices;
         const orders = await receipts(api, previous.orders);
         next.orders = orders.filter((o, i) => active(o) || i === orders.length - 1).map(o => o.id);
@@ -280,6 +289,7 @@ export class Controller {
       }
       if (intent.restaurants.length) {
         requestLabel = 'Check the requested restaurant';
+        note({ kind: 'search' });
         if (intent.restaurants.length !== 1) return 'Which single restaurant should I check?';
         const id = await resolveRestaurant(api, cart, intent.restaurants[0]!, filters);
         if (!id) return unavailableKitchen;
@@ -323,6 +333,7 @@ export class Controller {
       }
       if (rules.affirmative && !intent.edit) {
         requestLabel = 'Yes';
+        note({ kind: 'confirm' });
         if (!pending) return 'No active approval. Ask for a preview to review your basket.';
         if (rules.cheaper && pending.kind === 'cheaper') {
           requestLabel = 'Find cheaper portions';
@@ -331,7 +342,9 @@ export class Controller {
         }
         if (pending.kind === 'cancel' && rules.approved?.name === 'cancel_order') {
           requestLabel = 'Confirm cancellation';
+          note({ kind: 'cancel' });
           const cancelled = await mutate('cancel_order', rules.approved.args);
+          note({ result: cancelled.status === 'CANCELLED' ? 'cancelled' : 'blocked' });
           return cancelled.status === 'CANCELLED' ? 'Your order was cancelled.' : 'Check the current order status.';
         }
         if (!('quote' in pending) || rules.approved?.name !== 'place_order') return 'What would you like to do next?';
@@ -340,11 +353,13 @@ export class Controller {
         try {
           const live = (await receipts(api, previous.orders)).filter(active);
           const receipt = await mutate('place_order', rules.approved.args);
+          note({ result: 'placed' });
           next.orders = [...live.map(o => o.id), receipt.order_id];
           return 'Order placed for ' + rupees(receipt.total_inr) + '. Your receipt is ready.';
         } catch (error) {
           if (error instanceof Problem && error.code === 'EXTRA_CONFIRMATION_REQUIRED' &&
               typeof error.details.challenge_id === 'string' && error.details.total_inr === quote.total_inr) {
+            note({ result: 'review' });
             next.pending = { kind: 'extra', quote, challenge: error.details.challenge_id };
             return 'No purchase yet. Confirm the exact total of ' + rupees(quote.total_inr) + ' again?';
           }
@@ -353,6 +368,7 @@ export class Controller {
       }
       if (intent.cancel) {
         requestLabel = 'Check cancellation';
+        note({ kind: 'cancel' });
         const selected = previous.orders?.find(id => t === 'cancel order ' + id);
         if (!selected && !/^cancel (?:my |the |this |last |my last )?order$/.test(t)) {
           return 'Do you mean dismiss the preview or cancel a placed order?';
@@ -404,6 +420,7 @@ export class Controller {
       const replace = /swap|replace|switch/.test(t) || !!clarified?.replace;
       const remove = /remove/.test(t);
       const set = !replace && !remove && /make |double|set |change/.test(t);
+      note({ kind: set ? 'quantity' : remove ? 'remove' : replace ? 'replace' : 'add' });
       const edit: Edit = {};
       if (set || remove || replace) {
         if (!line) return 'Which single basket item do you mean?';
@@ -473,6 +490,7 @@ export class Controller {
       }
     } catch (error) {
       if (error instanceof Problem && error.code === 'STALE_TURN') throw error;
+      note({ result: next.writing ? 'uncertain' : 'blocked' });
       if (next.writing) {
         next.message = 'The result is uncertain. Refresh to reconcile before making another change.';
       } else if (error instanceof Problem && error.code === 'ALLERGEN_CONFLICT') {

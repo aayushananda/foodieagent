@@ -20,7 +20,7 @@ export function useTwiggy(): TwiggyApp {
   const [twiggy] = useState(createTwiggy);
   useEffect(() => twiggy.start(), [twiggy]);
   const s = useSyncExternalStore(twiggy.subscribe, twiggy.read);
-  const { act, more, submit, switchMode, ...does } = twiggy.does;
+  const { act, more, submit, switchMode, dismiss, ...does } = twiggy.does;
 
   // Each of these stays the same object until something it is made from has changed, so the screens only redraw what moved.
   const { mine, limits, found, basket, wishes, placed, menu, city } = s;
@@ -36,7 +36,7 @@ export function useTwiggy(): TwiggyApp {
   const goesWith = useMemo(() => besideOf(s), [menu, basket, wishes, placed, mine.diet, mine.avoid, limits.diet, limits.avoid]);
   const person = useMemo(() => s.me && { name: s.me.name, place: 'Home', address: s.me.address }, [s.me]);
   const { login } = s;
-  const account = useMemo(() => ({ ...login, fields: FIELDS[login.mode], submit, switchMode }), [login, submit, switchMode]);
+  const account = useMemo(() => ({ ...login, fields: FIELDS[login.mode], submit, switchMode, dismiss }), [login, submit, switchMode, dismiss]);
   const notice = s.note ?? (s.slow ? SLEEPY : null);
   const note = useMemo((): Note | null => {
     if (!notice) return null;

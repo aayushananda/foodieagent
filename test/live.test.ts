@@ -188,7 +188,7 @@ test('being signed out ends the stream, and signing in again opens it', async t 
   await page.pass(1000);
   last(streams(page)).answer({ code: 'INVALID_TOKEN' }, 401);
   await page.settle();
-  assert.deepEqual([page.look().me, page.look().login.needed], [null, true]);
+  assert.deepEqual([page.look().me, page.look().login.needed], [null, 1]);
   assert.equal(page.look().note?.text, "You've been signed out. Sign in to carry on.");
   await page.pass(120_000, 5000);
   assert.equal(streams(page).length, 2);

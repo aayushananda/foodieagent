@@ -82,7 +82,8 @@ export interface State {
   was: string | null;
   /** The newest version of their account this page knows. */
   profile: number;
-  login: { mode: 'in' | 'up'; busy: boolean; error: string | null; needed: boolean };
+  /** `needed` counts how often the server signed them out in the middle of something. */
+  login: { mode: 'in' | 'up'; busy: boolean; error: string | null; needed: number };
   allergens: string[];
   /** The newest version of Genie's conversation this page knows. */
   seen: number;
@@ -125,7 +126,7 @@ export interface State {
 }
 
 const EMPTY: Basket = { id: '', number: '', revision: 0, profile: 0, kitchen: '', kitchenId: null, lines: [], total: 0, arrives: '', at: '' };
-const NOBODY = { mode: 'in', busy: false, error: null, needed: false } as const;
+const NOBODY = { mode: 'in', busy: false, error: null, needed: 0 } as const;
 export const begin = (city: CityId, me: State['me'] = null): State => ({
   scene: 'opening', city, me, was: null, profile: -1, login: NOBODY, allergens: [], seen: 0,
   limits: NONE, mine: NONE, topic: {}, busy: null, touched: null, found: null, turns: [], dish: null,
@@ -271,7 +272,7 @@ export function reduce(s: State, a: Action): State {
       // When they asked for it, nothing of theirs stays. When the server did it, they carry on after signing in again.
       return a.asked
         ? { ...begin(s.city), allergens: s.allergens }
-        : { ...s, me: null, was: s.me?.key ?? s.was, busy: null, placing: false, login: { ...NOBODY, needed: true }, note: OUT };
+        : { ...s, me: null, was: s.me?.key ?? s.was, busy: null, placing: false, login: { ...NOBODY, needed: s.login.needed + 1 }, note: OUT };
     case 'went':
       // The Back button can lead to an order after a reload, before they have chosen one.
       return leave(a.scene === 'tracking' ? { ...s, order: s.order ?? s.orders[0]?.id ?? null } : s, a.scene);

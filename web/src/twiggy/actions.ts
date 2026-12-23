@@ -62,6 +62,7 @@ export function createTwiggy() {
     if (!here) return;
     push();
     review();
+    if (state.scene !== old.scene || state.me !== old.me) suggesting = null;
     suggest();
     live.follow(waiting(state));
     if (state.note !== old.note) fade();
@@ -147,10 +148,12 @@ export function createTwiggy() {
   }
   /** The server doesn't know them any more. Everything stays as it is, and goes on after they have signed in. */
   function signedOut(then: (() => void) | null = null) {
-    resume = then;
+    resume = then ?? resume;
     api.forget();
     send({ type: 'signed out', asked: false });
   }
+  /** Opens the sign-in card again when they go on without having signed in. */
+  const ensure = () => void (state.me || signedOut());
   async function submit(values: Record<string, string>) {
     if (state.login.busy) return;
     const { name = '', email = '', password = '', address = '' } = values;
@@ -158,8 +161,13 @@ export function createTwiggy() {
     if (up && password.length < 12) return send({ type: 'login', error: 'The password needs at least 12 characters.' });
     send({ type: 'login', busy: true, error: null });
     try {
-      if (up) await api.signUp({ ...NEW, allergens: [], email, password, address, city: cityOf(state.city).name });
-      else await api.signIn(email, password);
+      if (up) {
+        // When the answer to an earlier try got lost, the account is theirs already, and the same password opens it.
+        await api.signUp({ ...NEW, allergens: [], email, password, address, city: cityOf(state.city).name }).catch(async (error: unknown) => {
+          if (!(error instanceof Refusal) || error.code !== 'ACCOUNT_EXISTS') throw error;
+          await api.signIn(email, password).catch(() => Promise.reject(error));
+        });
+      } else await api.signIn(email, password);
       await load(up ? name.trim() : '');
       const then = resume;
       resume = null;
@@ -456,7 +464,7 @@ export function createTwiggy() {
     const all = six.length > 1 ? six : welcome(state.city);
     show(all[(all.findIndex((d) => d.id === state.dish?.id) + 1) % all.length]);
   }
-  /** The kitchen whose menu is on its way for the bill. One that failed isn't asked for again. */
+  /** The kitchen whose menu is on its way for the bill. One that failed is asked for again the next time they open the bill. */
   let suggesting: string | null = null;
   function suggest() {
     const kitchen = shownLines(state)[0]?.dish.kitchenId;
@@ -537,11 +545,13 @@ export function createTwiggy() {
     const had = shownLines(state).find((l) => l.dish.id === dish.id)?.qty ?? 0;
     // Every dish on the screens was made in `convert.ts`, so it knows its kitchen's id.
     send({ type: 'wish', dish: dish as TableDish, qty: Math.min(MOST, had + qty), due: now, at: serverTime(), open: true });
+    ensure();
   }
   function setQty(dish: string, qty: number) {
     const line = shownLines(state).find((l) => l.dish.id === dish);
     if (!line || state.placing || state.placed) return;
     send({ type: 'wish', dish: line.dish, qty: clamp(qty, 0, MOST), due: Date.now() + PRESS, at: serverTime() });
+    ensure();
   }
 
   let reviewing: string | null = null;
@@ -571,6 +581,8 @@ export function createTwiggy() {
   }
   async function place() {
     if (state.placing || state.placed) return;
+    // Signing in is never the yes to an order. They have to press this again.
+    if (!state.me) return signedOut();
     const good = goodReview(state);
     if (!good) return state.refused ? send({ type: 'recheck' }) : undefined;
     send({ type: 'placing' });
@@ -619,7 +631,7 @@ export function createTwiggy() {
     try {
       send({ type: 'orders', orders: (await api.cancel(order)).orders });
     } catch (error) {
-      if (error instanceof SignedOut) return signedOut();
+      if (error instanceof SignedOut) return signedOut(() => void cancel(order));
       mistake(error);
       say({ text: error instanceof Refusal ? refusal(error.code, { kitchen }) : `${AWAY} The order may still be on its way.`, tone: 'problem' });
       const orders = await api.orders().catch(() => null);
@@ -646,6 +658,7 @@ export function createTwiggy() {
   function go(scene: Scene) {
     if (scene === 'opening') take();
     send({ type: 'went', scene });
+    if (scene === 'results' && !state.found) ensure();
   }
 
   /** Runs while the page is open. React starts it twice in development, and only the second start may send anything. */
@@ -687,7 +700,11 @@ export function createTwiggy() {
     does: {
       go, ask: (words: string) => void ask(words), setLimit, saveMine, loosen, openKitchen, more, openDish, nextDish, add, setQty, place, cancel, act,
       submit, signOut, saveAddress, chooseCity: (city: CityId) => chooseCity(city),
-      recheck: () => send({ type: 'recheck' }),
+      recheck() {
+        send({ type: 'recheck' });
+        ensure();
+      },
+      dismiss: () => void (resume = null),
       openOrder: (order: string) => send({ type: 'order', id: order }),
       closeNote: () => say(null),
       switchMode: () => send({ type: 'login', mode: state.login.mode === 'in' ? 'up' : 'in' }),

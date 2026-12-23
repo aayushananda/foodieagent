@@ -114,6 +114,7 @@ export function TwiggyTable({ app: live, back = true }: Props) {
   const giveBack = useRef(false);
   const close = () => {
     pending.current = null;
+    if (panel === 'account') live.account.dismiss?.();
     giveBack.current = true;
     setPanel(null);
   };
@@ -143,6 +144,11 @@ export function TwiggyTable({ app: live, back = true }: Props) {
     setPanel(null);
     if (signedIn) then?.(newest.current);
   }, [signedIn]);
+  // the server signed them out in the middle of something. This has to come after the effect above, which closes every panel
+  const { needed } = live.account;
+  useEffect(() => {
+    if (needed) show('account');
+  }, [needed]);
   const openLimits = () =>
     need((a) => {
       setDraft(a.mine);

@@ -120,6 +120,10 @@ export interface Account {
   error: string | null;
   submit: (values: Record<string, string>) => void;
   switchMode: () => void;
+  /** Goes up each time the server signed them out in the middle of something. The card then opens by itself. */
+  needed?: number;
+  /** They closed the card. What they wanted doesn't have to happen any more. */
+  dismiss?: () => void;
 }
 
 export interface TwiggyApp {

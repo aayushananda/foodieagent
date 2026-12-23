@@ -240,7 +240,8 @@ test('the order stream hands on news, stays open on signs of life, and notices w
   const api = createApi(() => {});
   const news: unknown[] = [];
   const stop = new AbortController();
-  const dead = assert.rejects(api.watch(stop.signal, orders => news.push(orders)), Unreachable);
+  let signs = 0;
+  const dead = assert.rejects(api.watch(stop.signal, () => signs++, orders => news.push(orders)), Unreachable);
   await settle();
   const live = calls[0]!.open();
   live.send('orders', ['a']);
@@ -248,11 +249,13 @@ test('the order stream hands on news, stays open on signs of life, and notices w
     await pass(15_000, 5000);
     live.beat();
   }
-  assert.deepEqual([news, calls[0]!.cancelled], [[['a']], false]);
+  await settle();
+  // Opening it is the first sign of life.
+  assert.deepEqual([news, signs, calls[0]!.cancelled], [[['a']], 7, false]);
   await pass(41_000, 1000);
   await dead;
   // Closing it on purpose is not an error.
-  const closed = api.watch(stop.signal, () => {});
+  const closed = api.watch(stop.signal, () => {}, () => {});
   await settle();
   calls[1]!.open();
   stop.abort();

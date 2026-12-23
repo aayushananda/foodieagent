@@ -8,7 +8,7 @@ import { STAGES } from './Header.tsx';
 
 const ANGLE = [-20, 15, 50, 86, 122];
 const HEAD = ['Order placed', 'Accepted', 'Cooking', 'On the way', 'Delivered'];
-const say = (o: Order) => {
+export const newsOf = (o: Order) => {
   const what = o.lines.length === 1 ? shortName(o.lines[0]?.dish.name ?? 'order') : 'order';
   return [
     `Waiting for ${o.kitchen}.`,
@@ -61,7 +61,7 @@ export function Tracking({ className, app, at, w, h, billOut, onBill }: Props) {
         {HEAD[o.stage]}
       </h2>
       <div className="tw-sd" style={{ top: px(t.more) }}>
-        <p aria-live="polite">{say(o)}</p>
+        <p aria-live="polite">{newsOf(o)}</p>
         <dl>
           <dt>{done ? 'Arrived' : 'Arrives'}</dt>
           <dd>
@@ -70,7 +70,7 @@ export function Tracking({ className, app, at, w, h, billOut, onBill }: Props) {
           </dd>
           <dt>To</dt>
           <dd>
-            {app.person?.place ?? 'You'}, {cityOf(app.city).name}
+            {app.person?.place ?? 'You'}, {cityOf(o.city ?? app.city).name}
           </dd>
           <dt>Paid</dt>
           <dd>{rupees(o.total)}</dd>

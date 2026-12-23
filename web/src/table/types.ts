@@ -88,6 +88,8 @@ export interface Order {
   /** Short and readable, such as "BLR 0417". Never a raw ID. */
   code: string;
   number: string;
+  /** Where it goes. They may have moved to another city since. */
+  city?: CityId;
   kitchen: string;
   lines: Line[];
   total: number;

@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState, useSyncExternalStore } from 'react';
 import type { Field, Note, TwiggyApp } from './table/types.ts';
 import { guess } from './table/lib/guess.ts';
 import { createTwiggy } from './twiggy/actions.ts';
-import { besideOf, billOf, clashOf, dishesOf, phaseOf, SLEEPY, speech } from './twiggy/state.ts';
+import { besideOf, billOf, clashOf, dishesOf, orderOf, phaseOf, SLEEPY, speech } from './twiggy/state.ts';
 
 const EMAIL: Field = { name: 'email', label: 'Email', type: 'email', autoComplete: 'email' };
 const FIELDS: Record<'in' | 'up', Field[]> = {
@@ -55,6 +55,6 @@ export function useTwiggy(): TwiggyApp {
     dish: s.dish,
     clash: clashOf(s),
     orders: s.orders,
-    order: s.orders.find((o) => o.id === s.order) ?? null,
+    order: orderOf(s),
   };
 }

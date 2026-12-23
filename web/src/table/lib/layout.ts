@@ -60,6 +60,8 @@ export interface LayoutInput {
   reply: number;
   /** How far the order has got, 0 to 4. */
   stage: number;
+  /** The words that say so. */
+  news: string;
   billLines: number;
   /** Its allergens need a line of their own. */
   billTwo: boolean;
@@ -187,7 +189,8 @@ export function layout(i: LayoutInput) {
   const td = phone ? w * 0.3 : Math.min(h * 0.36, 226);
   // with the bill out, the tiffin moves over so it doesn't stand on it
   const tx = phone ? w * 0.345 : Math.min(w * 0.585, bill.out ? bill.x - td * 0.5 - 18 : w);
-  const ty = phone ? h * 0.49 : h * 0.405;
+  // a second line of news needs its room on a phone
+  const ty = phone ? h * 0.49 + 23 * (rowsOf(i.news.split(' '), 17, w - 40) - 1) : h * 0.405;
   const R = phone ? w * 0.455 : Math.min(h * 0.55, w * 0.29);
   const onTrack = scene === 'tracking';
   const tiffin = onTrack ? { x: tx, y: ty, d: td, R } : { x: w * 0.6, y: -h * 0.7, d: 420, R: 200 };

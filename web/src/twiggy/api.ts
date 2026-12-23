@@ -43,7 +43,7 @@ const QUIET = 30 * SECOND;
 const DROPPED = 40 * SECOND;
 const KEEP = { search: 60 * SECOND, menu: 300 * SECOND };
 
-const pause = (ms: number, signal?: AbortSignal) =>
+export const pause = (ms: number, signal?: AbortSignal) =>
   new Promise<void>((resolve) => {
     if (signal?.aborted) return resolve();
     const done = () => {
@@ -224,9 +224,11 @@ export function createApi(slow: (waiting: boolean) => void) {
     place: (review: string, seen: number, again?: Again) =>
       patiently(thrice<Placed & { again?: Again }>(request('/api/table/place', { review, seen, ...(again && { again }) }))),
     orders: () => fresh<Receipt[]>('orders', request('/api/table/orders')),
+    /** The same in one quiet try, for asking again and again. */
+    glance: (signal: AbortSignal) => once<Receipt[]>(request('/api/table/orders'), READ, signal),
     cancel: (order: string) => write<{ orders: Receipt[] }>(request('/api/table/cancel', { order })),
-    /** Follows every order until the stream ends. Throws when it drops. */
-    async watch(signal: AbortSignal, news: (orders: Receipt[]) => void) {
+    /** Follows every order until the stream ends. Throws when it drops. `heard` runs when it opens and at every sign of life. */
+    async watch(signal: AbortSignal, heard: () => void, news: (orders: Receipt[]) => void) {
       const stop = new AbortController();
       const leave = () => stop.abort();
       signal.addEventListener('abort', leave);
@@ -234,11 +236,13 @@ export function createApi(slow: (waiting: boolean) => void) {
       const alive = () => {
         clearTimeout(timer);
         timer = setTimeout(leave, DROPPED);
+        heard();
       };
       try {
         const [path, init] = request('/api/table/orders/live');
         const res = await fetch(path, { ...init, signal: stop.signal });
         if (!res.ok) await verdict(res);
+        alive();
         await events(res, alive, (name, data) => name === 'orders' && !signal.aborted && news(data as Receipt[]));
       } catch (error) {
         if (!signal.aborted) throw error instanceof SignedOut ? error : new Unreachable();

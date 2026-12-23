@@ -24,7 +24,7 @@ import { InkFilters } from './parts/Ink.tsx';
 import { Opening } from './parts/Opening.tsx';
 import { Cities, GeniePanel, PaperNote } from './parts/Panels.tsx';
 import { Results } from './parts/Results.tsx';
-import { Tiffin, Tracking } from './parts/Tracking.tsx';
+import { newsOf, Tiffin, Tracking } from './parts/Tracking.tsx';
 import { useLimitsEdit } from './parts/useLimitsEdit.ts';
 
 type Panel = 'genie' | 'cities' | 'limits' | 'account' | null;
@@ -199,8 +199,8 @@ export function TwiggyTable({ app: live, back = true }: Props) {
   // ---- the paper keeps its words while it slides away
   const bill = useLast(
     scene === 'tracking' && order
-      ? { open: false, date: order.placedOn, bill: { ...order, state: 'placed' as const } }
-      : { open: true, date: new Date(), bill: app.bill },
+      ? { open: false, date: order.placedOn, city: order.city ?? app.city, bill: { ...order, state: 'placed' as const } }
+      : { open: true, date: new Date(), city: app.city, bill: app.bill },
     scene === 'bill' || (scene === 'tracking' && !!order),
   );
 
@@ -226,6 +226,7 @@ export function TwiggyTable({ app: live, back = true }: Props) {
     extra: dish ? longLines(dish, phone) : 0,
     reply: (app.genie.busy ?? app.genie.says).length,
     stage: order?.stage ?? 0,
+    news: order ? newsOf(order) : '',
     billLines: bill.bill.lines.length,
     billTwo: ownLine(
       bill.bill.lines.flatMap((l) => l.dish.allergens).filter((a, i, all) => all.indexOf(a) === i),
@@ -494,7 +495,7 @@ export function TwiggyTable({ app: live, back = true }: Props) {
             2,
             <BillPaper
               at={at.bill}
-              city={city.name}
+              city={cityOf(bill.city).name}
               name={app.person ? `${app.person.name}, at ${app.person.place}` : ''}
               date={bill.date}
               bill={bill.bill}

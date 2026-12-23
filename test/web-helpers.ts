@@ -79,14 +79,21 @@ export const menu = [
   })),
 ];
 
+/** An order as the server describes it. */
+export const receipt = (id: string, status: Receipt['status'], more: Partial<Receipt> = {}): Receipt => ({
+  id: id.repeat(8) + '-0000-4000-8000-00000000000' + id, city: 'Bengaluru', kitchen_id: 'R1', kitchen: 'Tadka Cafe 73',
+  lines: [{ dish: menu[0]!, quantity: 1 }], total: 272, minutes: 27, placed_at: '2026-12-21T14:00:00.000Z', status,
+  can_cancel: status === 'PLACED' || status === 'ACCEPTED', review: 'r' + id, ...more,
+});
+
 /**
  * The same clock and requests, with a small Twiggy behind them that keeps one basket and its orders. A test can hold back
  * the requests it wants to answer itself.
  */
-export function pretend(t: TestContext, more: { person?: Partial<Person>; signedIn?: boolean } = {}) {
+export function pretend(t: TestContext, more: { person?: Partial<Person>; signedIn?: boolean; orders?: Receipt[] } = {}) {
   const now = () => new Date(Date.now()).toISOString();
   const db = {
-    signedIn: more.signedIn ?? true, carts: 1, revision: 0, lines: [] as Tray['lines'], orders: [] as Receipt[], reviews: new Map<string, string>(),
+    signedIn: more.signedIn ?? true, carts: 1, revision: 0, lines: [] as Tray['lines'], orders: more.orders ?? [], reviews: new Map<string, string>(),
     talk: { version: 0, avoid: [], words: [] } as Talk,
     person: {
       key: 'k1', name: 'Asha', diet: 'nonveg', allergens: [], city: 'Bengaluru', budget: 21_474_836.47, address: '12 Sample Street', profile_revision: 1,
@@ -180,11 +187,12 @@ export function pretend(t: TestContext, more: { person?: Partial<Person>; signed
 export async function visit(t: TestContext, more: Parameters<typeof pretend>[1] = {}) {
   const kitchen = pretend(t, more);
   const twiggy = createTwiggy();
-  t.after(twiggy.start());
+  const stop = twiggy.start();
+  t.after(stop);
   await kitchen.pass(10);
   const look = () => {
     const s = twiggy.read();
     return { ...s, bill: billOf(s, phaseOf(s)), six: dishesOf(s), beside: besideOf(s).map(d => d.id) };
   };
-  return { ...kitchen, ...twiggy.does, subscribe: twiggy.subscribe, look, dish: (id: string) => dishFrom(menu.find(d => d.id === id)!) };
+  return { ...kitchen, ...twiggy.does, subscribe: twiggy.subscribe, start: twiggy.start, stop, look, dish: (id: string) => dishFrom(menu.find(d => d.id === id)!) };
 }

@@ -10,8 +10,9 @@ import { clamp } from '../table/lib/words.ts';
 import { createApi, Refusal, SignedOut, Silent, Unreachable, type Laid, type Placed, type Profile, type Tray } from './api.ts';
 import { cityNamed, limitsTo, NO_CAP, refusal, savedTo, UNLISTED, type TableDish } from './convert.ts';
 import { recall, remember, rememberFor } from './kept.ts';
+import { liveOrders } from './orders.ts';
 import {
-  anew, begin, besideOf, dishesOf, force, foundFrom, goodReview, known, reduce, sendable, shownLines, unreviewed,
+  anew, begin, besideOf, dishesOf, force, foundFrom, goodReview, known, reduce, sendable, shownLines, unreviewed, waiting,
   type Act, type Action, type Button, type Notice, type Search, type State, type Wish,
 } from './state.ts';
 import { welcome } from './welcome.ts';
@@ -55,11 +56,14 @@ export function createTwiggy() {
     for (const tell of tellers) tell();
     carryOn(old);
   }
+  let here = false;
   /** What has to happen next only depends on what there is now, so this runs after every change. */
   function carryOn(old: State) {
+    if (!here) return;
     push();
     review();
     suggest();
+    live.follow(waiting(state));
     if (state.note !== old.note) fade();
     if (state.scene === 'results' && !state.found && !state.busy && state.me) void look(everything());
   }
@@ -68,6 +72,13 @@ export function createTwiggy() {
   let ahead = 0;
   const learn = (tray: Tray) => void (ahead = Date.parse(tray.at) - Date.now());
   const serverTime = () => new Date(Date.now() + ahead).toISOString();
+
+  /** Follows the orders while one is on its way. */
+  const live = liveOrders(api, {
+    // A minute of doubt, because the two clocks are only compared now and then.
+    news: (orders, asked) => send({ type: 'orders', orders, ...(asked && { asked: asked + ahead - 60_000 }) }),
+    failed: (error) => (error instanceof SignedOut ? signedOut() : mistake(error)),
+  });
 
   // ---- notes
   let fading: Timer;
@@ -641,9 +652,12 @@ export function createTwiggy() {
   function start() {
     const page = globalThis.window as Window | undefined;
     const tab = globalThis.document as Document | undefined;
-    const hidden = () => tab?.visibilityState === 'hidden' && flush();
+    const seen = () => (tab?.visibilityState === 'hidden' ? flush() : live.hurry());
+    here = true;
     page?.addEventListener('pagehide', flush);
-    tab?.addEventListener('visibilitychange', hidden);
+    page?.addEventListener('pageshow', live.hurry);
+    page?.addEventListener('online', live.hurry);
+    tab?.addEventListener('visibilitychange', seen);
     let first: Timer;
     const open = () => load().catch((error: unknown) => {
       mistake(error);
@@ -651,8 +665,12 @@ export function createTwiggy() {
     });
     loading = new Promise<void>((done) => (first = setTimeout(done, 0))).then(open);
     return () => {
+      here = false;
+      live.follow(false);
       page?.removeEventListener('pagehide', flush);
-      tab?.removeEventListener('visibilitychange', hidden);
+      page?.removeEventListener('pageshow', live.hurry);
+      page?.removeEventListener('online', live.hurry);
+      tab?.removeEventListener('visibilitychange', seen);
       for (const timer of [first, dragging, pressing, expiry, fading]) clearTimeout(timer);
       take(false);
       api.forget();

@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { testProvider } from '../scripts/test-provider.ts';
 import { createTwiggy } from '../web/src/twiggy/actions.ts';
 import { besideOf, billOf, dishesOf, phaseOf, shownLines } from '../web/src/twiggy/state.ts';
+import type { Dish } from '../web/src/table/types.ts';
 import { harness } from './genie-helpers.ts';
 import { evening } from './table-helpers.ts';
 
@@ -28,28 +29,44 @@ async function stranger(t: TestContext) {
     cookie = res.headers.getSetCookie()[0]?.split(';')[0] ?? cookie;
     return res;
   });
-  const twiggy = createTwiggy();
-  t.after(twiggy.start());
-  const look = () => {
-    const s = twiggy.read();
-    return { ...s, bill: billOf(s, phaseOf(s)), six: dishesOf(s), beside: besideOf(s) };
-  };
-  async function until(ready: (now: ReturnType<typeof look>) => unknown, what: string) {
-    for (let tries = 0; tries < 500; tries++) {
-      const now = look();
-      if (ready(now)) return now;
-      await new Promise(resolve => setTimeout(resolve, 10));
+  /** Opens the page, for the first time or after a reload. */
+  async function open() {
+    const twiggy = createTwiggy();
+    const close = twiggy.start();
+    t.after(close);
+    const look = () => {
+      const s = twiggy.read();
+      return { ...s, bill: billOf(s, phaseOf(s)), six: dishesOf(s), beside: besideOf(s) };
+    };
+    async function until(ready: (now: ReturnType<typeof look>) => unknown, what: string) {
+      for (let tries = 0; tries < 500; tries++) {
+        const now = look();
+        if (ready(now)) return now;
+        await new Promise(resolve => setTimeout(resolve, 10));
+      }
+      const { scene, busy, note, bill, login } = look();
+      throw new Error(`${what} never happened: ${JSON.stringify({ scene, busy, note, bill: bill.state, login })}`);
     }
-    const { scene, busy, note, bill, login } = look();
-    throw new Error(`${what} never happened: ${JSON.stringify({ scene, busy, note, bill: bill.state, login })}`);
+    await until(now => now.allergens.length, 'the first answer');
+    return { ...twiggy.does, look, until, close };
   }
-  await until(now => now.allergens.length, 'the first answer');
+  const page = await open();
   const signUp = async () => {
-    twiggy.does.switchMode();
-    void twiggy.does.submit({ name: 'Asha', email: 'asha-' + crypto.randomUUID() + '@example.test', password: 'a long enough password', address: '12 Sample Street' });
-    return until(now => now.me, 'signing up');
+    page.switchMode();
+    void page.submit({ name: 'Asha', email: 'asha-' + crypto.randomUUID() + '@example.test', password: 'a long enough password', address: '12 Sample Street' });
+    return page.until(now => now.me, 'signing up');
   };
-  return { ...twiggy.does, look, until, signUp, clock, sent, thoughts: () => thoughts };
+  return { ...page, open, signUp, clock, sent, thoughts: () => thoughts };
+}
+type Page = Pick<Awaited<ReturnType<typeof stranger>>, 'add' | 'place' | 'until'>;
+/** Two presses that are closer together than this are one double press. */
+const moment = () => new Promise(resolve => setTimeout(resolve, 360));
+async function order(page: Page, dish: Dish) {
+  await moment();
+  page.add(dish, 1);
+  await page.until(now => now.bill.state === 'open', 'the review');
+  void page.place();
+  return page.until(now => now.bill.state === 'placed', 'the order');
 }
 
 test('one whole order through the real server: ask, open a dish, add it, place it', async t => {
@@ -79,6 +96,41 @@ test('one whole order through the real server: ask, open a dish, add it, place i
   assert.equal(page.thoughts() > 0, true);
 });
 
+test('two orders move by themselves, and a reload in the middle loses nothing', async t => {
+  const page = await stranger(t);
+  await page.signUp();
+  page.ask('something sweet under 300');
+  const { six, turns } = await page.until(now => now.scene === 'results' && !now.busy, 'an answer');
+  await order(page, six[0]!);
+  page.go('tracking');
+  page.go('results');
+  page.clock.now += 10_000;
+  await order(page, six[1]!);
+  page.go('tracking');
+  assert.deepEqual(page.look().orders.map(o => o.stage), [0, 0]);
+  page.clock.now += 8000;
+  // The older one is accepted first. Nobody pressed anything for that.
+  await page.until(now => now.orders[1]!.stage === 1 && now.orders[0]!.stage === 0, 'the first news');
+  await moment();
+  page.add(six[2]!, 1);
+  const { bill } = await page.until(now => now.bill.state === 'open', 'the review');
+  page.close();
+
+  const again = await page.open();
+  const back = await again.until(now => now.orders.length, 'coming back');
+  assert.deepEqual([back.scene, back.me!.name.slice(0, 4), back.city], ['opening', 'Asha', 'blr']);
+  assert.deepEqual(back.orders.map(o => o.stage), [0, 1]);
+  assert.deepEqual([back.bill.number, back.bill.total, back.bill.lines.map(l => l.dish.id)], [bill.number, six[2]!.price, [six[2]!.id]]);
+  // What they typed is only known to the page that sent it, so only Genie's words come back.
+  assert.deepEqual([back.turns[0]!.you, back.turns[0]!.genie.length > 0, turns[0]!.you], ['', true, 'something sweet under 300']);
+  again.openOrder(back.orders[1]!.id);
+  page.clock.now += 2 * 3_600_000;
+  const home = await again.until(now => now.orders.length === 1 && now.orders[0]!.stage === 4, 'the door');
+  assert.deepEqual([home.scene, home.order], ['tracking', back.orders[1]!.id]);
+  again.go('opening');
+  assert.equal(again.look().orders.length, 0);
+});
+
 test('a whole order made with buttons never asks the model anything', async t => {
   const page = await stranger(t);
   await page.signUp();
@@ -90,7 +142,7 @@ test('a whole order made with buttons never asks the model anything', async t =>
   assert.equal(page.look().dish!.id, six[1]!.id);
   page.add(page.look().dish!, 1);
   const { beside } = await page.until(now => now.bill.state === 'open' && now.beside.length, 'something to go with it');
-  await new Promise(resolve => setTimeout(resolve, 360));
+  await moment();
   page.add(beside[0]!, 1);
   page.setQty(six[1]!.id, 2);
   page.setQty(six[1]!.id, 3);

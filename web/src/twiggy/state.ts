@@ -114,7 +114,10 @@ export interface State {
   /** The order that was just confirmed. Its paper stays until they leave the bill. */
   placed: Placed | null;
 
+  /** Those that are still on their way, newest first, and one that has arrived while its page is open. */
   orders: Placed[];
+  /** The orders that are over. */
+  over: string[];
   order: string | null;
   note: Notice | null;
   /** The server takes long to answer. */
@@ -127,7 +130,7 @@ export const begin = (city: CityId, me: State['me'] = null): State => ({
   scene: 'opening', city, me, was: null, profile: -1, login: NOBODY, allergens: [], seen: 0,
   limits: NONE, mine: NONE, topic: {}, busy: null, touched: null, found: null, turns: [], dish: null,
   basket: EMPTY, spent: null, wishes: [], menu: null, review: null, refused: null, stale: false, placing: false, placed: null,
-  orders: [], order: null, note: null, slow: false,
+  orders: [], over: [], order: null, note: null, slow: false,
 });
 
 export type Action =
@@ -165,7 +168,8 @@ export type Action =
   | { type: 'second yes'; again: Again }
   | { type: 'not placed'; note: Notice | null; review: 'keep' | 'drop' | 'stale' }
   | { type: 'placed'; order: string; orders: Receipt[] }
-  | { type: 'orders'; orders: Receipt[] }
+  /** `asked` is set when these are all the orders the server lists. It is the time of the question, by the server's clock. */
+  | { type: 'orders'; orders: Receipt[]; asked?: number }
   | { type: 'order'; id: string }
   | { type: 'note'; note: Notice | null }
   | { type: 'slow'; slow: boolean };
@@ -176,39 +180,42 @@ export const force = (s: Pick<State, 'mine' | 'limits'>) => together(s.mine, s.l
 export const anew = (l: Limits): Limits => (l.avoid.length ? { ...NONE, avoid: l.avoid } : NONE);
 
 const live = (o: Placed) => o.stage < 4;
-/** Orders only ever move forwards. What is old or already known changes nothing. */
-function follow(now: Placed[], news: Receipt[]): Placed[] {
-  let next = now;
+const also = (orders: Placed[], order: Placed) => [...orders, order].sort((a, b) => b.placedOn.getTime() - a.placedOn.getTime());
+/** Orders only ever move forwards. What is old or already known changes nothing, and one that is over never comes back. */
+function withOrders(s: State, news: Receipt[]): State {
+  let { orders, over } = s;
+  let gone: Placed | undefined;
   for (const receipt of news) {
     const order = orderFrom(receipt);
-    const old = next.find((o) => o.id === receipt.id);
-    if (!order) next = old ? next.filter((o) => o !== old) : next;
-    else if (!old) next = live(order) ? [...next, order].sort((a, b) => b.placedOn.getTime() - a.placedOn.getTime()) : next;
-    else if (order.stage > old.stage) next = next.map((o) => (o === old ? order : o));
+    const old = orders.find((o) => o.id === receipt.id);
+    if (!order) {
+      gone = old ?? gone;
+      orders = old ? orders.filter((o) => o !== old) : orders;
+    } else if (old && order.stage > old.stage) orders = orders.map((o) => (o === old ? order : o));
+    else if (!old && live(order) && !over.includes(order.id)) orders = also(orders, order);
+    if ((!order || !live(order)) && !over.includes(receipt.id)) over = [...over, receipt.id];
   }
-  return next;
-}
-function withOrders(s: State, news: Receipt[]): State {
-  const orders = follow(s.orders, news);
-  if (orders === s.orders) return s;
-  const gone = news.find((o) => o.status === 'CANCELLED' && s.orders.some((old) => old.id === o.id));
-  if (!gone) return { ...s, orders };
-  const { lines } = s.orders.find((o) => o.id === gone.id)!;
+  if (orders === s.orders && over === s.over) return s;
+  if (!gone) return tidy({ ...s, orders, over });
+  const { id, code, lines } = gone;
   const note: Notice = {
-    text: `${codeOf(gone)} is cancelled. Nothing was charged.`, tone: 'info', button: { label: 'Order it again', act: { do: 'reorder', lines } },
+    text: `${code} is cancelled. Nothing was charged.`, tone: 'info', button: { label: 'Order it again', act: { do: 'reorder', lines } },
   };
-  const next = { ...s, orders, note };
-  return s.scene === 'tracking' && s.order === gone.id ? leave(next, 'opening') : next;
+  const next = { ...s, orders, over, note };
+  return s.scene === 'tracking' && s.order === id ? leave(next, 'opening') : tidy(next);
+}
+/** One that has arrived stays until they leave its page. */
+function tidy(s: State): State {
+  const stays = (o: Placed) => live(o) || (s.scene === 'tracking' && s.order === o.id);
+  return s.orders.every(stays) ? s : { ...s, orders: s.orders.filter(stays) };
 }
 
 /** Going somewhere else puts away what was only there for the old screen. */
 function leave(s: State, scene: Scene): State {
   const next = { ...s, scene };
   if (scene !== 'bill') next.placed = null;
-  // a delivered order stays until they leave its page
-  if (s.scene === 'tracking' && scene !== 'tracking' && !s.orders.every(live)) next.orders = s.orders.filter(live);
   if (scene === 'opening') Object.assign(next, { limits: anew(s.limits), topic: {}, busy: null, touched: null, found: null });
-  return next;
+  return tidy(next);
 }
 
 /** Their account, unless this page has already seen a newer version of it. */
@@ -266,7 +273,8 @@ export function reduce(s: State, a: Action): State {
         ? { ...begin(s.city), allergens: s.allergens }
         : { ...s, me: null, was: s.me?.key ?? s.was, busy: null, placing: false, login: { ...NOBODY, needed: true }, note: OUT };
     case 'went':
-      return leave(s, a.scene);
+      // The Back button can lead to an order after a reload, before they have chosen one.
+      return leave(a.scene === 'tracking' ? { ...s, order: s.order ?? s.orders[0]?.id ?? null } : s, a.scene);
     case 'city':
       return { ...leave(s, 'opening'), city: a.city, dish: null, menu: null };
     case 'limits': {
@@ -394,10 +402,17 @@ export function reduce(s: State, a: Action): State {
       // What is printed on the paper never changes while they look at it, so it keeps its number until it slides away.
       return { ...next, turns, order: a.order, placed: placed && { ...placed, number: s.basket.number } };
     }
-    case 'orders':
-      return withOrders(s, a.orders);
+    case 'orders': {
+      const next = withOrders(s, a.orders);
+      const { asked } = a;
+      // The server lists a whole day. An order from before the question that isn't there was long ago.
+      const lost = asked ? next.orders.filter((o) => live(o) && o.placedOn.getTime() < asked && !a.orders.some((n) => n.id === o.id)) : [];
+      if (!lost.length) return next;
+      const left = { ...next, orders: next.orders.filter((o) => !lost.includes(o)) };
+      return s.scene === 'tracking' && lost.some((o) => o.id === s.order) ? leave(left, 'opening') : left;
+    }
     case 'order':
-      return s.orders.some((o) => o.id === a.id) ? { ...leave(s, 'tracking'), order: a.id } : s;
+      return s.orders.some((o) => o.id === a.id) ? leave({ ...s, order: a.id }, 'tracking') : s;
     case 'note':
       return s.note === a.note && !(s.slow && !a.note) ? s : { ...s, note: a.note, slow: a.note ? s.slow : false };
     case 'slow':
@@ -448,12 +463,15 @@ function answered(s: State, { answer: a, you, id, from }: Extract<Action, { type
   if (a.lead === 'bill') {
     return unlessEmpty(next.basket.lines.length ? { ...leave(next, 'bill'), stale: false, refused: null } : next);
   }
-  const order = a.lead === 'tracking' && next.orders.find((o) => o.id === a.order);
+  const receipt = a.lead === 'tracking' && a.orders.find((o) => o.id === a.order);
+  const listed = receipt && next.orders.find((o) => o.id === receipt.id);
+  // One that has arrived can be looked at once more.
+  const order = listed || (receipt && orderFrom(receipt));
   if (order) {
     // On the bill, a new order gets its stamp first. The screens open tracking after that.
-    const stamp = next.scene === 'bill' && !s.orders.some((o) => o.id === order.id);
+    const stamp = next.scene === 'bill' && live(order) && !s.orders.some((o) => o.id === order.id);
     if (stamp) return { ...next, order: order.id, placed: { ...order, number: s.basket.number }, wishes: [] };
-    return { ...leave(next, 'tracking'), order: order.id };
+    return leave({ ...next, order: order.id, orders: listed ? next.orders : also(next.orders, order) }, 'tracking');
   }
   return a.lead === 'results' ? leave(next, 'results') : next;
 }
@@ -549,6 +567,10 @@ export function besideOf(s: Pick<State, 'menu' | 'basket' | 'wishes' | 'mine' | 
   }
   return three;
 }
+/** The order on the tracking page. Until they choose one it's the newest. */
+export const orderOf = (s: Pick<State, 'orders' | 'order'>) => (s.order ? s.orders.find((o) => o.id === s.order) : s.orders[0]) ?? null;
+/** Whether anything still has to be followed. */
+export const waiting = (s: Pick<State, 'me' | 'orders'>) => !!s.me && s.orders.some(live);
 /** The kitchen on the bill, when the open dish comes from a different one. */
 export function clashOf(s: State): string | null {
   const first = shownLines(s)[0]?.dish;

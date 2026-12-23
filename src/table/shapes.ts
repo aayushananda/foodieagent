@@ -105,8 +105,8 @@ export async function tray(db: PoolClient, clock: Clock, cart: Terms) {
 }
 export type Tray = Awaited<ReturnType<typeof tray>>;
 
-// Long enough for any delivery. A finished order still has to be reported once to a page that missed it.
-const recent = 3 * 3_600_000;
+// As long as they can stay signed in. A finished order still has to be reported to a page that was left open.
+const recent = 24 * 3_600_000;
 export async function orders(db: PoolClient, clock: Clock, owner: string) {
   const now = await clock(db);
   const { rows } = await db.query(`

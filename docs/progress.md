@@ -93,3 +93,13 @@ node --test --test-name-pattern='mixed unknown|changed spice' test/genie.test.ts
 node --test test/acceptance.test.ts
 npm run schema && git diff --exit-code 8b200d4 -- docs/schema.json
 ```
+
+## Milestone 5 · Table interface · ec2e101
+
+- Replaced the first browser interface with the finished table design on `feature/table-ui`, branched from `34dd074`. The screens call new `/api/table` routes, which run the same operations and policy functions as the MCP tools. `src/genie`, the migrations and the eight tool definitions are unchanged.
+- 197 tests passed. `npm run browser` signed up, asked, added, changed a quantity, ordered, reloaded, cancelled and took an order above ₹2,000 with its second yes to DELIVERED in Chrome 159, at 1280 × 680 and at 390 × 735 with touch emulation. Offline test provider, official catalog in twiggy_test, injected evening clock. Each run sent one chat request, the one that was typed. Whole orders also passed with only the keyboard, with reduced motion and with inference disabled.
+- All 31 designed states came from the running server at both sizes and were compared with the design's pictures by eye. Injected replies 3 s late, a sleeping server, a lost placement answer, a silent Genie, a cut stream and a session that ended midway. Each lost answer left exactly one order.
+- `npm run speed` at 390 × 735 with the CPU slowed 4 times, 9 Mbit/s and a 170 ms delay. First paint 0.82 s, main dish 1.97 s, slowest press 96 ms, 1.4 ms of script per slider step, layout shift 0.011. The script is 94.7 kB with Brotli and 108.5 kB with gzip.
+- First failures: with eight dabbas, food changed in plain sight when a whole table was replaced. Twelve fixed it. The new limits tests had overwritten `test/limits.test.ts`. Restored unchanged in `81d3758`.
+- `dev/genie-qualification` has since moved to `0b3a760`. NOT merged. In a disposable copy without keys or network access, both together passed 221 of 222 tests, the type check and the build. Open when joining them: `package.json` and its lock file conflict. [The table's Genie route](../src/table/ask.ts) needs to know `GENIE_DAILY` and `GENIE_BUSY`, or a used-up day gets the general note. In model mode it takes the catalog lookup of every planned turn for a search and lays the table again. One test expects silence when the provider fails, where Genie now searches without it.
+- UNRUN: Firefox and Safari, physical phones and their keyboards, screen reader software, live inference and a hosted server. No native speaker has read the greetings.

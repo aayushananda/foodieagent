@@ -1,5 +1,6 @@
 import { setTimeout as delay } from 'node:timers/promises';
-import { models, reserve } from './allowance.ts';
+import settings from './settings.json' with { type: 'json' };
+import { blocked, limitsFor, models, reserve } from './allowance.ts';
 import { isDeepStrictEqual } from 'node:util';
 import { z } from 'zod';
 import { Problem } from '../errors.ts';
@@ -11,6 +12,9 @@ export type ModelRequest = { intent: string; functions: { name: Action; paramete
 export type Provider = {
   label: string;
   timeoutMs?: number;
+  // An adapter may support only a subset of plans. The controller binds explicit
+  // selections, edits and quotes to MCP directly when no planner is required.
+  plans?: readonly Action[];
   propose: (request: ModelRequest, scenario: string) => Promise<Proposal>;
 };
 // Only normalized user constraints and the selected public dish ID may leave the server.
@@ -28,7 +32,7 @@ export const meanings = {
 const instruction = 'Translate the user request into a single local function call using the supplied schema. Map each stated requirement to its matching parameter. Omit unstated options and defaults, including operation for a simple addition. The server binds any required basket line. Never assume approval, change quantities or substitute dishes. Return no prose.';
 const unavailable = () => new Problem('PROVIDER_UNAVAILABLE', 'Model unavailable.');
 
-export const disabled: Provider = { label: 'Model unavailable', async propose() { throw unavailable(); } };
+export const disabled: Provider = { plans: ['search_restaurants'], label: 'Model unavailable', async propose() { throw unavailable(); } };
 
 export function configuredProvider(env: NodeJS.ProcessEnv = process.env): Provider {
   const route = env.LLM_PROVIDER ?? 'groq';
@@ -38,11 +42,12 @@ export function configuredProvider(env: NodeJS.ProcessEnv = process.env): Provid
   const model = models[route];
   const requested = gemini ? env.GEMINI_MODEL : env.GROQ_MODEL;
   if (!key || (requested && requested !== model)) return disabled;
-  const limit = env.GENIE_DAILY_LIMIT ?? '20';
-  if (!/^\d+$/.test(limit) || !Number.isSafeInteger(Number(limit))) return disabled;
-  const timeoutMs = gemini ? 40_000 : 12_000;
+  const limits = limitsFor(route, env);
+  if (!limits) return disabled;
+  const attemptMs = gemini ? 40_000 : 12_000;
   return {
-    timeoutMs,
+    plans: ['search_restaurants'],
+    timeoutMs: 2 * attemptMs + 8100,
     label: (gemini ? 'Gemini' : 'Groq') + ' · ' + model,
     async propose({ functions, intent }) {
       const url = gemini ? 'https://generativelanguage.googleapis.com/v1beta/models/' + model + ':generateContent'
@@ -59,14 +64,13 @@ export function configuredProvider(env: NodeJS.ProcessEnv = process.env): Provid
       } : {
         model, messages: [{ role: 'system', content: instruction }, { role: 'user', content: intent }],
         tools: functions.map(f => ({ type: 'function', function: f })), tool_choice: 'required',
-        parallel_tool_calls: false, max_completion_tokens: 1024, reasoning_effort: 'low',
+        parallel_tool_calls: false, max_completion_tokens: settings.groq.maxCompletionTokens, reasoning_effort: 'low',
       });
       // Retry only a rejected inference call. This never retries a commerce operation.
-      const signal = AbortSignal.timeout(timeoutMs);
-      const deadline = Date.now() + timeoutMs;
+      const estimate = gemini ? 0 : Math.ceil(Buffer.byteLength(body) / 4) + settings.groq.maxCompletionTokens;
       const send = async (retried: boolean): Promise<Proposal> => {
-        signal.throwIfAborted();
-        const record = reserve(route, Number(limit));
+        const record = reserve(route, limits, estimate);
+        const signal = AbortSignal.timeout(attemptMs);
         const res = await fetch(url, { method: 'POST', headers, body, redirect: 'error', signal })
           .catch((error: unknown) => {
             const code = (error as { cause?: { code?: string } }).cause?.code;
@@ -86,16 +90,21 @@ export function configuredProvider(env: NodeJS.ProcessEnv = process.env): Provid
             /invalid.*key|key.*invalid/i.test(message) ? 'credential_rejected' :
             /tokens per minute/i.test(message) ? 'token_rate' :
             /quota|rate limit/i.test(message) ? 'quota_or_rate' : 'provider_error';
-          const retry = res.headers.get('retry-after');
-          const wait = retry && /^\d+(\.\d+)?$/.test(retry) ? Math.ceil(Number(retry) * 1000) :
-            retry && Number.isFinite(Date.parse(retry)) ? Math.max(0, Date.parse(retry) - Date.now()) :
-            res.status === 429 ? 60_000 : 1500;
+          const retry = res.headers.get('retry-after')?.trim();
+          const retryMs = retry && /^\d+(\.\d+)?$/.test(retry) ? Math.ceil(Number(retry) * 1000) :
+            retry && /^[A-Z][a-z]{2}, /.test(retry) && Number.isFinite(Date.parse(retry)) ?
+              Math.max(0, Date.parse(retry) - Date.now()) : undefined;
+          const daily = res.status === 429 && (/per day|daily|\b(?:rpd|tpd)\b/i.test(message) ||
+            res.headers.get('x-ratelimit-remaining-requests') === '0');
+          const wait = retryMs ?? (res.status === 429 ? 60_000 : 1500);
           const transient = [429,502,503,504].includes(res.status);
-          record(res.status, { failure: reason, ...(transient && { retryAt: Date.now() + wait }) });
-          if (transient && !retried && wait <= 8000 && Date.now() + wait + 2000 < deadline) {
-            await delay(wait + 100, undefined, { signal });
+          record(res.status, { failure: daily ? 'daily_limit' : reason,
+            ...(transient && { retryAt: Math.min(Number.MAX_SAFE_INTEGER, Date.now() + wait) }) });
+          if (transient && !retried && wait <= 8000) {
+            await delay(wait + 100);
             return send(true);
           }
+          if (res.status === 429) throw blocked(daily);
           throw unavailable();
         }
         const reply = await res.json().catch(() => {
@@ -121,9 +130,8 @@ export function configuredProvider(env: NodeJS.ProcessEnv = process.env): Provid
   };
 }
 
-// The MCP edit interface also accepts server-owned identifiers. The planner
-// proposes only the requested edit fields. Keep their discovered types intact.
-function editParameters(schema: object, args: object) {
+// Send only parameters present in this request, preserving their discovered types.
+function requestedParameters(schema: object, args: object) {
   const source = (schema as { properties?: Record<string, object> }).properties;
   const required = Object.keys(args);
   const properties = Object.fromEntries(required.map(key => {
@@ -135,7 +143,8 @@ function editParameters(schema: object, args: object) {
   return { type: 'object', properties, required, additionalProperties: false };
 }
 
-export async function proposal(api: Pick<Gateway, 'schemas'>, provider: Provider, owner: string, action: Action, args: object) {
+export async function proposal(api: Pick<Gateway, 'schemas'>, provider: Provider, owner: string, action: Action, args: Record<string, unknown>) {
+  if (provider.plans && !provider.plans.includes(action)) return args;
   const schema = api.schemas.get(action);
   if (!schema) throw unavailable();
   const task = action === 'search_restaurants' ? 'Find matching meals' :
@@ -148,7 +157,7 @@ export async function proposal(api: Pick<Gateway, 'schemas'>, provider: Provider
   }));
   const request: ModelRequest = {
     intent: JSON.stringify({ task, requirements }),
-    functions: [{ name: action, parameters: action === 'add_to_cart' ? editParameters(schema, args) : schema }],
+    functions: [{ name: action, parameters: requestedParameters(schema, args) }],
   };
   let answer: Proposal;
   let timer: NodeJS.Timeout | undefined;
@@ -157,7 +166,8 @@ export async function proposal(api: Pick<Gateway, 'schemas'>, provider: Provider
       provider.propose(request, owner),
       new Promise<never>((_, reject) => { timer = setTimeout(() => reject(unavailable()), (provider.timeoutMs ?? 12_000) + 1000); }),
     ]);
-  } catch {
+  } catch (error) {
+    if (error instanceof Problem && ['GENIE_BUSY', 'GENIE_DAILY'].includes(error.code)) throw error;
     throw unavailable();
   } finally {
     clearTimeout(timer);

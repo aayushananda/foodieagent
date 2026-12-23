@@ -1,0 +1,10 @@
+{
+  "groq": {
+    "GROQ_RPM": 10,
+    "GROQ_RPD": 100,
+    "GROQ_TPM": 8000,
+    "GROQ_TPD": 200000,
+    "maxCompletionTokens": 1024
+  },
+  "gemini": { "dailyLimit": 20 }
+}

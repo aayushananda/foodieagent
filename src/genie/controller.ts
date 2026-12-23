@@ -172,6 +172,7 @@ export class Controller {
     let edited = false;
     let requestLabel = 'Check my meal options';
     let requested = 1;
+    let notice = '';
 
     async function mutate<N extends Write['name']>(name: N, args: Record<string, unknown>): Promise<Result<N>> {
       next.writing = { name, args };
@@ -212,7 +213,18 @@ export class Controller {
         return 'Which one to three dishes and quantities between 1 and 99 should I check?';
       }
       const args = { ...search, limit: next.parts ? 50 : 3 };
-      const proposed = await proposal(api, this.provider, owner, 'search_restaurants', args);
+      let proposed: SearchInput = args;
+      // A repeat page or an accepted cheaper search already has verified parameters.
+      // On outages, the same read-only filters still go through the commerce guard.
+      if (!intent.more && !rules.cheaper) {
+        try {
+          proposed = await proposal(api, this.provider, owner, 'search_restaurants', args);
+        } catch (error) {
+          if (!(error instanceof Problem) || !['GENIE_BUSY','GENIE_DAILY','PROVIDER_UNAVAILABLE'].includes(error.code)) throw error;
+          notice = error.code === 'GENIE_DAILY' ? 'Genie has reached its limit for today. ' : 'Genie is busy right now. ';
+          notice += 'You can still browse and order from the menu. ';
+        }
+      }
       const result = await suggestions(api, cart, proposed, next.parts, (user.budget_paise ?? Infinity) / 100, rupees);
       const end = combinationOffset + 3;
       next.choices = result.choices.slice(combinationOffset, end);
@@ -479,6 +491,7 @@ export class Controller {
           (error instanceof Problem && issues[error.code] || 'I could not complete that request. Check your basket.');
       }
     }
+    next.message = notice + next.message;
     if (rules.declared && !next.writing) {
       const labels = rules.avoid.filter(a => rules.labels.includes(a) && !user.allergens.includes(a));
       if (rules.avoid.includes(unverified)) {

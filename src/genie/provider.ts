@@ -5,20 +5,25 @@ import { blocked, limitsFor, models, reserve } from './allowance.ts';
 import { isDeepStrictEqual } from 'node:util';
 import { z } from 'zod';
 import { Problem } from '../errors.ts';
+import type { ToolName } from '../contract.ts';
 import type { Gateway } from './client.ts';
 
-export type Action = 'search_restaurants' | 'add_to_cart' | 'preview_order';
+export type Action = ToolName | 'ask_question' | 'reply' | 'change_limit';
 export type Proposal = { name: string; args: Record<string, unknown> };
-export type ModelRequest = { intent: string; functions: { name: Action; parameters: object }[] };
+export type ModelRequest = {
+  intent: string; functions: { name: Action; parameters: object; description?: string }[];
+  system?: string; claimRetry?: () => void; inputTokens?: number;
+};
 export type Provider = {
   label: string;
+  mode?: 'rules' | 'model';
   timeoutMs?: number;
   // An adapter may support only a subset of plans. The controller binds explicit
   // selections, edits and quotes to MCP directly when no planner is required.
   plans?: readonly Action[];
   propose: (request: ModelRequest, scenario: string) => Promise<Proposal>;
 };
-// Only normalized user constraints and the selected public dish ID may leave the server.
+// Rules mode projects only normalized constraints and a public dish ID.
 // Keep function arguments, internal line handles and consent under independent controller checks.
 export const meanings = {
   restaurant_id: 'requested restaurant code', offset: 'number of matching meals already shown',
@@ -34,11 +39,11 @@ const instruction = 'Translate the user request into a single local function cal
 const unavailable = () => new Problem('PROVIDER_UNAVAILABLE', 'Model unavailable.');
 
 export const searchPlans = ['search_restaurants'] as const;
-export function groqPayload({ functions, intent }: ModelRequest) {
+export function groqPayload({ functions, intent, system }: ModelRequest) {
   return {
-    model: models.groq, messages: [{ role: 'system', content: instruction }, { role: 'user', content: intent }],
+    model: models.groq, messages: [{ role: 'system', content: system ?? instruction }, { role: 'user', content: intent }],
     tools: functions.map(f => ({ type: 'function', function: f })), tool_choice: 'required',
-    parallel_tool_calls: false, max_completion_tokens: settings.groq.maxCompletionTokens, reasoning_effort: 'low',
+    parallel_tool_calls: false, max_completion_tokens: system ? 800 : settings.groq.maxCompletionTokens, reasoning_effort: 'low',
   };
 }
 export const estimateTokens = (json: string) => Math.ceil(Buffer.byteLength(json) / 4);
@@ -55,12 +60,14 @@ export function configuredProvider(env: NodeJS.ProcessEnv = process.env): Provid
   if (!key || (requested && requested !== model)) return disabled;
   const limits = limitsFor(route, env);
   if (!limits) return disabled;
-  const attemptMs = gemini ? 40_000 : 12_000;
+  const mode = env.GENIE_MODE === 'model' && !gemini ? 'model' : 'rules';
+  const attemptMs = mode === 'model' ? 8000 : gemini ? 40_000 : 12_000;
   return {
-    plans: searchPlans,
+    mode, plans: searchPlans,
     timeoutMs: 2 * attemptMs + 8100,
     label: (gemini ? 'Gemini' : 'Groq') + ' · ' + model,
-    async propose({ functions, intent }) {
+    async propose(request) {
+      const { functions, intent } = request;
       const url = gemini ? 'https://generativelanguage.googleapis.com/v1beta/models/' + model + ':generateContent'
         : 'https://api.groq.com/openai/v1/chat/completions';
       const headers = new Headers({ 'Content-Type': 'application/json' });
@@ -72,9 +79,10 @@ export function configuredProvider(env: NodeJS.ProcessEnv = process.env): Provid
         generationConfig: { maxOutputTokens: 1024 },
         tools: [{ functionDeclarations: functions.map(f => ({ name: f.name, parametersJsonSchema: f.parameters })) }],
         toolConfig: { functionCallingConfig: { mode: 'ANY' } },
-      } : groqPayload({ functions, intent }));
+      } : groqPayload(request));
       // Retry only a rejected inference call. This never retries a commerce operation.
-      const estimate = gemini ? 0 : estimateTokens(body) + settings.groq.maxCompletionTokens;
+      const estimate = gemini ? 0 : (request.inputTokens ?? estimateTokens(body)) +
+        (request.system ? 800 : settings.groq.maxCompletionTokens);
       const send = async (retried: boolean): Promise<Proposal> => {
         const record = reserve(route, limits, estimate);
         const signal = AbortSignal.timeout(attemptMs);
@@ -110,10 +118,13 @@ export function configuredProvider(env: NodeJS.ProcessEnv = process.env): Provid
           record(res.status, { failure: daily ? 'daily_limit' : reason,
             ...(transient && { retryAt: Math.min(Number.MAX_SAFE_INTEGER, Date.now() + wait) }) });
           if (transient && !retried && wait <= 8000) {
+            try { request.claimRetry?.(); }
+            catch { throw res.status === 429 ? blocked(daily) : unavailable(); }
             await delay(wait + 100);
             return send(true);
           }
           if (res.status === 429) throw blocked(daily);
+          if (res.status === 400 && request.system) throw new Problem('INVALID_CALL', 'One valid tool call required.');
           throw unavailable();
         }
         const reply = await res.json().catch(() => {
@@ -132,7 +143,7 @@ export function configuredProvider(env: NodeJS.ProcessEnv = process.env): Provid
         });
         const calls = gemini ? reply.candidates[0].content.parts.filter((p: { functionCall?: object }) => p.functionCall)
           : reply.choices[0].message.tool_calls;
-        if (calls?.length !== 1) throw unavailable();
+        if (calls?.length !== 1) throw new Problem('INVALID_CALL', 'One valid tool call required.');
         const f = gemini ? calls[0].functionCall : calls[0].function;
         return { name: f.name, args: gemini ? f.args ?? {} : JSON.parse(f.arguments) };
       };

@@ -56,7 +56,7 @@ export class Commerce {
             return quote;
           }
           case 'place_order':
-            return place(db, this.clock, ask ? profile : user, parse(tools[name].inputSchema), !!grant);
+            return place(db, this.clock, ask ? profile : user, parse(tools[name].inputSchema), !!grant, ask?.allergens);
           case 'track_order':
           case 'cancel_order':
             return orderStatus(db, this.clock, owner, parse(tools[name].inputSchema).order_id,

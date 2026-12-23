@@ -120,14 +120,14 @@ test('a change to the order is sent once, whatever happens to it', async t => {
   const error = await refused;
   assert.ok(error instanceof Refusal);
   assert.deepEqual([error.code, error.details], ['ALLERGEN_CONFLICT', { conflicting_allergens: ['dairy'] }]);
-  void api.change(change, true).catch(() => {});
-  assert.equal(calls[2]!.keepalive, true);
+  // The browser finishes it even when they close the page right after the press.
+  assert.ok(calls.every(call => call.keepalive));
 });
 
 test('placing an order repeats the very same review after a lost answer', async t => {
   const { calls, pass, settle } = fakeServer(t);
   const api = createApi(() => {});
-  const placed = api.place('review-1');
+  const placed = api.place('review-1', 0);
   await settle();
   calls[0]!.fail();
   await pass(500);
@@ -135,7 +135,7 @@ test('placing an order repeats the very same review after a lost answer', async 
   await pass(1500);
   calls[2]!.answer({ order: 'o1', orders: [] });
   assert.deepEqual(await placed, { order: 'o1', orders: [] });
-  assert.deepEqual(calls.map(call => call.body), [{ review: 'review-1' }, { review: 'review-1' }, { review: 'review-1' }]);
+  assert.deepEqual(calls.map(call => call.body), Array(3).fill({ review: 'review-1', seen: 0 }));
 });
 
 test('a slow answer says so after four seconds, and a sleeping server is asked every five whether it is awake', async t => {

@@ -139,11 +139,14 @@ test('an allergen they avoid cannot be added or ordered, whoever was told about 
   assert.equal((await app.order(dairy.id, 2)).lines.length, 1);
   const old = page(web);
   await old.start();
+  const { review } = await old.review();
   const told = await app.ask("I'm allergic to dairy");
   assert.deepEqual(told.answer.limits.avoid, ['dairy']);
   assert.equal(told.answer.lead, null);
   // A second window hasn't heard about it yet. The server has.
   assert.equal((await old.review()).refused.code, 'ALLERGEN_CONFLICT');
+  const late = await old.place(review);
+  assert.deepEqual([late.refused.code, late.refused.conflicting_allergens], ['ALLERGEN_CONFLICT', ['dairy']]);
   assert.equal((await old.order(dairy.id, 3)).refused.code, 'ALLERGEN_CONFLICT');
   assert.equal((await app.review({ avoid: ['dairy'] })).refused.code, 'ALLERGEN_CONFLICT');
   // Less of it is always allowed, and so is none of it.
@@ -185,6 +188,7 @@ test('a review belongs to one version of the order, runs out, and places at most
   const presses = await Promise.all([1, 2, 3].map(() => app.place(third.review)));
   assert.equal(new Set(presses.map(p => p.order)).size, 1);
   assert.equal(presses[0]!.orders[0]!.review, third.review);
+  assert.equal(presses[0]!.orders[0]!.number, third.number);
   assert.deepEqual(presses[0]!.orders[0]!.lines.map(l => [l.dish.id, l.quantity]), [[dish!.id, 2]]);
   assert.deepEqual((await app.call<Tray>('cart')).lines, []);
   assert.equal((await app.place('00000000-0000-4000-8000-000000000000')).refused.code, 'INVALID_CONFIRMATION');

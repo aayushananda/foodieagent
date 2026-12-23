@@ -25,7 +25,7 @@ const change = z.strictObject({
   swap: z.boolean(), diet: limits.shape.diet, avoid: limits.shape.avoid, seen,
 });
 const reviewing = z.strictObject({ limits, seen });
-const placing = z.strictObject({ review: z.uuid(), again: z.strictObject({ challenge: z.uuid(), total: inr }).optional() });
+const placing = z.strictObject({ review: z.uuid(), again: z.strictObject({ challenge: z.uuid(), total: inr }).optional(), seen });
 const cancelling = z.strictObject({ order: z.uuid() });
 
 // The server saying no is an answer like any other. It isn't a failed request, and a browser shouldn't report it as one.
@@ -126,13 +126,15 @@ export function tableRoutes(app: Express, auth: RequestHandler, visitor: Request
     });
   });
   app.post('/api/table/place', auth, json, async (req, res) => {
-    const { review, again } = placing.parse(req.body);
+    const { review, again, seen } = placing.parse(req.body);
     const owner = user(res).id;
+    // The review holds this ask's limits already. Only what Genie has been told since is new.
+    const since = asked(await within(res, { diet: 'any', avoid: [], seen }));
     await answer(res, async () => {
       try {
         const order = await commerce.execute('place_order', owner, {
           confirmation_id: review, ...(again && { challenge_id: again.challenge, acknowledged_total_inr: again.total }),
-        }) as Result<'place_order'>;
+        }, undefined, since) as Result<'place_order'>;
         return { order: order.order_id, orders: await read(db => orders(db, clock, owner)) };
       } catch (error) {
         if (!(error instanceof Problem && error.code === 'EXTRA_CONFIRMATION_REQUIRED')) throw error;

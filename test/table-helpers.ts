@@ -32,7 +32,7 @@ export function page(web: WebClient) {
     order: (dish: string, quantity: number, more: object = {}) =>
       call<Tray & Refused>('cart', { dish, quantity, swap: false, diet: 'any', avoid: [], seen, ...more }),
     review: (limits: Partial<Limits> = {}, more: object = {}) => call<Review & Refused>('review', { limits: { ...nothing, ...limits }, seen, ...more }),
-    place: (review: string, again?: object) => call<Placed & Refused>('place', { review, ...(again && { again }) }),
+    place: (review: string, again?: object) => call<Placed & Refused>('place', { review, seen, ...(again && { again }) }),
     async ask(text: string, more: object = {}, signal?: AbortSignal) {
       const res = await fetch(web.origin + '/api/table/ask', {
         method: 'POST', signal, headers: { 'Content-Type': 'application/json', 'X-Twiggy-Web': '1', Origin: web.origin, Cookie: web.cookie },

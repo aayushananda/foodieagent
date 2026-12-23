@@ -13,7 +13,7 @@ export type Review = Tray & { review: string; lasts: number };
 export type Placed = { order: string; orders: Receipt[] };
 export type Again = { challenge: string; total: number };
 export type Change = { dish: string; quantity: number; swap: boolean; diet: Limits['diet']; avoid: string[]; seen: number };
-export type Profile = Partial<Pick<Person, 'diet' | 'allergens' | 'city'> & { budget: number; address: string }>;
+export type Profile = Partial<Pick<Person, 'diet' | 'allergens'> & { city: string; budget: number; address: string }>;
 export type SignUp = { email: string; password: string; address: string; city: string; diet: Person['diet']; allergens: string[]; budget: number };
 
 /** The server said no. `code` is for choosing the words, never for showing. */
@@ -205,7 +205,8 @@ export function createApi(slow: (waiting: boolean) => void) {
   /** Never shared and never kept, because it can be out of date a moment later. */
   const fresh = <T>(kind: string, call: [string, RequestInit]) =>
     newest<T>(kind, String(++made), 0, (signal) => patiently(read<T>(call, signal)));
-  const write = <T>(call: [string, RequestInit]) => patiently(once<T>(call, WRITE));
+  /** The browser finishes these even when the page is gone, because people leave right after a press. */
+  const write = <T>([path, init]: [string, RequestInit]) => patiently(once<T>([path, { ...init, keepalive: true }], WRITE));
 
   return {
     start: () => patiently(read<{ allergens: string[]; me: Me | null }>(request('/api/table/start'))),
@@ -215,16 +216,13 @@ export function createApi(slow: (waiting: boolean) => void) {
       newest('menu', kitchen, KEEP.menu, (signal) => patiently(read<Laid>(request(`/api/table/menu/${encodeURIComponent(kitchen)}`), signal))),
 
     cart: () => fresh<Tray>('cart', request('/api/table/cart')),
-    /** Sends the final quantity. `leaving` lets the browser finish it after the page is gone. */
-    change(change: Change, leaving = false): Promise<Tray> {
-      const [path, init] = request('/api/table/cart', change);
-      return write<Tray>([path, { ...init, keepalive: leaving }]);
-    },
+    /** Sends the final quantity of one dish, never "one more". */
+    change: (change: Change) => write<Tray>(request('/api/table/cart', change)),
     review: (want: { limits: Limits; seen: number }, revision: string) =>
       newest('review', revision + JSON.stringify(want), 0, (signal) => patiently(read<Review>(request('/api/table/review', want), signal))),
     /** The only write that may be repeated. The server places each review at most once. */
-    place: (review: string, again?: Again) =>
-      patiently(thrice<Placed & { again?: Again }>(request('/api/table/place', { review, ...(again && { again }) }))),
+    place: (review: string, seen: number, again?: Again) =>
+      patiently(thrice<Placed & { again?: Again }>(request('/api/table/place', { review, seen, ...(again && { again }) }))),
     orders: () => fresh<Receipt[]>('orders', request('/api/table/orders')),
     cancel: (order: string) => write<{ orders: Receipt[] }>(request('/api/table/cancel', { order })),
     /** Follows every order until the stream ends. Throws when it drops. */

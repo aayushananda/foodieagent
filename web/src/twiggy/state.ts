@@ -1,0 +1,598 @@
+/**
+ * Everything the screens show, in one place. `reduce` is the only thing that changes it, and nothing else keeps a copy.
+ * It has no timers and calls nobody. When and what to ask the server is decided in `actions.ts`.
+ */
+import type { Bill, CityId, Limits, Scene, Step, Turn } from '../table/types.ts';
+import { cityOf } from '../table/data/cities.ts';
+import { stepFor } from '../table/data/tools.ts';
+import { answer } from '../table/lib/answers.ts';
+import { NONE, together, whyNot } from '../table/lib/limits.ts';
+import { clockTime, list, rupees, shortName } from '../table/lib/words.ts';
+import type { Again, Answer, Laid, Me, Person, Receipt, Review, Topic, Tray } from './api.ts';
+import {
+  allergensFrom, arrange, arrives, basketFrom, cityNamed, codeOf, dishFrom, limitsFrom, orderFrom, plain, saidBy, savedFrom,
+  searchSteps, turnFrom, UNLISTED, type Basket, type Placed, type TableDish, type TableLine,
+} from './convert.ts';
+import { welcome } from './welcome.ts';
+
+/** What a button in a note or under Genie's words does. */
+export type Act =
+  | { do: 'loosen'; kind: 'price' | 'minutes' | 'taste'; to: number | null }
+  | { do: 'avoid'; names: string[] }
+  | { do: 'forget'; name: string }
+  | { do: 'open'; dish: string }
+  | { do: 'take off'; dishes: string[] }
+  | { do: 'reorder'; lines: TableLine[] }
+  /** Does the last thing that failed once more. */
+  | { do: 'retry' };
+export interface Button {
+  label: string;
+  act: Act;
+}
+export interface Notice {
+  text: string;
+  tone: 'info' | 'problem';
+  button?: Button;
+}
+
+/** A quantity the server hasn't confirmed yet. It is always the final number, never "one more". */
+export interface Wish {
+  dish: TableDish;
+  qty: number;
+  /** It starts a new order, because the old one is from another kitchen. */
+  swap: boolean;
+  /** When it may be sent. */
+  due: number;
+  /** The quantity that is on its way to the server right now. */
+  sent: number | null;
+  /** The server's time when it was pressed. */
+  at: string;
+}
+
+/** What to look for. */
+export interface Search {
+  limits: Limits;
+  /** The part of an ask that has no place of its own on the screen, such as a dish's name. */
+  topic: Topic;
+  kitchen: { id: string; name: string } | null;
+}
+/** What is on the table, best first, six at a time. */
+export interface Found {
+  dishes: TableDish[];
+  page: number;
+  /** Where the server's list goes on. It has to be asked for with the limits this list was made with. */
+  next: { offset: number; limits: Limits; topic: Topic } | null;
+  kitchen: Search['kitchen'];
+  /** Set when nothing can be ordered right now. It holds the time when the first kitchen opens. */
+  closed: { opens: string | null } | null;
+  /** The words for these dishes when they aren't simply about which of them fit. */
+  words: string | null;
+  /** The dish that Genie named. */
+  named: string | null;
+  /** The price they asked for, when it was higher than their own cap. */
+  wanted: number | null;
+}
+
+export interface State {
+  scene: Scene;
+  city: CityId;
+  me: { key: string; name: string; address: string } | null;
+  /** Who was here before the server signed them out. */
+  was: string | null;
+  /** The newest version of their account this page knows. */
+  profile: number;
+  login: { mode: 'in' | 'up'; busy: boolean; error: string | null; needed: boolean };
+  allergens: string[];
+  /** The newest version of Genie's conversation this page knows. */
+  seen: number;
+
+  limits: Limits;
+  mine: Limits;
+  topic: Topic;
+  busy: string | null;
+  /** Limits they changed by hand while Genie was still answering. */
+  touched: Partial<Limits> | null;
+  /** Null until something was asked. */
+  found: Found | null;
+  turns: Turn[];
+  dish: TableDish | null;
+
+  /** The order as the server last had it, and the changes on top of it. */
+  basket: Basket;
+  /** The basket that has become an order. A late answer about it says nothing new. */
+  spent: string | null;
+  wishes: Wish[];
+  /** The menu of the kitchen on the bill. */
+  menu: { kitchenId: string; dishes: TableDish[] } | null;
+  /** The server's review, and the version of the bill and the limits it is about. */
+  review: { id: string; about: string; again: Again | null } | null;
+  /** The version of the bill that the server didn't want to review. */
+  refused: string | null;
+  stale: boolean;
+  placing: boolean;
+  /** The order that was just confirmed. Its paper stays until they leave the bill. */
+  placed: Placed | null;
+
+  orders: Placed[];
+  order: string | null;
+  note: Notice | null;
+  /** The server takes long to answer. */
+  slow: boolean;
+}
+
+const EMPTY: Basket = { id: '', number: '', revision: 0, profile: 0, kitchen: '', kitchenId: null, lines: [], total: 0, arrives: '', at: '' };
+const NOBODY = { mode: 'in', busy: false, error: null, needed: false } as const;
+export const begin = (city: CityId, me: State['me'] = null): State => ({
+  scene: 'opening', city, me, was: null, profile: -1, login: NOBODY, allergens: [], seen: 0,
+  limits: NONE, mine: NONE, topic: {}, busy: null, touched: null, found: null, turns: [], dish: null,
+  basket: EMPTY, spent: null, wishes: [], menu: null, review: null, refused: null, stale: false, placing: false, placed: null,
+  orders: [], order: null, note: null, slow: false,
+});
+
+export type Action =
+  | { type: 'started'; allergens: string[]; me: Me | null; kept: { name?: string; minutes?: number | null; city?: CityId } }
+  | { type: 'caught up'; me: Me }
+  | { type: 'login'; mode?: 'in' | 'up'; busy?: boolean; error?: string | null }
+  | { type: 'signed out'; asked: boolean }
+  | { type: 'went'; scene: Scene }
+  | { type: 'city'; city: CityId }
+  | { type: 'limits'; change: Partial<Limits> }
+  | { type: 'loosen'; kind: 'price' | 'minutes' | 'taste'; to: number | null }
+  | { type: 'mine'; mine: Limits }
+  | { type: 'address'; address: string }
+  | { type: 'account'; address: string; profile: number }
+  | { type: 'asking' }
+  | { type: 'looking'; busy: string; search: Search }
+  | { type: 'busy'; busy: string | null }
+  | { type: 'found'; found: Found; topic: Topic; checked: number; you: string; id: string }
+  | { type: 'failed'; note: Notice; back?: Pick<State, 'limits' | 'topic' | 'found'> }
+  | { type: 'answered'; answer: Answer; you: string; id: string; from: Scene }
+  | { type: 'more'; dishes: TableDish[]; next: Found['next']; page: number }
+  | { type: 'dish'; dish: TableDish }
+  | { type: 'wish'; dish: TableDish; qty: number; due: number; at: string; open?: boolean }
+  | { type: 'sending'; dish: string }
+  | { type: 'saved'; dish: string; tray: Tray }
+  | { type: 'unsaved'; dish: string; note: Notice | null }
+  | { type: 'waiting'; dish: string }
+  | { type: 'basket'; tray: Tray }
+  | { type: 'menu'; kitchenId: string; dishes: TableDish[] }
+  | { type: 'reviewed'; about: string; review: Review }
+  | { type: 'refused'; about: string; note: Notice }
+  | { type: 'stale' }
+  | { type: 'recheck' }
+  | { type: 'placing' }
+  | { type: 'second yes'; again: Again }
+  | { type: 'not placed'; note: Notice | null; review: 'keep' | 'drop' | 'stale' }
+  | { type: 'placed'; order: string; orders: Receipt[] }
+  | { type: 'orders'; orders: Receipt[] }
+  | { type: 'order'; id: string }
+  | { type: 'note'; note: Notice | null }
+  | { type: 'slow'; slow: boolean };
+
+/** Their standing limits and this ask together. The stricter one always counts. */
+export const force = (s: Pick<State, 'mine' | 'limits'>) => together(s.mine, s.limits);
+/** A new ask forgets everything but the allergies. */
+export const anew = (l: Limits): Limits => (l.avoid.length ? { ...NONE, avoid: l.avoid } : NONE);
+
+const live = (o: Placed) => o.stage < 4;
+/** Orders only ever move forwards. What is old or already known changes nothing. */
+function follow(now: Placed[], news: Receipt[]): Placed[] {
+  let next = now;
+  for (const receipt of news) {
+    const order = orderFrom(receipt);
+    const old = next.find((o) => o.id === receipt.id);
+    if (!order) next = old ? next.filter((o) => o !== old) : next;
+    else if (!old) next = live(order) ? [...next, order].sort((a, b) => b.placedOn.getTime() - a.placedOn.getTime()) : next;
+    else if (order.stage > old.stage) next = next.map((o) => (o === old ? order : o));
+  }
+  return next;
+}
+function withOrders(s: State, news: Receipt[]): State {
+  const orders = follow(s.orders, news);
+  if (orders === s.orders) return s;
+  const gone = news.find((o) => o.status === 'CANCELLED' && s.orders.some((old) => old.id === o.id));
+  if (!gone) return { ...s, orders };
+  const { lines } = s.orders.find((o) => o.id === gone.id)!;
+  const note: Notice = {
+    text: `${codeOf(gone)} is cancelled. Nothing was charged.`, tone: 'info', button: { label: 'Order it again', act: { do: 'reorder', lines } },
+  };
+  const next = { ...s, orders, note };
+  return s.scene === 'tracking' && s.order === gone.id ? leave(next, 'opening') : next;
+}
+
+/** Going somewhere else puts away what was only there for the old screen. */
+function leave(s: State, scene: Scene): State {
+  const next = { ...s, scene };
+  if (scene !== 'bill') next.placed = null;
+  // a delivered order stays until they leave its page
+  if (s.scene === 'tracking' && scene !== 'tracking' && !s.orders.every(live)) next.orders = s.orders.filter(live);
+  if (scene === 'opening') Object.assign(next, { limits: anew(s.limits), topic: {}, busy: null, touched: null, found: null });
+  return next;
+}
+
+/** Their account, unless this page has already seen a newer version of it. */
+function person(s: State, p: Person): Pick<State, 'me' | 'mine' | 'city' | 'profile'> {
+  const same = s.me?.key === p.key;
+  if (same && p.profile_revision <= s.profile) return s;
+  return {
+    me: { key: p.key, name: same ? s.me!.name : p.name, address: p.address ?? '' },
+    mine: { ...s.mine, ...savedFrom(p) }, city: cityNamed(p.city), profile: p.profile_revision,
+  };
+}
+/** A newer version of the order from the server. Changes that haven't been sent stay on top of it. */
+function withTray(s: State, tray: Tray): Pick<State, 'basket' | 'menu'> {
+  // Two answers can arrive in the wrong order. The one with the higher number is the newer one.
+  if (tray.id === s.spent || (tray.id === s.basket.id && tray.revision < s.basket.revision)) return s;
+  const basket = basketFrom(tray);
+  return { basket, menu: s.menu?.kitchenId === basket.kitchenId ? s.menu : null };
+}
+/** Everything that can also have changed somewhere else, such as in another window. */
+function caughtUp(s: State, me: Me): State {
+  const { me: who, mine, city, profile } = person(s, me.person);
+  const { basket, menu } = withTray(s, me.cart);
+  // An allergy they told Genie about counts everywhere, and outlives a reload.
+  const told = allergensFrom(me.talk.avoid).filter((a) => !s.limits.avoid.includes(a));
+  const limits = told.length ? { ...s.limits, avoid: [...s.limits.avoid, ...told] } : s.limits;
+  return unlessEmpty(withOrders({ ...s, me: who, mine, city, profile, basket, menu, limits, seen: me.talk.version }, me.orders));
+}
+/** A bill with nothing on it isn't worth looking at. */
+const unlessEmpty = (s: State, to: Scene = 'results') => (s.scene === 'bill' && !s.placed && !shownLines(s).length ? leave(s, to) : s);
+
+export function reduce(s: State, a: Action): State {
+  switch (a.type) {
+    case 'started': {
+      const allergens = s.allergens.length ? s.allergens : allergensFrom(a.allergens);
+      if (!a.me) return { ...s, allergens, me: null, was: s.me?.key ?? s.was };
+      const { person: who, talk, orders } = a.me;
+      const last = s.me?.key ?? s.was;
+      // Someone else gets a clean table. The same person carries on where they were.
+      const next = caughtUp(!last || last === who.key ? s : begin(s.city), a.me);
+      return {
+        ...next, allergens, login: NOBODY, was: null,
+        me: { ...next.me!, name: a.kept.name || who.name },
+        mine: { ...next.mine, minutes: a.kept.minutes ?? null },
+        city: a.kept.city ?? next.city,
+        turns: next.turns.length ? next.turns : talk.words.map((words, i) => ({ id: `r${i}`, you: '', genie: plain(words, orders), steps: [] })),
+      };
+    }
+    case 'caught up':
+      return caughtUp(s, a.me);
+    case 'login':
+      return {
+        ...s,
+        login: { ...s.login, ...(a.mode && { mode: a.mode, error: null }), ...(a.busy !== undefined && { busy: a.busy }), ...(a.error !== undefined && { error: a.error }) },
+      };
+    case 'signed out':
+      // When they asked for it, nothing of theirs stays. When the server did it, they carry on after signing in again.
+      return a.asked
+        ? { ...begin(s.city), allergens: s.allergens }
+        : { ...s, me: null, was: s.me?.key ?? s.was, busy: null, placing: false, login: { ...NOBODY, needed: true } };
+    case 'went':
+      return leave(s, a.scene);
+    case 'city':
+      return { ...leave(s, 'opening'), city: a.city, dish: null, menu: null };
+    case 'limits': {
+      const { found } = s;
+      return {
+        ...s,
+        limits: { ...s.limits, ...a.change },
+        found: found && (found.words || found.wanted) ? { ...found, words: null, wanted: null } : found,
+        touched: s.touched && { ...s.touched, ...a.change },
+        // Another taste is another question. The name of a dish they asked for before no longer counts.
+        topic: 'taste' in a.change ? {} : s.topic,
+      };
+    }
+    case 'loosen': {
+      const { kind, to } = a;
+      const looser = (v: number | null) => (v == null || to == null ? null : Math.max(v, to));
+      const found = s.found && { ...s.found, words: null, wanted: null };
+      if (kind === 'taste') return { ...s, found, limits: { ...s.limits, taste: null } };
+      return { ...s, found, limits: { ...s.limits, [kind]: looser(s.limits[kind]) }, mine: { ...s.mine, [kind]: looser(s.mine[kind]) } };
+    }
+    case 'mine':
+      return { ...s, mine: a.mine };
+    case 'address':
+      return { ...s, me: s.me && { ...s.me, address: a.address } };
+    case 'account':
+      // Every change to the account makes an older review worthless.
+      return { ...s, me: s.me && { ...s.me, address: a.address }, profile: a.profile, basket: { ...s.basket, profile: a.profile } };
+
+    case 'asking': {
+      const front = s.scene === 'opening' || s.scene === 'results';
+      return { ...s, busy: 'Thinking', touched: {}, scene: front ? 'results' : s.scene, limits: s.scene === 'opening' ? anew(s.limits) : s.limits };
+    }
+    case 'looking': {
+      const { limits, topic, kitchen } = a.search;
+      // The old food stays where it is until its lid is on.
+      const found = { ...NONE_FOUND, dishes: dishesOf({ ...s, busy: a.busy }), kitchen };
+      return { ...leave(s, 'results'), busy: a.busy, touched: null, limits, topic, found };
+    }
+    case 'busy':
+      return s.busy === a.busy ? s : { ...s, busy: a.busy };
+    case 'found': {
+      const next = { ...s, found: a.found, topic: a.topic, busy: null, touched: null };
+      const six = dishesOf(next);
+      const limits = force(s);
+      const turn: Turn = {
+        id: a.id, you: a.you, genie: speech(next, six).says,
+        steps: searchSteps({ city: cityOf(s.city).name, limits, topic: a.topic, kitchen: a.found.kitchen?.name, checked: a.checked, six }),
+      };
+      // Changing limits by hand only rewrites its own line of the conversation.
+      const [last, ...older] = s.turns;
+      return { ...next, turns: last && !last.you && !a.you && !/^r/.test(last.id) ? [turn, ...older] : [turn, ...s.turns] };
+    }
+    case 'failed': {
+      const next = { ...s, ...a.back, busy: null, touched: null, note: a.note };
+      // With nothing on the table, the words stand there instead.
+      return next.scene === 'results' && !dishesOf(next).length ? { ...next, found: { ...NONE_FOUND, words: a.note.text } } : next;
+    }
+    case 'answered':
+      return answered(s, a);
+    case 'more':
+      return s.found ? { ...s, busy: null, found: { ...s.found, dishes: a.dishes, next: a.next, page: a.page, words: null, wanted: null } } : s;
+    case 'dish':
+      return { ...leave(s, 'dish'), dish: a.dish };
+
+    case 'wish': {
+      const kitchen = shownLines(s)[0]?.dish.kitchenId;
+      const swap = !!kitchen && kitchen !== a.dish.kitchenId;
+      const before = s.wishes.find((w) => w.dish.id === a.dish.id);
+      const wish: Wish = { dish: a.dish, qty: a.qty, swap: swap || !!before?.swap, due: a.due, at: a.at, sent: before?.sent ?? null };
+      const had = s.basket.lines.find((l) => l.dish.id === a.dish.id)?.qty ?? 0;
+      // Back to what the server has, so there is nothing to send.
+      const idle = wish.sent === null && !wish.swap && had === a.qty;
+      // A new order replaces the old one, together with every change to it that is still waiting.
+      const others = s.wishes.filter((w) => w !== before && (!swap || w.sent !== null));
+      const wishes = idle ? others : before && !swap ? s.wishes.map((w) => (w === before ? wish : w)) : [...others, wish];
+      const next = { ...s, wishes, stale: false, refused: null, placed: null, scene: a.open ? ('bill' as const) : s.scene };
+      return unlessEmpty(next);
+    }
+    case 'sending':
+      return { ...s, wishes: s.wishes.map((w) => (w.dish.id === a.dish ? { ...w, sent: w.qty } : w)) };
+    case 'waiting':
+      return { ...s, wishes: s.wishes.map((w) => (w.dish.id === a.dish ? { ...w, sent: null } : w)) };
+    case 'saved': {
+      const wishes = s.wishes.filter((w) => w.dish.id !== a.dish || w.qty !== w.sent)
+        .map((w) => (w.dish.id === a.dish ? { ...w, sent: null, swap: false } : w));
+      return { ...s, ...tookOver(withTray(s, a.tray)), wishes };
+    }
+    case 'unsaved': {
+      const wish = s.wishes.find((w) => w.dish.id === a.dish);
+      // They have pressed on since. The newest number is what counts, so try that one.
+      if (wish && wish.qty !== wish.sent) return reduce(s, { type: 'waiting', dish: a.dish });
+      const next = { ...s, wishes: s.wishes.filter((w) => w !== wish), note: a.note ?? s.note };
+      return unlessEmpty(next, s.dish ? 'dish' : 'results');
+    }
+    case 'basket':
+      return unlessEmpty({ ...s, ...tookOver(withTray(s, a.tray)) });
+    case 'menu':
+      return { ...s, menu: { kitchenId: a.kitchenId, dishes: a.dishes } };
+
+    case 'reviewed': {
+      // Something changed while the server was looking at it. That review is about an older bill.
+      if (a.about !== about(s) || s.wishes.length || s.placing || s.placed) return s;
+      const next = { ...s, ...tookOver(withTray(s, a.review)), refused: null, stale: false };
+      return { ...next, review: { id: a.review.review, about: about(next), again: null } };
+    }
+    case 'refused':
+      return a.about === about(s) ? { ...s, refused: a.about, review: null, note: a.note } : s;
+    case 'stale':
+      return !goodReview(s) || s.placing || s.placed ? s : { ...s, stale: true, review: null };
+    case 'recheck':
+      return { ...s, stale: false, refused: null, review: null };
+    case 'placing':
+      return { ...s, placing: true, note: null };
+    case 'second yes':
+      return { ...s, placing: false, review: s.review && { ...s.review, again: a.again } };
+    case 'not placed':
+      return { ...s, placing: false, note: a.note ?? s.note, stale: a.review === 'stale', review: a.review === 'keep' ? s.review : null };
+    case 'placed': {
+      const next = withOrders({ ...s, placing: false, review: null, stale: false, refused: null, spent: s.basket.id, basket: EMPTY, menu: null }, a.orders);
+      const placed = next.orders.find((o) => o.id === a.order) ?? null;
+      const turns = placed ? withStep(s.turns, stepFor('place_order', `${placed.code}, ${rupees(placed.total)}`)) : s.turns;
+      // They may have gone elsewhere while the server was still working on it.
+      if (s.scene !== 'bill' && placed)
+        return { ...next, turns, order: a.order, note: { text: `${placed.code} is placed. It arrives about ${placed.arrives}.`, tone: 'info' } };
+      return { ...next, turns, order: a.order, placed };
+    }
+    case 'orders':
+      return withOrders(s, a.orders);
+    case 'order':
+      return s.orders.some((o) => o.id === a.id) ? { ...leave(s, 'tracking'), order: a.id } : s;
+    case 'note':
+      return s.note === a.note && !(s.slow && !a.note) ? s : { ...s, note: a.note, slow: a.note ? s.slow : false };
+    case 'slow':
+      return s.slow === a.slow ? s : { ...s, slow: a.slow };
+  }
+}
+const tookOver = ({ basket, menu }: Pick<State, 'basket' | 'menu'>) => ({ basket, menu });
+/** What they did with a button belongs to the last thing they asked for. */
+const withStep = (turns: Turn[], step: Step) => turns.map((t, i) => (i ? t : { ...t, steps: [...t.steps, step] }));
+
+/** What the server found, in the order in which it should be shown. */
+export function foundFrom(s: Pick<State, 'mine'>, laid: Laid, search: Search, named: string | null = null): Found {
+  const { limits, topic } = search;
+  const menu = laid.dishes.map(dishFrom);
+  const about = (d: TableDish) => !!topic.query && d.name.toLowerCase().includes(topic.query.toLowerCase());
+  // What they asked for by name stays in front while they look through a menu.
+  const front = laid.kitchen && !laid.fixed ? menu.filter(about) : [];
+  const dishes = front.length ? [...front, ...menu.filter((d) => !front.includes(d))] : menu;
+  return {
+    dishes: arrange(dishes, laid.fixed || front.length, together(s.mine, limits), named), page: 0,
+    next: laid.next === null ? null : { offset: laid.next, limits, topic: laid.topic },
+    kitchen: laid.kitchen, closed: laid.closed ? { opens: laid.opens } : null, words: null, named, wanted: null,
+  };
+}
+
+function answered(s: State, { answer: a, you, id, from }: Extract<Action, { type: 'answered' }>): State {
+  const { me, mine, city, profile } = person(s, a.person);
+  const limits = { ...limitsFrom(a.limits), ...s.touched };
+  // Genie was told about their own longest wait as well. It isn't a limit of this ask.
+  if (limits.minutes === s.mine.minutes) limits.minutes = null;
+  const both = together(mine, limits);
+  const base = withOrders(
+    { ...s, me, mine, city, profile, ...tookOver(withTray(s, a.cart)), limits, topic: a.topic, seen: a.talk.version, busy: null, touched: null },
+    a.orders,
+  );
+  const table = a.table ? foundFrom({ mine }, a.table, { limits, topic: a.topic, kitchen: a.table.kitchen }, a.table.named) : s.found;
+  const six = table?.dishes.slice(table.page * 6, table.page * 6 + 6) ?? [];
+  const words = saidBy(a, six, both);
+  const wanted = limits.price != null && mine.price != null && limits.price > mine.price ? limits.price : null;
+  const turn = turnFrom(a, you, words, { id, city: cityOf(city).name, limits: both, kitchen: table?.kitchen?.name ?? null, six, before: s.basket, basket: base.basket });
+  const next: State = { ...base, turns: [turn, ...s.turns] };
+  if (a.failure && six.length) {
+    // The food that is still there keeps its own words.
+    next.note = { text: words, tone: 'problem', ...(a.failure === 'silent' && { button: { label: 'Try again', act: { do: 'retry' } } }) };
+  } else if (a.lead !== 'bill' && a.lead !== 'tracking') next.found = { ...(table ?? NONE_FOUND), words, wanted };
+
+  // They have walked on while Genie was busy, so leave them where they are.
+  if (s.scene !== from) return next;
+  if (a.lead === 'bill') {
+    return unlessEmpty(next.basket.lines.length ? { ...leave(next, 'bill'), stale: false, refused: null } : next);
+  }
+  const order = a.lead === 'tracking' && next.orders.find((o) => o.id === a.order);
+  if (order) {
+    // On the bill, a new order gets its stamp first. The screens open tracking after that.
+    const stamp = next.scene === 'bill' && !s.orders.some((o) => o.id === order.id);
+    return stamp ? { ...next, order: order.id, placed: order, wishes: [] } : { ...leave(next, 'tracking'), order: order.id };
+  }
+  return a.lead === 'results' ? leave(next, 'results') : next;
+}
+
+// ---- what the screens read. Each one gives back the same object while nothing it depends on has changed.
+
+/** The lines on the bill: what the server has, with every change on top. */
+export function shownLines({ basket, wishes }: Pick<State, 'basket' | 'wishes'>): TableLine[] {
+  if (!wishes.length) return basket.lines;
+  let lines = basket.lines;
+  for (const { dish, qty, swap } of wishes) {
+    if (swap) lines = lines.filter((l) => l.dish.kitchenId === dish.kitchenId);
+    const there = lines.some((l) => l.dish.id === dish.id);
+    lines = there ? lines.map((l) => (l.dish.id === dish.id ? { ...l, qty } : l)).filter((l) => l.qty > 0) : qty ? [...lines, { dish, qty }] : lines;
+  }
+  return lines;
+}
+const sum = (lines: TableLine[]) => lines.reduce((total, l) => total + Math.round(l.dish.price * 100) * l.qty, 0) / 100;
+export const totalOf = (s: Pick<State, 'basket' | 'wishes'>) => (s.wishes.length ? sum(shownLines(s)) : s.basket.total);
+/**
+ * The changes that may be sent, in order. The server would only refuse one that breaks their own cap. That one waits on the
+ * bill, next to the button that raises the cap.
+ */
+export const sendable = (s: Pick<State, 'basket' | 'wishes' | 'mine'>) =>
+  s.wishes.filter((w) => {
+    const had = s.basket.lines.find((l) => l.dish.id === w.dish.id)?.qty ?? 0;
+    const total = sum(shownLines({ basket: s.basket, wishes: [w] }));
+    return w.sent === null && (s.mine.price == null || w.qty < had || total <= s.mine.price);
+  });
+
+/** Names one version of the bill together with the limits it has to respect. */
+export function about(s: Pick<State, 'basket' | 'mine' | 'limits'>): string {
+  const { taste: _taste, ...limits } = force(s);
+  return JSON.stringify([s.basket.id, s.basket.revision, s.basket.profile, limits]);
+}
+/** The review that belongs to exactly what is on the bill now. */
+export const goodReview = (s: State) => (s.review && !s.wishes.length && s.review.about === about(s) ? s.review : null);
+/** The bill costs more than they want to spend. The paper has its own words and button for that. */
+export function overLimit(s: State): boolean {
+  const { price } = force(s);
+  return price != null && totalOf(s) > price;
+}
+
+/** The version of the bill the server has to look at now, or null when there is nothing to check. */
+export function unreviewed(s: State): string | null {
+  if (s.scene !== 'bill' || !s.me || !s.basket.lines.length) return null;
+  if (s.wishes.length || s.placing || s.placed || s.stale || overLimit(s) || goodReview(s)) return null;
+  const now = about(s);
+  return s.refused === now ? null : now;
+}
+
+export function phaseOf(s: State): Bill['state'] {
+  if (s.placed) return 'placed';
+  if (s.placing) return 'placing';
+  if (s.stale) return 'stale';
+  const good = goodReview(s);
+  if (good) return good.again ? 'second-yes' : 'open';
+  // The server has said no, and a note says why. Pressing the button asks it again.
+  return !s.wishes.length && s.refused === about(s) ? 'open' : 'checking';
+}
+export function billOf(s: Pick<State, 'basket' | 'wishes' | 'placed'>, state: Bill['state']): Bill {
+  if (s.placed) {
+    const { number, kitchen, lines, total, arrives } = s.placed;
+    return { number, kitchen, lines, total, arrives, state };
+  }
+  const lines = shownLines(s);
+  const { basket, wishes } = s;
+  const last = wishes.at(-1);
+  return {
+    number: basket.number,
+    kitchen: lines[0]?.dish.kitchen ?? '',
+    lines,
+    total: totalOf(s),
+    arrives: last ? (lines.length ? arrives(last.at, Math.max(...lines.map((l) => l.dish.minutes))) : '') : basket.arrives,
+    state,
+  };
+}
+
+const BESIDE = ['bread', 'rice', 'drink', 'jamun', 'rasmalai', 'custard', 'icecream', 'brownie', 'salad'];
+/** Up to three different dishes from the bill's kitchen that they can eat. Bread, rice, a drink or a sweet come first. */
+export function besideOf(s: Pick<State, 'menu' | 'basket' | 'wishes' | 'mine' | 'limits' | 'placed'>): TableDish[] {
+  const lines = shownLines(s);
+  if (!s.menu || s.placed || lines[0]?.dish.kitchenId !== s.menu.kitchenId) return [];
+  const { diet, avoid } = force(s);
+  const place = (d: TableDish) => (BESIDE.includes(d.picture) ? BESIDE.indexOf(d.picture) : BESIDE.length);
+  const kind = (d: TableDish) => d.name.replace(/\s*\([^)]*\)$/, '');
+  const taken = new Set(lines.map((l) => kind(l.dish)));
+  const three: TableDish[] = [];
+  for (const d of [...s.menu.dishes].sort((a, b) => place(a) - place(b) || a.price - b.price)) {
+    if (taken.has(kind(d)) || whyNot(d, { ...NONE, diet, avoid })) continue;
+    taken.add(kind(d));
+    if (three.push(d) === 3) break;
+  }
+  return three;
+}
+/** The kitchen on the bill, when the open dish comes from a different one. */
+export function clashOf(s: State): string | null {
+  const first = shownLines(s)[0]?.dish;
+  return s.dish && first && !s.placed && first.kitchenId !== s.dish.kitchenId ? first.kitchen : null;
+}
+
+const NOTHING: TableDish[] = [];
+const NONE_FOUND: Found = { dishes: NOTHING, page: 0, next: null, kitchen: null, closed: null, words: null, named: null, wanted: null };
+export function dishesOf(s: Pick<State, 'scene' | 'city' | 'found' | 'busy'>): TableDish[] {
+  // The two from the opening stay on the table until something else has been found.
+  if (s.scene === 'opening' || (!s.found && s.busy)) return welcome(s.city);
+  if (!s.found) return NOTHING;
+  const { dishes, page } = s.found;
+  return dishes.slice(page * 6, page * 6 + 6);
+}
+
+/** Every dish the screens can show right now, those they are looking at first. */
+export const known = (s: State): TableDish[] => [
+  ...(s.scene === 'dish' && s.dish ? [s.dish] : []), ...shownLines(s).map((l) => l.dish), ...dishesOf(s), ...(s.found?.dishes ?? []),
+  ...(s.menu?.dishes ?? []), ...(s.dish ? [s.dish] : []),
+];
+
+/** What Genie says, and the one thing worth offering. */
+export function speech(s: Pick<State, 'found' | 'limits' | 'mine' | 'city'>, six: TableDish[]): { says: string; offer: Button | null } {
+  const both = force(s);
+  const reply = answer(six, both, s.mine);
+  const words = s.found?.words;
+  const { closed, kitchen } = s.found ?? NONE_FOUND;
+  const says = words ?? (closed ? closedWords(kitchen?.name ?? `Every kitchen in ${cityOf(s.city).name}`, closed.opens) : s.found ? reply.says : '');
+  const { wanted } = s.found ?? NONE_FOUND;
+  if (wanted != null && s.mine.price != null && wanted > s.mine.price)
+    return { says: `Your cap is ${rupees(s.mine.price)}, so I kept to that. ${says}`, offer: { label: `Raise my cap to ${rupees(wanted)}`, act: { do: 'loosen', kind: 'price', to: wanted } } };
+  if (s.limits.avoid.includes(UNLISTED)) return { says, offer: { label: 'That was a mistake', act: { do: 'forget', name: UNLISTED } } };
+  if (reply.fix) {
+    const { reason, label } = reply.fix;
+    return { says, offer: { label, act: { do: 'loosen', kind: reason.kind as 'price' | 'minutes' | 'taste', to: reason.needs } } };
+  }
+  const named = six.find((d) => d.id === s.found?.named);
+  if (named && words) return { says, offer: { label: `See ${shortName(named.name)}`, act: { do: 'open', dish: named.id } } };
+  const once = s.limits.avoid.filter((a) => !s.mine.avoid.includes(a));
+  return { says, offer: once.length ? { label: `Always avoid ${list(once)}`, act: { do: 'avoid', names: once } } : null };
+}
+
+const closedWords = (who: string, opens: string | null) =>
+  `${who} is closed right now. ${opens ? `You can look around, and order from ${clockTime(Date.parse(opens))}.` : 'You can still look around.'}`;
+export const SLEEPY: Notice = { text: 'Twiggy was asleep and is waking up. This can take a minute.', tone: 'info' };

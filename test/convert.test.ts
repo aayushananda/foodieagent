@@ -14,7 +14,7 @@ const plate = (id: string, more: Partial<Plate> = {}): Plate => ({
   rating: 4.4, mark: 'veg', spice: 4, jain: false, allergens: ['dairy','tree_nut'], ...more,
 });
 const receipt = (more: Partial<Receipt> = {}): Receipt => ({
-  id: '12ab34cd-0000-4000-8000-00000000f16a', city: 'Mumbai', kitchen_id: 'R073', kitchen: 'Tadka Cafe 73',
+  id: '12ab34cd-0000-4000-8000-00000000f16a', number: '8F16', city: 'Mumbai', kitchen_id: 'R073', kitchen: 'Tadka Cafe 73',
   lines: [{ quantity: 2, dish: plate('D1') }], total: 544, minutes: 27, placed_at: '2026-12-21T14:00:00.000Z', status: 'PREPARING',
   can_cancel: false, review: 'r1', ...more,
 });
@@ -47,10 +47,10 @@ test('limits go to the server and come back the same', () => {
   assert.equal(savedFrom({ diet: 'veg', allergens: [], budget: null }).price, null);
 });
 
-test('an order is told apart by its city and the end of its id', () => {
+test('an order is told apart by its city and the number that was on its bill', () => {
   const order = orderFrom(receipt())!;
   assert.deepEqual([order.code, order.number, order.stage, order.total, order.canCancel, order.city, order.review],
-    ['BOM F16A', 'F16A', 2, 544, false, 'bom', 'r1']);
+    ['BOM 8F16', '8F16', 2, 544, false, 'bom', 'r1']);
   assert.equal(order.arrives, arrives('2026-12-21T14:00:00.000Z', 27));
   assert.equal(orderFrom(receipt({ status: 'CANCELLED' })), null);
   assert.deepEqual(['PLACED','ACCEPTED','PREPARING','OUT_FOR_DELIVERY','DELIVERED'].map(status =>
@@ -60,7 +60,7 @@ test('an order is told apart by its city and the end of its id', () => {
 test('a bill changes its version with every edit and every change of limits', () => {
   const lines = [{ quantity: 1, dish: plate('D1') }];
   const versions = [tray(lines), tray(lines, { revision: 4 }), tray(lines, { profile_revision: 2 }), tray(lines, { id: 'c2' })]
-    .map(t => basketFrom(t).revision);
+    .map(t => basketFrom(t)).map(b => [b.id, b.revision, b.profile].join());
   assert.equal(new Set(versions).size, 4);
   const empty = basketFrom(tray([], { minutes: null, kitchen: null, kitchen_id: null }));
   assert.deepEqual([empty.arrives, empty.kitchen, empty.total], ['', '', 0]);
@@ -83,7 +83,7 @@ test('the best fit stands first at each table, and a dish asked for by name befo
 test("Genie's words never show a raw id, a made-up budget or the wrong number of dishes", () => {
   const orders = [receipt()];
   assert.equal(plain('#12ab34cd · Kadai Paneer — preparing. #99999999 · Dal — delivered.', orders),
-    'BOM F16A · Kadai Paneer — preparing. an earlier one · Dal — delivered.');
+    'BOM 8F16 · Kadai Paneer — preparing. an earlier one · Dal — delivered.');
   assert.equal(plain('Review ₹544 · 27 min. ₹2,14,74,292.47 left. Reply yes to place this order.', []),
     'Review ₹544 · 27 min. Reply yes to place this order.');
   assert.equal(plain('Review ₹544 · 27 min. ₹56 left. Reply yes to place this order.', []), 'Review ₹544 · 27 min. ₹56 left. Reply yes to place this order.');

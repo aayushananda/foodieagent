@@ -16,6 +16,7 @@ export interface TableLine extends Line {
   dish: TableDish;
 }
 export interface Placed extends Order {
+  lines: TableLine[];
   /** The order may be on its way in another city than the one on the screen. */
   city: ReturnType<typeof cityNamed>;
   /** The review it was placed from. */
@@ -90,26 +91,27 @@ export const arrives = (from: string, minutes: number | null) => (minutes == nul
 export interface Basket {
   id: string;
   number: string;
-  revision: string;
+  /** Goes up with every edit. */
+  revision: number;
+  /** Changes with the limits in the account. */
+  profile: number;
   kitchen: string;
   kitchenId: string | null;
   lines: TableLine[];
   total: number;
   arrives: string;
-  minutes: number;
   at: string;
 }
 export const basketFrom = (t: Tray): Basket => ({
   id: t.id,
   number: t.number,
-  // Any change to the order or to the account's limits makes an older review worthless.
-  revision: `${t.id} ${t.revision} ${t.profile_revision}`,
+  revision: t.revision,
+  profile: t.profile_revision,
   kitchen: t.kitchen ?? '',
   kitchenId: t.kitchen_id,
   lines: t.lines.map(lineFrom),
   total: t.total,
   arrives: arrives(t.at, t.minutes),
-  minutes: t.minutes ?? 0,
   at: t.at,
 });
 
@@ -118,11 +120,10 @@ const STAGE = { PLACED: 0, ACCEPTED: 1, PREPARING: 2, OUT_FOR_DELIVERY: 3, DELIV
 export function orderFrom(o: Receipt): Placed | null {
   if (o.status === 'CANCELLED') return null;
   const city = cityNamed(o.city);
-  const number = o.id.slice(-4).toUpperCase();
   return {
     id: o.id,
-    code: `${cityOf(city).short} ${number}`,
-    number,
+    code: codeOf(o),
+    number: o.number,
     kitchen: o.kitchen,
     lines: o.lines.map(lineFrom),
     total: o.total,
@@ -134,10 +135,11 @@ export function orderFrom(o: Receipt): Placed | null {
     review: o.review,
   };
 }
-export const codeOf = (o: Pick<Receipt, 'id' | 'city'>) => `${cityOf(cityNamed(o.city)).short} ${o.id.slice(-4).toUpperCase()}`;
+/** Short enough to read out loud, such as "BLR 0417". */
+export const codeOf = (o: Pick<Receipt, 'number' | 'city'>) => `${cityOf(cityNamed(o.city)).short} ${o.number}`;
 
 /** Genie's words, without the parts that only made sense on the old screens or name an order by its raw id. */
-export function plain(words: string, orders: Pick<Receipt, 'id' | 'city'>[]): string {
+export function plain(words: string, orders: Pick<Receipt, 'id' | 'number' | 'city'>[]): string {
   return words
     .replace(/#([0-9a-f]{8})\b/g, (_, head: string) => {
       const order = orders.find((o) => o.id.startsWith(head));

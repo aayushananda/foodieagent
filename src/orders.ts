@@ -55,7 +55,8 @@ function checkAcknowledgement(quote: Quote, request: Placement) {
 
 // Return a Problem only when a newly issued challenge must commit without placing anything.
 // Every other error throws and rolls back.
-export async function place(db: PoolClient, clock: Clock, user: Principal, input: Placement, genie = false) {
+// `avoid` comes with the web app's own button. It holds allergies that came up after the review.
+export async function place(db: PoolClient, clock: Clock, user: Principal, input: Placement, genie = false, avoid?: string[]) {
   const keys = [user.id, input.confirmation_id];
   const { rows: [quote] } = await db.query<Quote>(
     'SELECT * FROM quotes WHERE owner=$1 AND confirmation_id=$2 FOR UPDATE', keys);
@@ -73,9 +74,10 @@ export async function place(db: PoolClient, clock: Clock, user: Principal, input
       !isDeepStrictEqual(publicProfile(user), quote.profile_snapshot)) {
     throw new Problem('STALE_PREVIEW', 'Basket or profile changed. Preview again.');
   }
-  const state = await evaluate(db, clock, user, basket, quote.constraints_json);
+  const { exclude_allergens = [], ...constraints } = quote.constraints_json;
+  const state = await evaluate(db, clock, user, basket, { ...constraints, exclude_allergens: [...exclude_allergens, ...avoid ?? []] });
   if (state.now >= quote.expires_at) throw new Problem('EXPIRED_CONFIRMATION', 'Preview expired. Preview again.');
-  requireEligible(state, genie);
+  requireEligible(state, genie || !!avoid);
   const { cart } = state;
   if (!isDeepStrictEqual(cart, quote.terms)) {
     throw new Problem('TERMS_CHANGED', 'Price, availability or delivery terms changed. Preview again.');

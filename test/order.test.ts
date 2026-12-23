@@ -1,0 +1,223 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { clashOf } from '../web/src/twiggy/state.ts';
+import { visit } from './web-helpers.ts';
+
+const last = <T>(list: T[]) => list.at(-1)!;
+
+test('a whole order: open a dish, add it, place it, and it is on its way', async t => {
+  const page = await visit(t);
+  const { look, pass, to, calls } = page;
+  assert.deepEqual([look().scene, look().me?.name, look().bill.number], ['opening','Asha','N1']);
+  page.go('results');
+  assert.equal(look().busy, 'Looking through the kitchens');
+  await pass(10);
+  assert.deepEqual([look().busy, look().six.length, look().scene], [null, 6, 'results']);
+  page.openDish('paneer');
+  assert.equal(look().dish?.name, 'Kadai Paneer (Regular)');
+  page.add(look().dish!, 2);
+  // It is on the bill at once, and the button waits for the server.
+  assert.deepEqual([look().scene, look().bill.lines[0]!.qty, look().bill.total, look().bill.state], ['bill', 2, 544, 'checking']);
+  await pass(10);
+  assert.equal(look().bill.state, 'open');
+  assert.deepEqual(last(to('cart')).body, { dish: 'paneer', quantity: 2, swap: false, diet: 'any', avoid: [], seen: 0 });
+  void page.place();
+  assert.equal(look().bill.state, 'placing');
+  await pass(10);
+  // The number on the paper doesn't change when the stamp comes down, and the next bill has its own before anyone sees it.
+  assert.deepEqual([look().bill.state, look().bill.number, look().order], ['placed','N1', look().orders[0]!.id]);
+  assert.equal(look().basket.number, 'N2');
+  page.go('tracking');
+  assert.deepEqual([look().scene, look().orders[0]!.code, look().bill.lines.length], ['tracking','BLR N1', 0]);
+  assert.ok(!calls.some(call => call.path.includes('/ask')));
+});
+
+test('ten quick presses on plus send one change with the final number', async t => {
+  const { add, setQty, look, dish, pass, to } = await visit(t);
+  add(dish('paneer'), 1);
+  await pass(10);
+  assert.equal(to('cart', 'POST').length, 1);
+  assert.equal(to('review').length, 1);
+  for (let qty = 2; qty <= 11; qty++) {
+    setQty('paneer', qty);
+    assert.equal(look().bill.lines[0]!.qty, qty);
+    await pass(30, 30);
+  }
+  await pass(360);
+  assert.equal(to('cart', 'POST').length, 1);
+  await pass(50, 10);
+  assert.deepEqual(to('cart', 'POST').map(call => call.body.quantity), [1, 11]);
+  assert.equal(to('review').length, 2);
+  assert.deepEqual([look().bill.state, look().bill.total], ['open', 2992]);
+});
+
+test('while a change is on its way, only the newest number of each dish waits behind it', async t => {
+  const { add, setQty, look, dish, pass, to, hold, release, reply } = await visit(t);
+  add(dish('paneer'), 1);
+  await pass(10);
+  hold('POST /api/table/cart');
+  setQty('paneer', 2);
+  await pass(400);
+  setQty('paneer', 3);
+  await pass(400);
+  setQty('paneer', 4);
+  await pass(1000);
+  const cart = () => to('cart', 'POST').map(call => call.body.quantity);
+  assert.deepEqual(cart(), [1, 2]);
+  release();
+  reply(last(to('cart', 'POST')));
+  await pass(10);
+  assert.deepEqual(cart(), [1, 2, 4]);
+  assert.deepEqual([look().bill.lines[0]!.qty, look().bill.state], [4, 'open']);
+  assert.ok(!to('cart', 'POST').some(call => call.cancelled));
+});
+
+test('when the server refuses a change, the bill goes back and a note says why', async t => {
+  const { add, setQty, look, dish, pass, to, hold } = await visit(t);
+  add(dish('paneer'), 1);
+  await pass(10);
+  hold('POST /api/table/cart');
+  setQty('paneer', 3);
+  await pass(400);
+  assert.equal(look().bill.lines[0]!.qty, 3);
+  last(to('cart', 'POST')).answer({ refused: { code: 'RESTAURANT_CLOSED' } });
+  await pass(10);
+  assert.deepEqual([look().bill.lines[0]!.qty, look().bill.state, look().note?.text],
+    [1, 'open', 'Tadka Cafe 73 is closed right now.']);
+});
+
+test('a dish the server refuses never stays on the bill', async t => {
+  const { openDish, add, look, pass, to, hold } = await visit(t);
+  openDish('D1815');
+  hold('POST /api/table/cart');
+  add(look().dish!, 1);
+  await pass(10);
+  assert.equal(look().scene, 'bill');
+  last(to('cart', 'POST')).answer({ refused: { code: 'RESTAURANT_CLOSED' } });
+  await pass(10);
+  assert.deepEqual([look().scene, look().bill.lines.length, look().note?.tone], ['dish', 0, 'problem']);
+});
+
+test('a lost answer to a change is settled by looking at the order itself', async t => {
+  const { add, setQty, look, dish, pass, to, hold, db } = await visit(t);
+  add(dish('paneer'), 1);
+  await pass(10);
+  hold('POST /api/table/cart');
+  setQty('paneer', 2);
+  await pass(400);
+  // It arrived, but the answer didn't.
+  const lost = last(to('cart', 'POST'));
+  db.lines = [{ ...db.lines[0]!, quantity: 2 }];
+  db.revision++;
+  lost.fail();
+  await pass(10);
+  assert.deepEqual([look().bill.lines[0]!.qty, look().note, to('cart', 'POST').length], [2, null, 2]);
+  setQty('paneer', 5);
+  await pass(400);
+  // This one never arrived.
+  last(to('cart', 'POST')).fail();
+  await pass(10);
+  assert.deepEqual([look().bill.lines[0]!.qty, look().note?.text], [2, "Twiggy can't be reached right now. Nothing was ordered."]);
+  assert.equal(to('cart', 'POST').length, 3);
+});
+
+test('a review of an older bill is thrown away', async t => {
+  const { add, setQty, look, dish, pass, to, hold, release, reply } = await visit(t);
+  hold('review');
+  add(dish('paneer'), 1);
+  await pass(10);
+  const [old] = to('review');
+  setQty('paneer', 2);
+  assert.equal(old!.cancelled, true);
+  await pass(400);
+  assert.equal(to('review').length, 2);
+  release();
+  reply(to('review')[1]!);
+  await pass(10);
+  assert.deepEqual([look().bill.state, look().bill.total, look().review?.id], ['open', 544, 'review-1']);
+  // Once the bill changes again, that review can't be used either.
+  setQty('paneer', 3);
+  assert.equal(look().bill.state, 'checking');
+});
+
+test('two quick presses on "Place order" make one order, and so does a lost answer', async t => {
+  const { add, place, look, dish, pass, to, hold, release, reply, db } = await visit(t);
+  add(dish('paneer'), 1);
+  await pass(10);
+  hold('place');
+  void place();
+  void place();
+  await pass(10);
+  assert.equal(to('place').length, 1);
+  // The server placed it, but nobody heard.
+  release();
+  hold('place');
+  to('place')[0]!.fail();
+  await pass(500);
+  release();
+  reply(to('place')[1]!);
+  await pass(10);
+  assert.equal(db.orders.length, 1);
+  assert.equal(new Set(to('place').map(call => call.body.review)).size, 1);
+  assert.deepEqual([look().bill.state, look().orders.length], ['placed', 1]);
+  void place();
+  await pass(10);
+  assert.equal(to('place').length, 2);
+});
+
+test('when no answer to "Place order" comes back at all, the orders are read before it can be pressed again', async t => {
+  const { add, place, look, dish, pass, to, hold, release, reply, db } = await visit(t);
+  add(dish('paneer'), 1);
+  await pass(10);
+  hold('place', 'orders');
+  void place();
+  await pass(10);
+  to('place')[0]!.fail();
+  await pass(500);
+  to('place')[1]!.fail();
+  await pass(1500);
+  to('place')[2]!.fail();
+  await pass(10);
+  assert.deepEqual([look().bill.state, to('orders').length], ['placing', 1]);
+  // It hadn't arrived. The same review can be placed again.
+  last(to('orders')).answer([]);
+  await pass(10);
+  assert.deepEqual([look().bill.state, look().note?.text], ['open', "Twiggy can't be reached right now. Nothing was ordered."]);
+  void place();
+  await pass(10);
+  const review = last(to('place')).body.review;
+  assert.equal(review, to('place')[0]!.body.review);
+  release();
+  reply(last(to('place')));
+  await pass(10);
+  assert.deepEqual([look().bill.state, db.orders.length], ['placed', 1]);
+});
+
+test('an order from another kitchen starts again, and only then', async t => {
+  const { add, look, dish, pass, to, openDish, go } = await visit(t);
+  add(dish('paneer'), 1);
+  // The second half of a double press lands on whatever has moved there. It adds nothing.
+  add(dish('naan'), 1);
+  await pass(400);
+  go('results');
+  await pass(10);
+  openDish('dosa');
+  assert.equal(clashOf(look()), 'Tadka Cafe 73');
+  add(look().dish!, 1);
+  await pass(10);
+  assert.deepEqual(to('cart', 'POST').map(call => call.body.swap), [false, true]);
+  assert.deepEqual(look().bill.lines.map(l => l.dish.id), ['dosa']);
+});
+
+test('leaving the page sends a waiting change at once', async t => {
+  const window = new EventTarget();
+  Object.assign(globalThis, { window });
+  t.after(() => Reflect.deleteProperty(globalThis, 'window'));
+  const { add, setQty, dish, pass, settle, to } = await visit(t);
+  add(dish('paneer'), 1);
+  await pass(10);
+  setQty('paneer', 2);
+  window.dispatchEvent(new Event('pagehide'));
+  await settle();
+  assert.deepEqual([last(to('cart', 'POST')).body.quantity, last(to('cart', 'POST')).keepalive], [2, true]);
+});

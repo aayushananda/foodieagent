@@ -3,7 +3,7 @@ import type { PoolClient } from 'pg';
 import type { Dish, Restaurant } from './catalog.ts';
 import { type SearchInput, type SearchOutput } from './contract.ts';
 import { Problem } from './errors.ts';
-import { kitchenFacts, mealFacts, policy, type Clock } from './policy.ts';
+import { isOpen, kitchenFacts, listedAllergens, mealFacts, policy, type Clock } from './policy.ts';
 import type { Principal } from './profile.ts';
 import { normalize } from './units.ts';
 
@@ -20,12 +20,28 @@ export function qualify(rows: Row[], user: Principal, input: SearchInput, now: D
   const rules = policy(user, input);
   const conflicts = new Set<string>();
   const blockers = new Set<string>();
+  const catalog: SearchOutput['catalog'] = guard.catalog ? {
+    local_time: new Intl.DateTimeFormat('en-GB', { dateStyle: 'medium', timeStyle: 'short', timeZone: 'Asia/Kolkata' }).format(now),
+    kitchens: [], labels: [],
+  } : undefined;
+  const seen = new Set<string>();
   const matches: SearchOutput['matches'] = [];
   const quantity = input.quantity ?? 1;
   const query = normalize(input.query ?? '');
   for (const { r, d } of rows) {
     if (input.city && normalize(r.city) !== normalize(input.city)) continue;
     if (input.restaurant_id && r.id !== input.restaurant_id) continue;
+    if (catalog) {
+      if (!seen.has(r.id)) {
+        seen.add(r.id);
+        catalog.kitchens.push({ restaurant_id: r.id, restaurant_name: r.name, open_hours: r.open_hours,
+          enabled: r.is_open, is_open: isOpen(r, now) });
+      }
+      if (query && normalize(d.name).includes(query)) {
+        catalog.labels.push({ dish_name: d.name, allergens: listedAllergens(d), price_inr: d.price_paise / 100,
+          restaurant_id: r.id });
+      }
+    }
     if (input.cuisine && normalize(input.cuisine) !== normalize(r.cuisine)) continue;
     if (query && !normalize(d.name).includes(query) && (guard.dishQuery || !normalize(r.name).includes(query))) continue;
     if (r.rating < (input.min_rating ?? 0) || d.rating < (input.min_dish_rating ?? 0)) continue;
@@ -70,7 +86,7 @@ export function qualify(rows: Row[], user: Principal, input: SearchInput, now: D
     currency: 'INR', coverage: rules.unknown ? 'limited_evidence' :
       (offset > 0 || end < matches.length ? 'partial' : 'complete'),
     total_matches: matches.length, next_offset: end < matches.length ? end : null,
-    matches: matches.slice(offset, end),
+    matches: matches.slice(offset, end), ...(catalog && { catalog }),
   };
 }
 

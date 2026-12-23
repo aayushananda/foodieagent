@@ -360,6 +360,102 @@
               ],
               "additionalProperties": false
             }
+          },
+          "catalog": {
+            "type": "object",
+            "properties": {
+              "local_time": {
+                "type": "string"
+              },
+              "kitchens": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "restaurant_id": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 128,
+                      "pattern": "^[^\\0]+$"
+                    },
+                    "restaurant_name": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 128,
+                      "pattern": "^[^\\0]+$"
+                    },
+                    "open_hours": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 128,
+                      "pattern": "^[^\\0]+$"
+                    },
+                    "enabled": {
+                      "type": "boolean"
+                    },
+                    "is_open": {
+                      "type": "boolean"
+                    }
+                  },
+                  "required": [
+                    "restaurant_id",
+                    "restaurant_name",
+                    "open_hours",
+                    "enabled",
+                    "is_open"
+                  ],
+                  "additionalProperties": false
+                }
+              },
+              "labels": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "dish_name": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 128,
+                      "pattern": "^[^\\0]+$"
+                    },
+                    "allergens": {
+                      "type": "array",
+                      "items": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 128,
+                        "pattern": "^[^\\0]+$"
+                      }
+                    },
+                    "price_inr": {
+                      "type": "number",
+                      "minimum": 0,
+                      "maximum": 21474836.47,
+                      "multipleOf": 0.01
+                    },
+                    "restaurant_id": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 128,
+                      "pattern": "^[^\\0]+$"
+                    }
+                  },
+                  "required": [
+                    "dish_name",
+                    "allergens",
+                    "price_inr",
+                    "restaurant_id"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            },
+            "required": [
+              "local_time",
+              "kitchens",
+              "labels"
+            ],
+            "additionalProperties": false
           }
         },
         "required": [

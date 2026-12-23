@@ -66,6 +66,8 @@ export interface LayoutInput {
   /** Its allergens need a line of their own. */
   billTwo: boolean;
   billOut: boolean;
+  /** Does a dish beside the bill have a name of two lines? */
+  longWith: boolean;
   card: { height: number; out: boolean };
 }
 
@@ -181,7 +183,7 @@ export function layout(i: LayoutInput) {
     head: headTop,
     headSize,
     sub: headTop + headSize + 8,
-    add: withY + wd / 2 + 66,
+    add: withY + wd / 2 + (i.longWith ? 88 : 66),
     addLeft: (n: number) => 40 + third * (n + 0.4) - 42,
   };
 

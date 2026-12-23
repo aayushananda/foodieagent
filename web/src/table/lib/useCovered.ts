@@ -1,9 +1,11 @@
 import { useEffect, useRef, useState } from 'react';
-import type { Dish } from '../types.ts';
+import type { Dish, Scene } from '../types.ts';
 import { img } from './images.ts';
 
 /** A lid takes 760 ms to land, and six of them start 55 ms apart. */
 const LIDS_ON = 1050;
+/** When the screen changes as well, its sheet goes first and the lids start this much later. */
+export const SHEET_FIRST = 160;
 /** After this the lids come off anyway, even if a picture is still loading. */
 const PATIENCE = 2600;
 
@@ -11,11 +13,14 @@ const PATIENCE = 2600;
  * Keeps the old dishes, with their lids on, until every lid has landed and the new pictures have loaded.
  * Without this, a fast answer would change the food in plain sight.
  */
-export function useCovered(busy: string | null, dishes: Dish[]): { busy: string | null; dishes: Dish[] } {
-  const [cover, setCover] = useState<{ words: string; dishes: Dish[] } | null>(null);
+export function useCovered(busy: string | null, dishes: Dish[], scene: Scene): { busy: string | null; dishes: Dish[] } {
+  const [cover, setCover] = useState<{ words: string; dishes: Dish[]; scene: Scene } | null>(null);
   const since = useRef(0);
-  if (busy && !cover) setCover({ words: busy, dishes });
+  const before = useRef(scene);
+  if (busy && !cover) setCover({ words: busy, dishes, scene });
   else if (busy && cover && cover.words !== busy) setCover({ ...cover, words: busy });
+  // They asked from another screen, so the old dishes aren't on show. The new ones can come in under their lids at once.
+  else if (!busy && cover && cover.scene !== scene) setCover({ ...cover, dishes, scene });
 
   const latest = useRef(dishes);
   useEffect(() => {
@@ -23,7 +28,7 @@ export function useCovered(busy: string | null, dishes: Dish[]): { busy: string 
   });
   useEffect(() => {
     if (busy) {
-      if (!since.current) since.current = performance.now();
+      if (!since.current) since.current = performance.now() + (before.current === scene ? 0 : SHEET_FIRST);
       return;
     }
     if (!since.current) return;
@@ -49,6 +54,9 @@ export function useCovered(busy: string | null, dishes: Dish[]): { busy: string 
       window.clearTimeout(timer);
     };
   }, [busy]);
+  useEffect(() => {
+    before.current = scene;
+  }, [scene]);
 
   return cover ? { busy: busy ?? cover.words, dishes: cover.dishes } : { busy, dishes };
 }

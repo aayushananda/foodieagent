@@ -4,7 +4,7 @@ import { testProvider } from '../scripts/test-provider.ts';
 import { Problem } from '../src/errors.ts';
 import { disabled, type Provider } from '../src/genie/provider.ts';
 import type { Laid } from '../src/table/lay.ts';
-import type { Tray } from '../src/table/shapes.ts';
+import type { Limits, Tray } from '../src/table/shapes.ts';
 import { nothing, open, six, type Me } from './table-helpers.ts';
 
 test('Genie answers about the dishes and limits that are on the table, and says where to go next', async t => {
@@ -76,6 +76,10 @@ test('a kitchen by name, a dish that fits nothing, more of the same, and two dis
   assert.ok(none.says.includes(none.table!.dishes[0]!.name + ' from ' + none.table!.dishes[0]!.kitchen), none.says);
   assert.equal(none.table!.named, none.table!.dishes[0]!.id);
   assert.deepEqual([none.limits.price, none.topic], [50, { query: 'kadai paneer' }]);
+  // One kitchen has the same name at two prices. The one that Genie means stands in front.
+  const sweet = (await app.ask('something sweet under 90', { fresh: true })).answer;
+  const [closest] = sweet.table!.dishes;
+  assert.ok(sweet.says.includes(`${closest!.name} from ${closest!.kitchen} at ₹${closest!.price} in ${closest!.minutes} min`), sweet.says);
 
   const first = (await app.ask('something spicy', { fresh: true })).answer;
   const shown = six(first.table!).map(d => d.id);
@@ -91,6 +95,23 @@ test('a kitchen by name, a dish that fits nothing, more of the same, and two dis
   assert.deepEqual([bill.lead, bill.cart.total, bill.cart.lines.length], ['bill', pair.sets[0]!.total, 2]);
   const reset = (await app.ask('start over', { limits: { ...first.limits, avoid: ['soy'] }, topic: first.topic, shown })).answer;
   assert.deepEqual([reset.lead, reset.limits, reset.topic], ['results', { ...nothing, avoid: ['soy'] }, {}]);
+});
+
+test('the table has one taste at a time, so a new one replaces the old one', async t => {
+  const { app } = await open(t);
+  const then = async (text: string, last: { limits: Limits; topic: object }) =>
+    (await app.ask(text, { limits: last.limits, topic: last.topic })).answer;
+  const hot = (await app.ask('something spicy under 300 without peanut', { fresh: true })).answer;
+  const sweet = await then('something sweet', hot);
+  assert.deepEqual([sweet.limits, sweet.topic], [{ ...nothing, price: 300, taste: 'sweet', avoid: ['peanut'] }, {}]);
+  assert.ok(six(sweet.table!).every(d => d.cuisine === 'Desserts' && d.price <= 300 && !d.allergens.includes('peanut')), sweet.says);
+  const again = await then('something spicy', sweet);
+  assert.deepEqual([again.limits, again.topic], [hot.limits, {}]);
+  assert.ok(six(again.table!).every(d => d.spice >= 3 && d.cuisine !== 'Desserts'), again.says);
+  // Asked for in one breath, it stays both, and Genie names the closest.
+  const both = await then('something sweet and spicy', hot);
+  assert.match(both.says, /closest/);
+  assert.equal(both.table!.named, both.table!.dishes[0]!.id);
 });
 
 test('an allergy the labels cannot answer blocks every way to order', async t => {

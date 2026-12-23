@@ -52,9 +52,13 @@ function onTheTable(state: State, version: number, input: Question, cart: Cart, 
     isDeepStrictEqual(before.topic, topic) && (state.filters?.restaurant_id ?? null) === kitchen;
   // The table can't show two dishes as one choice, so Genie's own list stands until something changes.
   const sets = same && state.choices?.some(choice => choice.items);
+  // Genie would look for something that is sweet and spicy. The table has one taste at a time, so the new one replaces the old.
+  const { taste } = fromArgs(parseIntent(input.text, { ...state, filters: {}, parts: undefined }).filters).limits;
+  const other = taste && limits.taste && taste !== limits.taste;
   const next: State = {
     history: state.history, orders: live, bound: binding(cart), busy: false,
-    filters: searchArgs({ ...limits, avoid }, topic, kitchen ?? undefined), parts: topic.parts,
+    filters: searchArgs({ ...limits, avoid, ...(other && { taste: null }) }, other ? { ...topic, min_spice: undefined } : topic, kitchen ?? undefined),
+    parts: topic.parts,
     choices: sets ? state.choices : shown.flatMap(dish => rows.filter(({ d }) => d.id === dish).map(row => facts(row, user, now, topic.quantity))),
     ...(same && { pending: state.pending, nextOffset: state.nextOffset, unresolvedRestaurant: state.unresolvedRestaurant }),
   };
@@ -227,12 +231,23 @@ export class Table {
     const offered = [...new Set((state.choices ?? []).flatMap(choice => (choice.items ?? [choice]).map(dish => dish.dish_id)))];
     // When nothing fits, Genie names the closest dish. It belongs on the table, in front.
     const named = offered.length ? undefined
-      : (await cityDishes(db, user.city)).find(({ r, d }) => words.includes(d.name + ' from ' + r.name))?.d.id;
+      : namedIn(words, await cityDishes(db, user.city), user, await this.commerce.clock(db), topic.quantity);
     const skip = more ? input.shown : [];
     const first = named ? [named] : offered.filter(dish => !skip.includes(dish));
     const laid = await lay(db, this.commerce.clock, user, { limits, topic, kitchen: state.filters?.restaurant_id, first, skip });
     return { ...laid, named: named ?? null };
   }
+}
+
+/**
+ * The dish that Genie names in its words. A kitchen can have several dishes of the same name, so the price and the minutes
+ * that Genie gives count as well. A longer name can end in a shorter one, so the longest wins.
+ */
+function namedIn(words: string, rows: Row[], user: Principal, now: Date, quantity?: number) {
+  const about = rows.filter(({ r, d }) => words.includes(`${d.name} from ${r.name} at `)).map(row => facts(row, user, now, quantity));
+  const told = (d: (typeof about)[number]) =>
+    [` at ₹${d.total_inr.toLocaleString('en-IN')} in `, ` in ${d.eta_minutes} min`].filter(part => words.includes(part)).length;
+  return about.sort((a, b) => told(b) - told(a) || b.dish_name.length - a.dish_name.length)[0]?.dish_id;
 }
 
 // Two or three dishes offered together, such as "2 × Masala Dosa + 1 × Gulab Jamun".

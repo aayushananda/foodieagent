@@ -967,6 +967,10 @@
   mix-blend-mode: multiply;
   white-space: nowrap;
 }
+/* Chrome can keep a word hidden after its paper has come back, if the word is then written again. An open paper says that they show. */
+:is(.tw-slw, .tw-fmw):not(.off) .tw-pen {
+  visibility: visible;
+}
 .tw-dot .tw-pen {
   margin-bottom: -6px;
 }

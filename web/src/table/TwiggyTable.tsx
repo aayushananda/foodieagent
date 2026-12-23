@@ -9,7 +9,7 @@ import { calm, flood, flyLid, pencilAt, setDown, write } from './lib/motion.ts';
 import { Rest, useStable, useWarm } from './lib/rest.tsx';
 import { isPhone, useStage } from './lib/stage.ts';
 import { useBack } from './lib/useBack.ts';
-import { useCovered } from './lib/useCovered.ts';
+import { SHEET_FIRST, useCovered } from './lib/useCovered.ts';
 import { EXAMPLES, useExample } from './lib/useExample.ts';
 import { useLast } from './lib/useLast.ts';
 import { useSlots, type Wanted } from './lib/useSlots.ts';
@@ -54,7 +54,7 @@ export function TwiggyTable({ app: live, back = true }: Props) {
   const { scene } = live;
 
   // a screen that is being covered keeps its words, and food only changes under a lid
-  const cover = useCovered(live.genie.busy, live.dishes);
+  const cover = useCovered(live.genie.busy, live.dishes, scene);
   const dish = useLast(live.dish, !!live.dish);
   const order = useLast(live.order, !!live.order);
   const app: TwiggyApp = { ...live, dish, order, dishes: cover.dishes, genie: { ...live.genie, busy: cover.busy } };
@@ -239,6 +239,7 @@ export function TwiggyTable({ app: live, back = true }: Props) {
       inForce.price != null,
     ),
     billOut,
+    longWith: app.goesWith.slice(0, 3).some((d) => shortName(d.name).length > 21),
     card: { height: cardHeight, out: !!card },
   });
 
@@ -295,12 +296,14 @@ export function TwiggyTable({ app: live, back = true }: Props) {
     const b = before.current;
     before.current = { lids: lidsNow, scene };
     if (b.lids === lidsNow || stage.still) return;
-    const wait = b.scene === scene ? 0 : 160;
-    slots
-      .map((s, i) => ({ i, n: s.role.n }))
+    const wait = b.scene === scene ? 0 : SHEET_FIRST;
+    const flying = slots
+      .map((s, i) => ({ i, n: s.role.n, away: s.role.at === 'away' }))
       .filter(({ i }) => b.lids[i] !== lidsNow[i])
-      .sort((p, q) => p.n - q.n)
-      .forEach(({ i }, k) => flyLid(dabba(i), lids[i]!, wait + 55 * k));
+      .sort((p, q) => p.n - q.n);
+    // Those on their way out don't hold up the ones on show, whose food changes as soon as they should have landed.
+    for (const away of [false, true])
+      flying.filter((f) => f.away === away).forEach(({ i }, k) => flyLid(dabba(i), lids[i]!, wait + 55 * k));
   });
   const dabba = (i: number) => box.current?.querySelector(`[data-slot="${i}"]`) ?? null;
 

@@ -35,7 +35,7 @@ export type Call = { [K in Action]: { name: K; args: z.infer<(typeof parameters)
 // in the action and commerce layers, independent of the model's instructions.
 const descriptions: Record<Action,string> = {
   search_restaurants: 'Concrete requests only. Explicit filters only. Omit cuisine unless named. Diet uses veg_only or jain_only. Pick strict under_inr or inclusive max_price_inr.',
-  get_menu: 'price, labels (including allergies and suitability), hours, tomorrow or menu. For an option send topic and option only. Citywide hours need topic alone.',
+  get_menu: 'Dish cost uses topic price. Allergies and suitability use labels. Use hours for current hours and tomorrow for next-day openings even if open now. Citywide hours need topic alone. For displayed dishes use topic and numeric option only.',
   add_to_cart: 'Basket edits. add(option), replace(line,option), set(line,quantity), remove(line) to drop an item.',
   view_cart: 'Basket or line total.',
   preview_order: 'Review before ordering.',
@@ -118,10 +118,13 @@ export function makeRequest(f: Facts, error?: string): ModelRequest {
   // Keep trusted tool guidance in the system role, outside the customer data
   // and tool parameters. Catalog prose is excluded from all three.
   const guide = available.map(fn => fn.name + ' — ' + fn.description).join('\n');
+  const retry = error === 'INVALID_CALL'
+    ? '\nThe previous response failed tool validation. Use only the required fields and one target. For a failed menu lookup by option, pass the displayed dish name with topic instead.'
+    : '';
   const tools = available.map(({name,parameters}) => ({name,parameters}));
   for (const length of [240,100,48,20]) {
     data.lastSix = dialogue.slice(-6).map(([a,b]) => [a.slice(0,length),b.slice(0,length)]);
-    const req: ModelRequest = { system: system + '\n' + guide, functions: tools, intent: JSON.stringify(data) };
+    const req: ModelRequest = { system: system + '\n' + guide + retry, functions: tools, intent: JSON.stringify(data) };
     req.inputTokens = countTokens(JSON.stringify(groqPayload(req))) + 96;
     if (req.inputTokens <= 2500) return req;
   }

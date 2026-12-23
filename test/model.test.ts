@@ -353,3 +353,26 @@ test('planner separates choices from basket lines and only exposes usable empty-
   assert.ok(Object.hasOwn(editSchema(requests.at(-1)!).properties,'line'));
   assert.ok(requests.every(r=>r.inputTokens! <= 2500));
 });
+
+test('a rejected menu call can recover by name and next-day hours stay separate from current status', async t => {
+  const { Problem } = await import('../src/errors.ts');
+  const requests: ModelRequest[] = [];
+  const provider: Provider = {mode:'model',label:'Offline',async propose(request) {
+    requests.push(request);
+    if (requests.length === 1) return search;
+    if (requests.length === 2) throw new Problem('INVALID_CALL','No valid tool call.');
+    if (requests.length === 3) return get('price',{dish:'Meal A'});
+    return get('tomorrow');
+  }};
+  const h = await harness({ synthetic:true,provider });
+  t.after(h.cleanup);
+  await h.web.say('I would like dinner');
+  const result = await h.web.say('Price of the second dish please');
+  assert.equal(JSON.parse(requests[2]!.intent).error,'INVALID_CALL');
+  assert.notEqual(requests[1]!.system,requests[2]!.system);
+  assert.match(result.message!,/Meal A.*₹270/);
+  const opening = await h.web.say('Breakfast hours for the next day?');
+  assert.match(opening.message!,/tomorrow.*10:00/);
+  assert.equal(requests[3]!.system,requests[1]!.system);
+  assert.equal((await h.effects()).edits,0);
+});

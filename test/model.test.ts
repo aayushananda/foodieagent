@@ -330,3 +330,26 @@ test('a chat budget is scoped to the order while a chat exclusion carries forwar
   assert.equal(done.cap,500);
   assert.deepEqual(done.avoid,['peanut','dairy']);
 });
+
+test('planner separates choices from basket lines and only exposes usable empty-basket edit fields', async t => {
+  const { say, requests } = await setup(t);
+  await say('Dinner ideas please',search);
+  await say('Check the price of #2',get('price',{option:2}));
+  const empty = requests.at(-1)!;
+  const data = JSON.parse(empty.intent);
+  assert.equal(data.lastKitchen,null);
+  assert.deepEqual(data.options.map((d:{option:number})=>d.option),[1,2]);
+  assert.equal(data.options[1].dish,'Steamed Idli');
+  assert.ok(empty.functions.every(fn=>empty.system?.includes(fn.name)));
+  const editSchema = (req: ModelRequest) => req.functions.find(f=>f.name==='add_to_cart')!.parameters as {
+    properties:Record<string,unknown>; required:string[];
+  };
+  assert.ok(editSchema(empty).required.includes('option'));
+  assert.ok(!Object.hasOwn(editSchema(empty).properties,'line'));
+  const added = await say('Please put #2 in the basket',edit('add',{option:2}));
+  assert.equal(added.cart.total,270);
+  const full = await say('How much is my basket?', {name:'view_cart',args:{}});
+  assert.equal(full.cart.total,270);
+  assert.ok(Object.hasOwn(editSchema(requests.at(-1)!).properties,'line'));
+  assert.ok(requests.every(r=>r.inputTokens! <= 2500));
+});

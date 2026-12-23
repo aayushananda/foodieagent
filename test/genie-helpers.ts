@@ -9,7 +9,7 @@ import { testProvider } from '../scripts/test-provider.ts';
 import { WebClient } from '../scripts/web-client.ts';
 import { authenticate } from '../src/identity.ts';
 
-export async function harness(opts: { provider?: Provider; hooks?: Hooks; synthetic?: boolean; copy?: boolean; budget?: number; instant?: Date } = {}) {
+export async function harness(opts: { provider?: Provider; hooks?: Hooks; synthetic?: boolean; copy?: boolean; budget?: number; instant?: Date; clock?: () => Date } = {}) {
   const db = localPool('twiggy_test');
   const schema = 'case_' + randomUUID().replaceAll('-', '');
   if (opts.synthetic || opts.copy) {
@@ -35,7 +35,7 @@ export async function harness(opts: { provider?: Provider; hooks?: Hooks; synthe
     }
   }
   const instant = opts.instant ?? new Date('2026-12-21T19:30:00+05:30');
-  const { app, close } = createApp(db, async () => instant, opts.provider ?? testProvider, opts.hooks);
+  const { app, close } = createApp(db, async () => opts.clock?.() ?? instant, opts.provider ?? testProvider, opts.hooks);
   const server = app.listen(0, '127.0.0.1');
   await once(server, 'listening');
   const address = server.address();

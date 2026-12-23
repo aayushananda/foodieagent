@@ -1,12 +1,12 @@
 import { consumeGrant } from './authority.ts';
 import type { z } from 'zod';
 import type { Pool } from 'pg';
-import { editBasket, evaluate, readBasket } from './cart.ts';
+import { editBasket, evaluate, readBasket, requireEligible } from './cart.ts';
 import { menu, search } from './browse.ts';
 import { tools, type ToolName } from './contract.ts';
 import { transaction } from './db.ts';
 import { Problem } from './errors.ts';
-import { normalizeAllergens } from './profile.ts';
+import { normalizeAllergens, stricter, type Ask } from './profile.ts';
 import { lockProfile } from './identity.ts';
 import { orderStatus, place, preview } from './orders.ts';
 import { databaseClock, type Clock } from './policy.ts';
@@ -19,7 +19,8 @@ export class Commerce {
     this.clock = clock;
   }
 
-  async execute(name: ToolName, owner: string, input: unknown, grant?: string) {
+  // `ask` comes from the web app's own buttons and holds the limits for this ask only.
+  async execute(name: ToolName, owner: string, input: unknown, grant?: string, ask?: Ask) {
     const definition = tools[name];
     const parse = <T>(schema: z.ZodType<T>) => {
       const parsed = schema.safeParse(input);
@@ -31,7 +32,7 @@ export class Commerce {
       const guard = grant ? await consumeGrant(db, owner, grant, name, input) : {};
       const user = guard.exclusions?.length ? { ...profile,
         allergens: normalizeAllergens([...profile.allergens, ...guard.exclusions]),
-      } : profile;
+      } : ask ? stricter(profile, ask) : profile;
       const run = async () => {
         switch (name) {
           case 'search_restaurants':
@@ -42,9 +43,12 @@ export class Commerce {
             parse(tools[name].inputSchema);
             return (await evaluate(db, this.clock, profile, await readBasket(db, owner))).cart;
           case 'add_to_cart':
-            return editBasket(db, this.clock, user, parse(tools[name].inputSchema), guard);
+            return editBasket(db, this.clock, user, parse(tools[name].inputSchema), ask ? { direct: true } : guard);
           case 'preview_order': {
-            const quote = await preview(db, this.clock, user, parse(tools[name].inputSchema), !!grant);
+            const constraints = parse(tools[name].inputSchema);
+            // The quote keeps the customer's real profile, so this ask is checked on its own first.
+            if (ask) requireEligible(await evaluate(db, this.clock, user, await readBasket(db, owner), constraints), true);
+            const quote = await preview(db, this.clock, ask ? profile : user, constraints, !!grant);
             if (quote.lines.some(line => line.spice_level < (guard.min_spice ?? 0) ||
                 line.spice_level > (guard.max_spice ?? 5))) {
               throw new Problem('SPICE_CONFLICT', 'Spice level outside request.');
@@ -52,7 +56,7 @@ export class Commerce {
             return quote;
           }
           case 'place_order':
-            return place(db, this.clock, user, parse(tools[name].inputSchema), !!grant);
+            return place(db, this.clock, ask ? profile : user, parse(tools[name].inputSchema), !!grant);
           case 'track_order':
           case 'cancel_order':
             return orderStatus(db, this.clock, owner, parse(tools[name].inputSchema).order_id,

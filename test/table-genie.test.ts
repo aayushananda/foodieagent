@@ -1,0 +1,169 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { testProvider } from '../scripts/test-provider.ts';
+import { Problem } from '../src/errors.ts';
+import { disabled, type Provider } from '../src/genie/provider.ts';
+import type { Laid } from '../src/table/lay.ts';
+import type { Tray } from '../src/table/shapes.ts';
+import { nothing, open, six, type Me } from './table-helpers.ts';
+
+test('Genie answers about the dishes and limits that are on the table, and says where to go next', async t => {
+  let asked = 0;
+  const counted: Provider = { ...testProvider, propose(...args) { asked++; return testProvider.propose(...args); } };
+  const { app } = await open(t, { provider: counted });
+  const { events, answer } = await app.ask('something spicy under 300 without dairy', { fresh: true });
+  assert.deepEqual([...new Set(events.map(e => e.name))], ['step', 'answer']);
+  assert.deepEqual(events.filter(e => e.name === 'step').map(e => e.data.tool), ['view_cart', null, 'search_restaurants']);
+  assert.deepEqual(answer.steps, [{ tool: 'view_cart', ok: true }, { tool: 'search_restaurants', ok: true }]);
+  assert.deepEqual([answer.lead, answer.limits], ['results', { price: 300, minutes: null, taste: 'spicy', diet: 'any', avoid: ['dairy'] }]);
+  assert.ok(six(answer.table!).every(d => d.price <= 300 && d.spice >= 3 && !d.allergens.includes('dairy')));
+
+  // They turn the budget down by hand and see other dishes. "The second one" is the second one they see.
+  const limits = { ...answer.limits, price: 200 };
+  const table = six(await app.search(limits));
+  const shown = [table[1]!, table[0]!, ...table.slice(2)].map(d => d.id);
+  const added = (await app.ask('add the second one', { limits, topic: answer.topic, shown })).answer;
+  assert.deepEqual([added.lead, added.cart.lines.map(l => [l.dish.id, l.quantity])], ['bill', [[table[0]!.id, 1]]]);
+  assert.equal(added.limits.price, 200);
+  assert.match(added.says, /Reply yes to place this order/);
+
+  // A change made by hand in between withdraws Genie's question. Without one, "yes" is an answer to it.
+  await app.order(table[0]!.id, 2);
+  const late = (await app.ask('yes', { limits, topic: answer.topic, shown })).answer;
+  assert.deepEqual([late.orders, late.lead], [[], null]);
+  const again = (await app.ask('review my basket', { limits, topic: answer.topic, shown })).answer;
+  const over = table[0]!.price * 2 > 200;
+  assert.equal(again.lead, over ? null : 'bill');
+  const roomy = { ...limits, price: 5000 };
+  assert.equal((await app.ask('review my basket', { limits: roomy, topic: answer.topic, shown })).answer.lead, 'bill');
+  const placed = (await app.ask('yes', { limits: roomy, topic: answer.topic, shown })).answer;
+  assert.deepEqual([placed.lead, placed.orders.length, placed.order], ['tracking', 1, placed.orders[0]!.id]);
+  assert.ok(asked > 0);
+
+  const where = (await app.ask('where is my order?', { limits: roomy })).answer;
+  assert.deepEqual([where.lead, where.order], ['tracking', placed.order]);
+  const words = (await app.ask('hello', { limits: roomy })).answer;
+  assert.deepEqual([words.lead, words.table, words.failure], [null, null, null]);
+  const { me } = await app.start();
+  assert.equal(me.talk.words[0], words.says);
+  assert.deepEqual(me.talk.avoid, ['dairy'], 'an allergy outlives a reload');
+});
+
+test('orders placed with a button can be asked about, and a second yes in words still needs a review', async t => {
+  const { app } = await open(t);
+  const { dishes } = await app.search();
+  await app.order(dishes[0]!.id, 1);
+  const { order } = await app.place((await app.review()).review);
+  const where = (await app.ask('where is my order')).answer;
+  assert.deepEqual([where.lead, where.order], ['tracking', order]);
+  assert.match(where.says, new RegExp(dishes[0]!.kitchen));
+  const sure = (await app.ask('cancel my order')).answer;
+  assert.deepEqual([sure.lead, sure.order, sure.orders[0]!.status], ['tracking', order, 'PLACED']);
+  const gone = (await app.ask('yes')).answer;
+  assert.deepEqual([gone.lead, gone.orders[0]!.status], [null, 'CANCELLED']);
+});
+
+test('a kitchen by name, a dish that fits nothing, more of the same, and two dishes at once', async t => {
+  const { app } = await open(t);
+  const place = (await app.ask('paneer from Tadka Cafe 73', { fresh: true })).answer;
+  assert.deepEqual([place.lead, place.table?.kitchen?.name, place.kitchen], ['results', 'Tadka Cafe 73', place.table?.kitchen?.id]);
+  const { fixed, dishes } = place.table!;
+  assert.ok(fixed > 0 && dishes.slice(0, fixed).every(d => /paneer/i.test(d.name)));
+  assert.equal(dishes.length, 25);
+
+  const none = (await app.ask('kadai paneer under 50', { fresh: true })).answer;
+  assert.equal(none.lead, 'results');
+  assert.ok(none.says.includes(none.table!.dishes[0]!.name + ' from ' + none.table!.dishes[0]!.kitchen), none.says);
+  assert.equal(none.table!.named, none.table!.dishes[0]!.id);
+  assert.deepEqual([none.limits.price, none.topic], [50, { query: 'kadai paneer' }]);
+
+  const first = (await app.ask('something spicy', { fresh: true })).answer;
+  const shown = six(first.table!).map(d => d.id);
+  const more = (await app.ask('show more', { limits: first.limits, topic: first.topic, shown })).answer;
+  assert.equal(more.lead, 'results');
+  assert.ok(six(more.table!).every(d => !shown.includes(d.id) && d.spice >= 3));
+
+  const both = (await app.ask('2 dosas and 1 gulab jamun', { fresh: true })).answer;
+  assert.match(both.says, /full combination|options|one option/);
+  const pair = (await app.ask('2 gulab jamun and 1 rasmalai', { fresh: true })).answer;
+  assert.ok(pair.sets.length > 0, pair.says);
+  const bill = (await app.ask('add the first one', { limits: pair.limits, topic: pair.topic, shown: six(pair.table!).map(d => d.id) })).answer;
+  assert.deepEqual([bill.lead, bill.cart.total, bill.cart.lines.length], ['bill', pair.sets[0]!.total, 2]);
+  const reset = (await app.ask('start over', { limits: { ...first.limits, avoid: ['soy'] }, topic: first.topic, shown })).answer;
+  assert.deepEqual([reset.lead, reset.limits, reset.topic], ['results', { ...nothing, avoid: ['soy'] }, {}]);
+});
+
+test('an allergy the labels cannot answer blocks every way to order', async t => {
+  const { app } = await open(t);
+  const { dishes } = await app.search();
+  await app.order(dishes[0]!.id, 1);
+  const told = (await app.ask("I'm allergic to sesame")).answer;
+  assert.deepEqual(told.limits.avoid, ['unverified_exclusion']);
+  assert.deepEqual((await app.search(told.limits)).dishes, []);
+  assert.equal((await app.order(dishes[0]!.id, 2, { avoid: told.limits.avoid })).refused.code, 'MISSING_ALLERGEN_EVIDENCE');
+  assert.equal((await app.review(told.limits)).refused.code, 'MISSING_ALLERGEN_EVIDENCE');
+});
+
+test('without Genie, or when Genie has said enough today, only words are missing', async t => {
+  let error: Error = new Error('timeout');
+  const broken: Provider = { label: 'Broken', async propose() { throw error; } };
+  const { app } = await open(t, { provider: broken });
+  const { limits, ...said } = (await app.ask('something spicy under 300 without dairy', { fresh: true })).answer;
+  // Nothing was searched, so only the allergy is kept.
+  assert.deepEqual([said.failure, said.lead, said.table, limits], ['silent', null, null, { ...nothing, avoid: ['dairy'] }]);
+  error = new Problem('PROVIDER_UNAVAILABLE', 'Pilot allowance unavailable.');
+  assert.equal((await app.ask('dosa')).answer.failure, 'used-up');
+
+  const off = await open(t, { provider: disabled });
+  assert.equal((await off.app.ask('dosa')).answer.failure, 'off');
+  const { dishes } = await off.app.search();
+  await off.app.order(dishes[0]!.id, 1);
+  const placed = await off.app.place((await off.app.review()).review);
+  assert.equal(placed.orders[0]!.status, 'PLACED');
+  // Finding an order needs no model.
+  assert.equal((await off.app.ask('where is my order')).answer.lead, 'tracking');
+});
+
+test('something new stops the answer before it, and leaving stops it too', async t => {
+  let release!: () => void;
+  let waiting!: () => void;
+  let held = false;
+  const slow: Provider = { ...testProvider, async propose(...args) {
+    if (held) {
+      waiting();
+      await new Promise<void>(resolve => { release = resolve; });
+    }
+    return testProvider.propose(...args);
+  } };
+  const { app, db } = await open(t, { provider: slow });
+  const { dishes } = await app.search();
+  const shown = six({ dishes } as Laid).map(d => d.id);
+  const hold = () => { held = true; return new Promise<void>(resolve => { waiting = resolve; }); };
+
+  const ready = hold();
+  const old = app.ask('add the first one', { shown });
+  await ready;
+  held = false;
+  const next = (await app.ask('something spicy', { shown })).answer;
+  release();
+  assert.equal((await old).problem, 'STALE_TURN');
+  assert.deepEqual([next.lead, next.cart.lines], ['results', []]);
+
+  // They leave while Genie is thinking. Stopping also reports what the order looks like now.
+  const away = new AbortController();
+  const again = hold();
+  const left = app.ask('add the first one', { shown }, away.signal).catch(() => null);
+  await again;
+  held = false;
+  away.abort();
+  const now = await app.call<Me>('stop', {});
+  release();
+  await left;
+  assert.deepEqual(now.cart.lines, []);
+  await new Promise(resolve => setTimeout(resolve, 300));
+  assert.deepEqual((await app.call<Tray>('cart')).lines, []);
+  const { rows } = await db.query("SELECT count(*)::int AS n FROM conversations WHERE state->>'busy'='true' AND updated_at > now() - interval '5 seconds'");
+  assert.ok(rows[0].n <= 1);
+  await app.start();
+  assert.equal((await app.ask('something sweet')).answer.lead, 'results');
+});

@@ -137,8 +137,11 @@ export async function editBasket(db: PoolClient, clock: Clock, user: Principal, 
   for (const item of input.additional_items ?? []) next = propose(next, item);
   const state = await evaluate(db, clock, user, { ...previous, lines: next, revision: previous.revision + 1 }, guard.constraints);
   // Allow removal of unsafe lines after a policy change, even when another line is still held.
-  if (input.operation !== 'remove') {
-    requireEligible(state, !!guard.bound);
+  // Lowering a quantity is a smaller removal. The review and the order still check everything.
+  const before = previous.lines.find(line => line.line_id === input.line_id);
+  const lower = guard.direct && input.operation === 'set' && !!before && input.quantity! < before.quantity;
+  if (input.operation !== 'remove' && !lower) {
+    requireEligible(state, !!guard.bound || guard.direct);
     if (state.cart.lines.some(line => line.spice_level < (guard.min_spice ?? 0) ||
         line.spice_level > (guard.max_spice ?? 5))) throw new Problem('SPICE_CONFLICT', 'Spice level outside request.');
   }

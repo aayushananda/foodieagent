@@ -1,4 +1,4 @@
-import express, { type ErrorRequestHandler, type RequestHandler } from 'express';
+import express, { type ErrorRequestHandler, type Request, type RequestHandler } from 'express';
 import type { Pool } from 'pg';
 import { Commerce } from './commerce.ts';
 import type { Clock } from './policy.ts';
@@ -15,6 +15,7 @@ import { Conversations } from './genie/store.ts';
 import { disabled, type Provider } from './genie/provider.ts';
 import { chatRoutes } from './genie/routes.ts';
 import type { Hooks } from './genie/client.ts';
+import { tableRoutes } from './table/routes.ts';
 
 function renderSite(value: string | undefined) {
   if (value === undefined) return;
@@ -77,20 +78,23 @@ export function createApp(db: Pool, clock?: Clock, provider: Provider = disabled
     res.status(200).json(res.locals.web ? { signed_in: true } : result);
   });
 
+  const signedIn = (req: Request) => {
+    const token = /(?:^|; *)twiggy_session=([a-zA-Z0-9_-]{43})(?:;|$)/.exec(req.headers.cookie ?? '')?.[1];
+    return token && !req.headersDistinct.authorization ? authenticate(db, 'Bearer ' + token, true) : null;
+  };
   const authorize: RequestHandler = async (req, res, next) => {
     const header = req.headersDistinct.authorization;
     // Use the registered route even when Express accepts a trailing slash or alternate case.
     const route: string = req.route.path;
-    const webRoute = route.startsWith('/api/genie') || ['/api/profile','/api/auth/logout'].includes(route);
-    const cookieToken = /(?:^|; *)twiggy_session=([a-zA-Z0-9_-]{43})(?:;|$)/.exec(req.headers.cookie ?? '')?.[1];
+    const webOnly = route.startsWith('/api/genie') || route.startsWith('/api/table/');
+    const webRoute = webOnly || ['/api/profile','/api/auth/logout'].includes(route);
     const browser = webRoute && (res.locals.web || route === '/api/genie/progress');
-    const verified = browser ? cookieToken && !header && await authenticate(db, 'Bearer ' + cookieToken, true)
-      : header?.length === 1 && await authenticate(db, header[0]);
+    const verified = browser ? await signedIn(req) : header?.length === 1 && await authenticate(db, header[0]);
     if (!verified) {
       res.set('WWW-Authenticate', 'Bearer realm="twiggy"').status(401).json({ code: 'UNAUTHORIZED' });
       return;
     }
-    if ((webRoute && verified.grant) || (route.startsWith('/api/genie') && !browser)) {
+    if ((webRoute && verified.grant) || (webOnly && !browser)) {
       res.status(403).json({ code: 'FORBIDDEN' });
       return;
     }
@@ -102,6 +106,12 @@ export function createApp(db: Pool, clock?: Clock, provider: Provider = disabled
       token: verified.token, clientId: 'twiggy', scopes: ['commerce'],
       extra: { owner: verified.principal.id, grant: verified.grant },
     } });
+    next();
+  };
+  // The opening works without an account, so not being signed in is no error here.
+  const visitor: RequestHandler = async (req, res, next) => {
+    const verified = res.locals.web && await signedIn(req);
+    if (verified) res.locals.principal = verified.principal;
     next();
   };
   app.post('/api/auth/logout', authorize, async (_req, res) => {
@@ -116,6 +126,7 @@ export function createApp(db: Pool, clock?: Clock, provider: Provider = disabled
     res.json(await updateProfile(db, res.locals.principal.id, updateRequest.parse(req.body)));
   });
   const stopTracking = chatRoutes(app, authorize, json, new Controller(new Conversations(db), provider, hooks));
+  const stopStreams = tableRoutes(app, authorize, visitor, json, commerce, provider, hooks);
   app.all('/mcp', authorize, (req, res) => mcp.handle(req, res));
   for (const name of Object.keys(tools) as ToolName[]) {
     app.post('/api/' + name, authorize, json, async (req, res) => {
@@ -143,6 +154,7 @@ export function createApp(db: Pool, clock?: Clock, provider: Provider = disabled
   app.use(errors);
   return { app, async close() {
     stopTracking();
+    stopStreams();
     await mcp.close();
   } };
 }

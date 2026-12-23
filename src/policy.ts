@@ -18,6 +18,15 @@ export function isOpen(r: Pick<Restaurant, 'is_open' | 'open_hours'>, now: Date)
   return start <= end ? time >= start && time < end : time >= start || time < end;
 }
 
+/** The moment the first of these closed kitchens opens again. Null when none of them will. */
+export function nextOpening(kitchens: Pick<Restaurant, 'is_open' | 'open_hours'>[], now: Date) {
+  const minutes = (time: string) => Number(time.slice(0, 2)) * 60 + Number(time.slice(3, 5));
+  const passed = minutes(indiaTime.format(now));
+  const waits = kitchens.filter(r => r.is_open).map(r => (minutes(r.open_hours) - passed + 1440) % 1440);
+  // Whole minutes on the clock, because India's offset has no odd seconds.
+  return waits.length ? new Date(Math.floor(now.getTime() / 60_000) * 60_000 + Math.min(...waits) * 60_000) : null;
+}
+
 export function distanceKm(a: Point, b: Point) {
   const rad = Math.PI / 180;
   const h = Math.sin((b.lat - a.lat) * rad / 2) ** 2 +

@@ -1,0 +1,228 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { testProvider } from '../scripts/test-provider.ts';
+import { WebClient } from '../scripts/web-client.ts';
+import type { Provider } from '../src/genie/provider.ts';
+import type { Laid } from '../src/table/lay.ts';
+import type { Plate, Receipt, Tray } from '../src/table/shapes.ts';
+import { evening, kinds, nothing, open, page, six, type Refused } from './table-helpers.ts';
+
+test('only the signed-in browser itself can use the table, and a visitor can still start', async t => {
+  const { web, port } = await open(t);
+  const visitor = new WebClient(port);
+  const first = await page(visitor).start();
+  assert.equal(first.me, null);
+  assert.deepEqual(first.allergens, ['dairy','egg','gluten','peanut','shellfish','soy','tree_nut']);
+  const token = web.cookie.split('=')[1]!;
+  const routes = [['search', {}], ['menu/R001'], ['cart'], ['cart', {}], ['review', {}], ['place', {}], ['orders'], ['cancel', {}],
+    ['orders/live'], ['ask', {}], ['stop', {}]] as const;
+  for (const [path, data] of routes) {
+    const method = data ? 'POST' : 'GET';
+    const body = data && JSON.stringify(data);
+    const json = { 'Content-Type': 'application/json' };
+    assert.equal((await visitor.request('table/' + path, data)).status, 401, path);
+    // A token meant for programs, a cookie without the page's own header, and another site.
+    for (const [headers, status] of [
+      [{ Authorization: 'Bearer ' + token }, 401], [{ Cookie: web.cookie }, 401],
+      [{ Cookie: web.cookie, 'X-Twiggy-Web': '1', Origin: 'https://example.test' }, 403],
+    ] as const) assert.equal((await fetch(web.origin + '/api/table/' + path, { method, body, headers: { ...json, ...headers } })).status, status, path);
+  }
+  const issued = await fetch(web.origin + '/api/eval/token', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ diet: 'nonveg', allergens: [], city: 'Bengaluru' }) });
+  const program = (await issued.json()).token;
+  assert.equal((await fetch(web.origin + '/api/table/cart', { headers: { Authorization: 'Bearer ' + program } })).status, 403);
+  for (const wrong of [{ limits: nothing }, { limits: { ...nothing, diet: 'carnivore' }, topic: {} }, { limits: nothing, topic: {}, extra: 1 }]) {
+    assert.equal((await web.request('table/search', wrong)).status, 400);
+  }
+});
+
+test('starting shows who is there, their order, their orders and what Genie said, but no raw identity', async t => {
+  const { web, app, owner } = await open(t);
+  const { me } = await app.start();
+  assert.equal(me.person.address, '12 Sample Street');
+  assert.equal(me.person.city, 'Bengaluru');
+  assert.match(me.person.key, /^[\w-]{16}$/);
+  assert.deepEqual([me.cart.lines, me.cart.total, me.orders, me.talk.words, me.talk.avoid], [[], 0, [], [], []]);
+  const all = JSON.stringify(me);
+  for (const secret of [owner, web.cookie.split('=')[1]!, '@example.test', 'location', 'lat']) assert.ok(!all.includes(secret), secret);
+});
+
+test('six different dishes stand on the table, the rest are near misses, and no answer is ever large', async t => {
+  const { app } = await open(t);
+  const everything = await app.search();
+  assert.equal(everything.dishes.length, 30);
+  assert.equal(everything.checked, 500);
+  assert.equal(everything.next, 30);
+  for (let at = 0; at < 30; at += 6) {
+    const table = everything.dishes.slice(at, at + 6);
+    assert.equal(kinds(table).size, 6);
+    for (const kitchen of new Set(table.map(d => d.kitchen_id))) assert.ok(table.filter(d => d.kitchen_id === kitchen).length <= 2);
+  }
+  const later = await app.search({}, { offset: 30 });
+  assert.equal(new Set([...everything.dishes, ...later.dishes].map(d => d.id)).size, 60);
+  assert.deepEqual(Object.keys(everything.dishes[0]!).sort(),
+    ['allergens','cuisine','id','jain','kitchen','kitchen_id','mark','minutes','name','price','rating','spice']);
+
+  const cheap = await app.search({ price: 100, taste: 'spicy', avoid: ['dairy'], diet: 'eggetarian' });
+  const fits = (d: Plate) => d.price <= 100 && d.spice >= 3;
+  assert.equal(cheap.dishes.length, 6);
+  assert.ok(cheap.dishes.some(d => !fits(d)));
+  assert.ok(cheap.dishes.every((d, i) => !fits(d) || i === 0 || fits(cheap.dishes[i - 1]!)), 'the ones that fit come first');
+  assert.ok(cheap.dishes.every(d => !d.allergens.includes('dairy') && d.mark !== 'nonveg'), 'a near miss never breaks a diet or an allergy');
+  // Everything a real search returns for the same limits is allowed here, and nothing else counts as a fit.
+  const sweet = await app.search({ taste: 'sweet', price: 200, minutes: 30 });
+  assert.ok(six(sweet).every(d => d.cuisine === 'Desserts' && d.price <= 200 && d.minutes <= 30));
+});
+
+test('their standing limits hold in every search, whatever the page asks for', async t => {
+  const { app } = await open(t, { profile: { diet: 'jain', allergens: ['peanut','dairy'], budget: 200 } });
+  const { dishes } = await app.search();
+  assert.ok(dishes.length > 0);
+  assert.ok(dishes.every(d => d.jain && d.mark === 'veg' && !d.allergens.includes('peanut') && !d.allergens.includes('dairy')));
+  assert.ok(dishes[0]!.price <= 200);
+});
+
+test('at night the table can still be looked at, and says when the kitchens open', async t => {
+  const night = Date.parse('2026-12-22T03:12:45+05:30');
+  const { app } = await open(t, { clock: () => new Date(night) });
+  const { dishes, closed, opens } = await app.search({ price: 300 });
+  assert.equal(six({ dishes } as Laid).length, 6);
+  assert.deepEqual([closed, opens], [true, '2026-12-22T04:30:00.000Z']);
+  const menu = await app.call<Laid>('menu/' + dishes[0]!.kitchen_id);
+  assert.deepEqual([menu.closed, menu.opens], [true, '2026-12-22T04:30:00.000Z']);
+  assert.equal((await app.order(dishes[0]!.id, 1)).refused.code, 'RESTAURANT_CLOSED');
+});
+
+test('a kitchen shows its whole menu', async t => {
+  const { app } = await open(t);
+  const { dishes: [dish] } = await app.search();
+  const menu = await app.call<Laid>('menu/' + dish!.kitchen_id);
+  assert.equal(menu.dishes.length, 25);
+  assert.deepEqual([menu.kitchen, menu.fixed, menu.closed], [{ id: dish!.kitchen_id, name: dish!.kitchen }, 0, false]);
+  assert.deepEqual(menu.dishes.find(d => d.id === dish!.id), dish);
+  assert.equal((await app.call<Refused>('menu/R999')).refused.code, 'RESTAURANT_NOT_FOUND');
+});
+
+test('the order takes final quantities, keeps the newest dish last, and changes kitchens only when told to', async t => {
+  const { app } = await open(t);
+  const { dishes } = await app.search();
+  const { dishes: [a, b, c] } = await app.call<Laid>('menu/' + dishes[0]!.kitchen_id);
+  await app.order(b!.id, 1);
+  await app.order(c!.id, 2);
+  const three = await app.order(a!.id, 1);
+  assert.deepEqual(three.lines.map(l => [l.dish.id, l.quantity]), [[b!.id, 1], [c!.id, 2], [a!.id, 1]]);
+  assert.equal(three.total, b!.price + 2 * c!.price + a!.price);
+  assert.match(three.number, /^[0-9A-F]{4}$/);
+  const once = await app.order(b!.id, 5);
+  const twice = await app.order(b!.id, 5);
+  assert.deepEqual(twice, once);
+  assert.equal(twice.lines[0]!.quantity, 5);
+  assert.deepEqual((await app.order(c!.id, 0)).lines.map(l => l.dish.id), [b!.id, a!.id]);
+
+  const other = dishes.find(d => d.kitchen_id !== a!.kitchen_id)!;
+  assert.equal((await app.order(other.id, 1)).refused.code, 'MULTIPLE_RESTAURANTS');
+  assert.equal((await app.call<Tray>('cart')).lines.length, 2);
+  const moved = await app.order(other.id, 1, { swap: true });
+  assert.deepEqual([moved.kitchen, moved.lines.length], [other.kitchen, 1]);
+  assert.equal((await app.order('D9999', 1)).refused.code, 'DISH_NOT_FOUND');
+});
+
+test('an allergen they avoid cannot be added or ordered, whoever was told about it', async t => {
+  const { app, web } = await open(t);
+  const { dishes } = await app.search();
+  const { dishes: dish } = await app.call<Laid>('menu/' + dishes.find(d => d.allergens.includes('dairy'))!.kitchen_id);
+  const dairy = dish.find(d => d.allergens.includes('dairy'))!;
+  // This ask only
+  const no = await app.order(dairy.id, 1, { avoid: ['dairy'] });
+  assert.deepEqual([no.refused.code, no.refused.conflicting_allergens], ['ALLERGEN_CONFLICT', ['dairy']]);
+  // Something is on the bill, and then they say it to Genie
+  assert.equal((await app.order(dairy.id, 2)).lines.length, 1);
+  const old = page(web);
+  await old.start();
+  const told = await app.ask("I'm allergic to dairy");
+  assert.deepEqual(told.answer.limits.avoid, ['dairy']);
+  assert.equal(told.answer.lead, null);
+  // A second window hasn't heard about it yet. The server has.
+  assert.equal((await old.review()).refused.code, 'ALLERGEN_CONFLICT');
+  assert.equal((await old.order(dairy.id, 3)).refused.code, 'ALLERGEN_CONFLICT');
+  assert.equal((await app.review({ avoid: ['dairy'] })).refused.code, 'ALLERGEN_CONFLICT');
+  // Less of it is always allowed, and so is none of it.
+  assert.equal((await app.order(dairy.id, 1, { avoid: ['dairy'] })).lines[0]!.quantity, 1);
+  assert.deepEqual((await app.order(dairy.id, 0, { avoid: ['dairy'] })).lines, []);
+  // Saved to the account, it holds without the page saying anything.
+  const saved = await fetch(web.origin + '/api/profile', { method: 'PATCH', body: JSON.stringify({ allergens: ['dairy'] }),
+    headers: { 'Content-Type': 'application/json', 'X-Twiggy-Web': '1', Origin: web.origin, Cookie: web.cookie } });
+  assert.equal(saved.status, 200);
+  assert.equal((await app.order(dairy.id, 1)).refused.code, 'ALLERGEN_CONFLICT');
+});
+
+test('this ask can only be stricter than the account, also for a diet', async t => {
+  const { app } = await open(t);
+  const { dishes } = await app.search();
+  const meat = dishes.find(d => d.mark === 'nonveg')!;
+  for (const diet of ['eggetarian','vegetarian','jain']) assert.equal((await app.order(meat.id, 1, { diet })).refused.code, 'DIET_CONFLICT');
+  assert.equal((await app.order(meat.id, 1)).lines.length, 1);
+  for (const diet of ['eggetarian','vegetarian','jain'] as const) assert.equal((await app.review({ diet })).refused.code, 'DIET_CONFLICT');
+  assert.ok((await app.review()).review);
+});
+
+test('a review belongs to one version of the order, runs out, and places at most one order', async t => {
+  let now = evening;
+  const { app, web, db } = await open(t, { clock: () => new Date(now) });
+  const { dishes: [dish] } = await app.search();
+  assert.equal((await app.review()).refused.code, 'EMPTY_CART');
+  await app.order(dish!.id, 1);
+  const first = await app.review({ price: 5000, minutes: 120 });
+  assert.deepEqual([first.total, first.minutes, first.lasts], [dish!.price, dish!.minutes, 300_000]);
+  assert.equal((await app.review({ price: dish!.price - 1 })).refused.code, 'BUDGET_EXCEEDED');
+  assert.equal((await app.review({ minutes: dish!.minutes - 1 })).refused.code, 'ETA_EXCEEDED');
+  await app.order(dish!.id, 2);
+  assert.equal((await app.place(first.review)).refused.code, 'STALE_PREVIEW');
+  const second = await app.review();
+  now += 300_000;
+  assert.equal((await app.place(second.review)).refused.code, 'EXPIRED_CONFIRMATION');
+  const third = await app.review();
+  const presses = await Promise.all([1, 2, 3].map(() => app.place(third.review)));
+  assert.equal(new Set(presses.map(p => p.order)).size, 1);
+  assert.equal(presses[0]!.orders[0]!.review, third.review);
+  assert.deepEqual(presses[0]!.orders[0]!.lines.map(l => [l.dish.id, l.quantity]), [[dish!.id, 2]]);
+  assert.deepEqual((await app.call<Tray>('cart')).lines, []);
+  assert.equal((await app.place('00000000-0000-4000-8000-000000000000')).refused.code, 'INVALID_CONFIRMATION');
+  // Nobody else can place or see it.
+  const other = new WebClient(Number(new URL(web.origin).port));
+  await other.signup();
+  assert.equal((await page(other).place(third.review)).refused.code, 'INVALID_CONFIRMATION');
+  assert.deepEqual(await page(other).call('orders'), []);
+  assert.equal((await page(other).call<Refused>('cancel', { order: presses[0]!.order })).refused.code, 'ORDER_NOT_FOUND');
+  assert.equal((await db.query('SELECT count(*)::int AS n FROM orders WHERE confirmation_id=$1', [third.review])).rows[0].n, 1);
+});
+
+test('more than two thousand rupees needs a second yes for that exact amount', async t => {
+  const { app } = await open(t);
+  const { dishes } = await app.search();
+  const dish = dishes.reduce((a, b) => a.price > b.price ? a : b);
+  await app.order(dish.id, Math.floor(2000 / dish.price) + 1);
+  const { review, total } = await app.review();
+  assert.ok(total > 2000);
+  const first = await app.place(review);
+  assert.deepEqual([first.order, first.again?.total], [undefined, total]);
+  assert.deepEqual(await app.call('orders'), []);
+  assert.equal((await app.place(review, { ...first.again!, total: total - 1 })).refused.code, 'INVALID_ACKNOWLEDGEMENT');
+  assert.equal((await app.place(review, first.again)).orders.length, 1);
+});
+
+test('a whole order made with buttons never asks the model', async t => {
+  let asked = 0;
+  const counted: Provider = { ...testProvider, propose(...args) { asked++; return testProvider.propose(...args); } };
+  const { app } = await open(t, { provider: counted });
+  const { dishes } = await app.search();
+  const { dishes: [dish, other] } = await app.call<Laid>('menu/' + dishes[0]!.kitchen_id);
+  await app.order(dish!.id, 1);
+  await app.order(other!.id, 1);
+  await app.order(dish!.id, 3);
+  const { order } = await app.place((await app.review({ price: 5000 })).review);
+  assert.equal((await app.call<Receipt[]>('orders'))[0]!.id, order);
+  await app.call('cancel', { order });
+  await app.call('stop', {});
+  assert.equal(asked, 0);
+});

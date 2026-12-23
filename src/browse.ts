@@ -7,13 +7,17 @@ import { kitchenFacts, mealFacts, policy, type Clock } from './policy.ts';
 import type { Principal } from './profile.ts';
 import { normalize } from './units.ts';
 
-type Row = { r: Restaurant; d: Dish };
+export type Row = { r: Restaurant; d: Dish };
 
-export async function search(db: PoolClient, clock: Clock, user: Principal, input: SearchInput, guard: Guard = {}) {
+export async function cityDishes(db: PoolClient, city: string) {
   const { rows } = await db.query<Row>(`
     SELECT row_to_json(r) AS r, row_to_json(d) AS d FROM restaurants r
-    JOIN dishes d ON d.restaurant_id=r.id WHERE r.city=$1`, [user.city]);
-  return qualify(rows, user, input, await clock(db), guard);
+    JOIN dishes d ON d.restaurant_id=r.id WHERE r.city=$1`, [city]);
+  return rows;
+}
+
+export async function search(db: PoolClient, clock: Clock, user: Principal, input: SearchInput, guard: Guard = {}) {
+  return qualify(await cityDishes(db, user.city), user, input, await clock(db), guard);
 }
 
 export function qualify(rows: Row[], user: Principal, input: SearchInput, now: Date, guard: Guard = {}) {

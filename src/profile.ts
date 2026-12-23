@@ -44,6 +44,16 @@ export function normalizeAllergens(labels: string[]) {
   }))].sort();
 }
 
+// What a customer asks for once can only add to the limits in their profile, never loosen them.
+const strictness = { nonveg: 0, eggetarian: 1, veg: 2, jain: 3 };
+export type Ask = { diet: Principal['diet']; allergens: string[] };
+export function stricter(user: Principal, ask: Ask): Principal {
+  return {
+    ...user, allergens: normalizeAllergens([...user.allergens, ...ask.allergens]),
+    diet: strictness[ask.diet] > strictness[user.diet] ? ask.diet : user.diet,
+  };
+}
+
 export function publicProfile(user: Principal) {
   return {
     diet: user.diet, allergens: user.allergens, city: user.city, budget: user.budget_paise === null ? null : user.budget_paise / 100,

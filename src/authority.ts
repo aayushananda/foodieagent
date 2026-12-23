@@ -11,6 +11,8 @@ export type Guard = {
   diagnoseEmpty?: boolean; explainAllergens?: boolean; dishQuery?: boolean;
   bound?: Bound; constraints?: Constraints; recover?: boolean;
   min_spice?: number; max_spice?: number;
+  // The web app's own buttons. Name the allergens in a refusal, and let a quantity go down at any time.
+  direct?: boolean;
 };
 
 // Check again under the commerce owner lock. An issued permission is specific to

@@ -26,6 +26,8 @@ interface Props {
   /** Genie is looking, so nobody knows yet what will be in here. */
   hush: boolean;
   reachable: boolean;
+  /** Which one it is, counted from the left. Below zero while it waits off the edge. */
+  place: number;
   why: string;
   nameWidth: number;
   smallName: boolean;
@@ -47,7 +49,8 @@ export const Dabba = memo(function Dabba(p: Props) {
   // the large picture starts loading when a finger or pointer arrives, before the press is finished
   const soon = () => dish && preload([`${dish.picture}-l`]);
   return (
-    <li>
+    // one that waits off the edge isn't there for a screen reader either, and Tab goes from left to right where a browser can do that
+    <li inert={p.place < 0} style={{ readingOrder: String(p.place) }}>
       <div
         className="tw-d"
         data-slot={p.slot}

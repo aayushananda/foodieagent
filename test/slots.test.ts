@@ -34,6 +34,9 @@ test('food never changes in plain sight, whatever screen they come from', () => 
     for (const { dish, role } of wanted)
       assert.equal(next.filter(s => s.dish?.id === dish!.id && s.role.at === role.at && s.role.n === role.n).length, 1, `screen ${i}`);
     assert.equal(next.filter(s => s.role.at !== 'away').length, wanted.length);
+    // Tab goes through dishes that have just come in from left to right.
+    const fresh = next.flatMap((s, n) => s.role.at === 'grid' && slots[n]!.role.at === 'away' && s.dish!.id !== slots[n]!.dish?.id ? [s.role.n] : []);
+    assert.deepEqual(fresh, [...fresh].sort((a, b) => a - b), `screen ${i}`);
     slots = next;
     hidden = wanted[0]!.role.at === 'grid' && !!upTo(2);
   }

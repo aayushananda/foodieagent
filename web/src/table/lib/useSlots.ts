@@ -52,8 +52,10 @@ export function assign(prev: Slot[], wanted: Wanted[], wasHidden: boolean): Slot
         free((p) => p.dish?.id === w.dish?.id),
       ),
   );
-  // The one that has been away the longest is out of sight for sure. One that has only just left may still be on its way.
-  const rested = () => prev.reduce((best, p, j) => (p.role.at === 'away' && !taken.has(j) && (best < 0 || p.left < prev[best]!.left) ? j : best), -1);
-  for (const w of left) if (!put(w, rested())) put(w, free(() => true));
+  // Those that have been away the longest are out of sight for sure. One that has only just left may still be on its way.
+  // They are handed out in the order of the page, so that Tab goes through new dishes from left to right.
+  const rested = [...prev.keys()].filter((i) => prev[i]!.role.at === 'away' && !taken.has(i));
+  const chosen = rested.sort((a, b) => prev[a]!.left - prev[b]!.left).slice(0, left.length).sort((a, b) => a - b);
+  left.forEach((w, k) => put(w, chosen[k]!));
   return next;
 }

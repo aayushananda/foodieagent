@@ -488,6 +488,7 @@ export function TwiggyTable({ app: live, back = true }: Props) {
                     big={s.role.at === 'close' || s.role.at === 'hero'}
                     hush={busy && s.role.at === 'grid'}
                     reachable={/hero|side|grid|held|with/.test(s.role.at)}
+                    place={s.role.at === 'away' ? -1 : s.role.n}
                     why={scene === 'results' ? (reasons[i]?.text ?? '') : ''}
                     nameWidth={s.role.at === 'grid' ? at.nameWidth : 190}
                     smallName={at.small}

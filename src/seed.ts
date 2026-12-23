@@ -3,9 +3,10 @@ import { createHash } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { z } from 'zod';
 import { dish, projectKitchen, centers } from './catalog.ts';
-import { localPool, transaction } from './db.ts';
+import { loadTargets, transaction } from './db.ts';
 import { toPaise } from './units.ts';
 
+const targets = loadTargets(process.env.DATABASE_URL);
 const checksums = {
   restaurants: '4b5456c2fc5d90e8f641a93bf0ed376503597e3eab25f3b7b5b1142235eaed08',
   dishes: 'c83e1dea36bc499cc46e5b01205694a7c3315d16720ab6caea08b3ed15b15c23',
@@ -24,8 +25,8 @@ const dishes = z.array(dish.omit({ price_paise: true }).extend({ price: z.int().
 for (const city of Object.keys(centers)) assert.equal(restaurants.filter(r => r.city === city).length, 20);
 for (const r of restaurants) assert.equal(dishes.filter(d => d.restaurant_id === r.id).length, 25);
 
-for (const database of ['twiggy', 'twiggy_test'] as const) {
-  const pool = localPool(database);
+for (const { database, open } of targets) {
+  const pool = open();
   try {
     const inserted = await transaction(pool, async db => {
       await db.query('LOCK TABLE restaurants, dishes IN SHARE ROW EXCLUSIVE MODE');

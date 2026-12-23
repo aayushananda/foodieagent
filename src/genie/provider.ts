@@ -38,6 +38,8 @@ export function configuredProvider(env: NodeJS.ProcessEnv = process.env): Provid
   const model = models[route];
   const requested = gemini ? env.GEMINI_MODEL : env.GROQ_MODEL;
   if (!key || (requested && requested !== model)) return disabled;
+  const limit = env.GENIE_DAILY_LIMIT ?? '20';
+  if (!/^\d+$/.test(limit) || !Number.isSafeInteger(Number(limit))) return disabled;
   const timeoutMs = gemini ? 40_000 : 12_000;
   return {
     timeoutMs,
@@ -64,7 +66,7 @@ export function configuredProvider(env: NodeJS.ProcessEnv = process.env): Provid
       const deadline = Date.now() + timeoutMs;
       const send = async (retried: boolean): Promise<Proposal> => {
         signal.throwIfAborted();
-        const record = reserve(route);
+        const record = reserve(route, Number(limit));
         const res = await fetch(url, { method: 'POST', headers, body, redirect: 'error', signal })
           .catch((error: unknown) => {
             const code = (error as { cause?: { code?: string } }).cause?.code;

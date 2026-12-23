@@ -1,9 +1,9 @@
 import { createHash } from 'node:crypto';
 import { readdir, readFile } from 'node:fs/promises';
-import { localPool, transaction } from './db.ts';
+import { loadTargets, transaction } from './db.ts';
 
-for (const database of ['twiggy', 'twiggy_test'] as const) {
-  const pool = localPool(database);
+for (const { open } of loadTargets(process.env.DATABASE_URL)) {
+  const pool = open();
   try {
     const files = (await readdir('migrations')).filter(name => /^\d+_\w+\.sql$/.test(name)).sort();
     await transaction(pool, async db => {

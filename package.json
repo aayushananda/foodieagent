@@ -12,7 +12,7 @@
     "db:stop": "bash scripts/postgres.sh stop",
     "migrate": "node src/migrate.ts",
     "seed": "node src/seed.ts",
-    "setup": "npm run db:start && npm run migrate && npm run seed && npm run seed",
+    "setup": "unset DATABASE_URL && npm run db:start && npm run migrate && npm run seed && npm run seed",
     "schema": "node scripts/schema.ts",
     "start": "node src/main.ts",
     "check": "tsc --noEmit",

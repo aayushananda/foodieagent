@@ -44,12 +44,15 @@ export class WebClient {
       wire += chunk.value;
       const frames = (partial + chunk.value).split('\n\n');
       partial = frames.pop()!;
-      for (const frame of frames) this.onFrame?.(frame.split('\n')[0]!.slice(7));
+      for (const frame of frames) {
+        if (frame.startsWith('event: ')) this.onFrame?.(frame.split('\n')[0]!.slice(7));
+      }
     }
     this.wire = wire;
     this.tools = [];
     for (const block of wire.trim().split('\n\n')) {
       const [name, line] = block.split('\n');
+      if (name?.startsWith(':')) continue;
       if (!line) break;
       const value = JSON.parse(line.slice(6));
       if (name === 'event: tool' && value.status === 'working') this.tools.push(value.tool);

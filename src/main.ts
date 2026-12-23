@@ -1,17 +1,23 @@
 import { loadServerConfig } from './genie/config.ts';
 import { once } from 'node:events';
 import { createApp } from './app.ts';
-import { checkReady, localPool } from './db.ts';
+import { applicationPool, checkReady } from './db.ts';
 
-const db = localPool();
+const { PORT, DATABASE_URL } = process.env;
+if (PORT !== undefined && (!/^\d+$/.test(PORT) || Number(PORT) < 1 || Number(PORT) > 65535)) {
+  throw new Error('PORT must be an integer from 1 through 65535.');
+}
+const port = Number(PORT ?? 3100);
+const host = PORT === undefined ? '127.0.0.1' : '0.0.0.0';
+const db = applicationPool(DATABASE_URL);
 const { status, provider } = loadServerConfig();
 console.log('Provider preflight', status, { enabled: provider.label !== 'Model unavailable' });
 const { app, close } = createApp(db, undefined, provider);
 try {
   await checkReady(db);
-  const server = app.listen(3100, '127.0.0.1');
+  const server = app.listen(port, host);
   await once(server, 'listening');
-  console.log('Twiggy organizer v1 at http://127.0.0.1:3100/mcp');
+  console.log('Twiggy organizer v1 listening on ' + host + ':' + port + '/mcp');
   async function shutdown() {
     server.close(() => void db.end());
     await close();

@@ -8,6 +8,13 @@ const input = z.strictObject({ id: z.uuid(), version: z.int().nonnegative(), tex
 function start(res: Response) {
   res.set({ 'Content-Type': 'text/event-stream', 'X-Accel-Buffering': 'no', 'Cache-Control': 'no-store' });
   res.flushHeaders();
+  const heartbeat = setInterval(() => {
+    if (!res.destroyed && !res.writableEnded && !res.writableNeedDrain) res.write(': keep-alive\n\n');
+  }, 25_000);
+  heartbeat.unref();
+  const stop = () => clearInterval(heartbeat);
+  res.once('close', stop);
+  res.once('finish', stop);
   return (name: string, data: object) => {
     if (!res.destroyed && !res.writableEnded) res.write('event: ' + name + '\ndata: ' + JSON.stringify(data) + '\n\n');
   };

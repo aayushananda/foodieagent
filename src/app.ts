@@ -15,25 +15,38 @@ import { disabled, type Provider } from './genie/provider.ts';
 import { chatRoutes } from './genie/routes.ts';
 import type { Hooks } from './genie/client.ts';
 
+function renderSite(value: string | undefined) {
+  if (value === undefined) return;
+  const site = URL.parse(value);
+  if (!site || site.protocol !== 'https:' || site.username || site.password ||
+      site.pathname !== '/' || site.search || site.hash) {
+    throw new Error('RENDER_EXTERNAL_URL must be an HTTPS origin.');
+  }
+  return site;
+}
+
 export function createApp(db: Pool, clock?: Clock, provider: Provider = disabled, hooks?: Hooks) {
+  const site = renderSite(process.env.RENDER_EXTERNAL_URL);
   const app = express();
   const commerce = new Commerce(db, clock);
   const mcp = mcpEndpoint(commerce);
   const json = express.json({ limit: '16kb' });
   app.disable('x-powered-by');
   app.disable('etag');
+  // Render may use an internal Host for its health probe. No SQL or authentication here.
+  app.get('/healthz', (_req, res) => {
+    res.set('Cache-Control', 'no-store').json({ commit: process.env.RENDER_GIT_COMMIT ?? 'local' });
+  });
   app.use((req, res, next) => {
     res.set('Cache-Control', 'no-store');
-    const host = req.get('host');
+    const host = req.get('host')?.toLowerCase();
     const origin = req.get('origin');
     const port = req.socket.localPort;
-    if ((host !== '127.0.0.1:' + port && host !== 'localhost:' + port) ||
-        (origin !== undefined && origin !== 'http://' + host)) {
-      res.status(403).json({ code: 'FORBIDDEN_ORIGIN' });
-      return;
-    }
+    const local = host === '127.0.0.1:' + port || host === 'localhost:' + port;
+    const expected = local ? 'http://' + host : site && host === site.host ? site.origin : undefined;
     const web = req.get('X-Twiggy-Web') === '1';
-    if (web && req.method !== 'GET' && origin !== 'http://' + host) {
+    if (!expected || req.headersDistinct.host?.length !== 1 ||
+        (origin !== undefined && origin !== expected) || (web && req.method !== 'GET' && !origin)) {
       res.status(403).json({ code: 'FORBIDDEN_ORIGIN' });
       return;
     }
@@ -50,7 +63,7 @@ export function createApp(db: Pool, clock?: Clock, provider: Provider = disabled
     res.json(await issueToken(db, input.data));
   });
 
-  const cookie = { httpOnly: true, sameSite: 'strict' as const, path: '/api', maxAge: 86_400_000 };
+  const cookie = { secure: !!site, httpOnly: true, sameSite: 'strict' as const, path: '/api', maxAge: 86_400_000 };
   app.post('/api/auth/signup', json, async (req, res) => {
     const result = await issueToken(db, signupRequest.parse(req.body), res.locals.web);
     if (res.locals.web) res.cookie('twiggy_session', result.token, cookie);
@@ -91,7 +104,7 @@ export function createApp(db: Pool, clock?: Clock, provider: Provider = disabled
   };
   app.post('/api/auth/logout', authorize, async (_req, res) => {
     await logout(db, res.locals.token);
-    if (res.locals.web) res.clearCookie('twiggy_session', { path: '/api' });
+    if (res.locals.web) res.clearCookie('twiggy_session', { secure: !!site, path: '/api' });
     res.sendStatus(204);
   });
   app.get('/api/profile', authorize, (_req, res) => {

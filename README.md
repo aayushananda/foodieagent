@@ -6,7 +6,7 @@ See the [local engineering report](docs/local-engineering.md), [implementation p
 
 ## Start from a fresh checkout
 
-On Linux, use a non-root account with Node 24.18.0, npm 11.16.0, unzip and PostgreSQL 18.6. Put `postgres`, `initdb`, `pg_ctl`, `psql` and `createdb` on PATH. Keep the checkout path short enough for a Unix socket. The app uses a private PostgreSQL cluster in `.local/postgres` with peer authentication and no TCP listener. No existing database or cloud account is needed.
+On Linux, use a non-root account with Node 24.18.0, npm 11.16.0, unzip and PostgreSQL 18.6. Put `postgres`, `initdb`, `pg_ctl`, `psql` and `createdb` on PATH. Keep the checkout path short enough for a Unix socket. With no `DATABASE_URL`, the app uses a private PostgreSQL cluster in `.local/postgres` with peer authentication and no TCP listener. No existing database or cloud account is needed.
 
 Put the permitted organizer v1 ZIP in `docs/` locally. Keep it out of Git. From the checkout root run
 
@@ -19,7 +19,26 @@ npm run build
 npm start
 ```
 
-Setup starts PostgreSQL, applies checksummed migrations and imports the verified JSON twice into `twiggy` and `twiggy_test`. An unexpected pack checksum or stored catalog difference stops the import without overwriting the existing catalog. Repeating setup preserves users and orders. Stop HTTP with Ctrl+C and then run `npm run db:stop`. For a subsequent session, run `npm run db:start && npm start`.
+Local setup ignores `DATABASE_URL`, starts PostgreSQL, applies checksummed migrations and imports the verified JSON twice into `twiggy` and `twiggy_test`. An unexpected pack checksum or stored catalog difference stops the import without overwriting the existing catalog. Repeating setup preserves users and orders. Stop HTTP with Ctrl+C and then run `npm run db:stop`. For a subsequent session, run `npm run db:start && npm start`.
+
+## Render
+
+Build with `npm ci --include=dev && npm run build`. Start with `npm start`. Supply `DATABASE_URL` as a server secret. The server validates the PostgreSQL TLS certificate and hostname and allows 10 seconds to connect. Load the database from a local checkout with the verified organizer data before starting the service. The server needs neither the data directory nor a dotenv file at runtime.
+
+From the repository root in Bash, use the following commands. The prompt hides the connection string. The subshell discards it on exit. Both commands print the database host and can be rerun.
+
+```bash
+(
+  set -e
+  read -rsp 'Database URL ' DATABASE_URL
+  printf '\n'
+  export DATABASE_URL
+  npm run migrate
+  npm run seed
+)
+```
+
+When `PORT` is set, Express binds to `0.0.0.0` on that port. `RENDER_EXTERNAL_URL` adds the public HTTPS origin to the allowed loopback addresses and enables Secure session cookies. Set the health check path to `/healthz`. This endpoint accepts any Host and returns the commit from `RENDER_GIT_COMMIT` without making a database query. Use the public origin followed by `/mcp` for external clients. Genie still calls MCP through loopback.
 
 ## Order with Genie
 
@@ -45,9 +64,9 @@ For reproducible offline checks at any hour, use `node --test test/acceptance.te
 
 No environment variables are needed for offline commands. Read the [Run 1 report](docs/run1-report.md) and [frozen measurements](docs/run1-baseline.md). Use `bash scripts/run1-frozen.sh offline` to reproduce the measured baseline. Run `node scripts/qualify.ts offline` for the current implementation. Each uses disposable database schemas and the same injected clock and cases.
 
-The [server loader](src/genie/config.ts) reads the selected credential from the ignored root `.env`. Use `LLM_PROVIDER=groq npm start` for openai/gpt-oss-120b or `LLM_PROVIDER=gemini npm start` for gemini-3.8-flash. Credentials are `GROQ_API_KEY` and `GEMINI_API_KEY`. The selection and matching key are sufficient. Never put credentials in browser variables. Plain `npm start` with no selected provider keeps inference off.
+The [server loader](src/genie/config.ts) reads `LLM_PROVIDER`, `GROQ_MODEL` or `GEMINI_MODEL`, and the matching key from the environment first, then the ignored root `.env` for missing settings. Use `LLM_PROVIDER=groq npm start` for openai/gpt-oss-120b or `LLM_PROVIDER=gemini npm start` for gemini-3.8-flash. Credentials are `GROQ_API_KEY` and `GEMINI_API_KEY`. The selection and matching key are sufficient. Never put credentials in browser variables. Plain `npm start` with no selected provider keeps inference off.
 
-The [live qualification report](docs/live-qualification.md) records usage and limitations. All inference paths share the 20-attempt cap per model across restarts, including failures and retries. Keep the private ledger intact. No automatic provider switching. `bash scripts/run1-frozen.sh` defaults to the offline adapter. Explicit live routes run only outstanding cases. A single named follow-up on an incomplete case is supported.
+The [live qualification report](docs/live-qualification.md) records usage and limitations. Set `GENIE_DAILY_LIMIT` to a nonnegative integer for the daily attempt cap per model. The default is 20. Failures and retries count. The count resets at midnight UTC and provider cooldowns still apply. The private ledger survives restarts on the same filesystem. Replacing an ephemeral filesystem resets its counts, and separate instances do not share a ledger. No automatic provider switching. `bash scripts/run1-frozen.sh` defaults to the offline adapter. Explicit live routes run only outstanding cases. A single named follow-up on an incomplete case is supported.
 
 ## Get a test token
 

@@ -52,10 +52,10 @@ export function chatRoutes(app: Express, auth: RequestHandler, json: RequestHand
     // At most one outstanding request. A reconnect reads the durable order again.
     for (let poll = 0; poll < 120 && !stopping && !res.destroyed; poll++) {
       try {
-        const order = await genie.progress(session(res), port);
-        if (!order || stopping) break;
-        send('order', order);
-        if (res.destroyed || ['CANCELLED','DELIVERED'].includes(order.status)) break;
+        const orders = await genie.progress(session(res), port);
+        if (stopping || res.destroyed) break;
+        for (const order of orders) send('order', order);
+        if (orders.every(o => ['CANCELLED','DELIVERED'].includes(o.status))) break;
       } catch { break; }
       await new Promise<void>(resolve => {
         const done = () => { clearTimeout(timer); res.off('close', done); resolve(); };

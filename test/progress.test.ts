@@ -103,3 +103,31 @@ test('restart with active SSE, resume the same receipt, observe cancellation by 
   assert.equal((await h.effects()).orders, 1);
   assert.ok(elapsed < 3000, 'Shutdown waited for a scheduled poll');
 });
+
+test('two receipt frames survive reconnect and the live order continues after the other is cancelled', async t => {
+  const instant = new Date('2026-12-21T19:30:00+05:30');
+  const h = await harness({ synthetic: true, instant });
+  t.after(h.cleanup);
+  const first = await placed(h);
+  const second = await placed(h);
+  const stream = await tracking(h.web);
+  assert.equal((await stream.next()).id, first);
+  assert.equal((await stream.next()).id, second);
+  await stream.close();
+  assert.equal((await h.web.say('Cancel order ' + first)).pending, 'cancel');
+  await h.web.say('Yes');
+  const resumed = await tracking(h.web);
+  try {
+    const cancelled = await resumed.next();
+    assert.equal(cancelled.id, first);
+    assert.equal(cancelled.status, 'CANCELLED');
+    assert.equal((await resumed.next()).id, second);
+    instant.setTime(+instant + 65_000);
+    await resumed.next();
+    const update = await resumed.next();
+    assert.equal(update.id, second);
+    assert.equal(update.status, 'PREPARING');
+  } finally {
+    await resumed.close();
+  }
+});

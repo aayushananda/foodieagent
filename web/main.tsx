@@ -51,6 +51,7 @@ function Chat({ profile, refresh, logout }: { profile: Profile; refresh: () => P
   const [editing, setEditing] = useState(false);
   const [local, setLocal] = useState<Record<number,string>>({});
   const disabled = !!(pending || view?.busy || view?.uncertain);
+  const savingProfile = !!pending && view?.pending === 'save';
 
   async function read() {
     if (lock.current) return;
@@ -85,18 +86,21 @@ function Chat({ profile, refresh, logout }: { profile: Profile; refresh: () => P
       return () => clearTimeout(timer);
     }
   }, [view]);
-  const orderId = view?.order?.id;
+  const liveIds = view?.orders.filter(o => !['DELIVERED', 'CANCELLED'].includes(o.status)).map(o => o.id).join(',');
   useEffect(() => {
-    if (!orderId || ['DELIVERED','CANCELLED'].includes(view?.order?.status ?? '')) return;
+    if (!liveIds) return;
     const events = new EventSource('/api/genie/progress');
     events.addEventListener('order', event => {
-      const order = JSON.parse(event.data);
-      if (order.id !== orderId || ['DELIVERED','CANCELLED'].includes(order.status)) events.close();
-      setView(old => old?.order?.id === order.id && !['CANCELLED','DELIVERED'].includes(old!.order!.status) ?
-        { ...old!, order } : old);
+      const order: View['orders'][number] = JSON.parse(event.data);
+      setView(old => {
+        const current = old?.orders.find(o => o.id === order.id);
+        if (!old || !current || ['DELIVERED', 'CANCELLED'].includes(current.status)) return old;
+        const orders = old.orders.map(o => o.id === order.id ? order : o);
+        return { ...old, orders, order: orders.at(-1) };
+      });
     });
     return () => events.close();
-  }, [orderId, view?.order?.status]);
+  }, [liveIds]);
   useEffect(() => {
     const scroll = messages.current;
     if (!scroll) return;
@@ -117,6 +121,12 @@ function Chat({ profile, refresh, logout }: { profile: Profile; refresh: () => P
         cart => setView(old => old && { ...old, cart, quote: undefined, pending: undefined }), setReply);
       setLocal(prev => ({ ...prev, [next.version]: message }));
       setNotice('');
+      if (view.pending === 'save') {
+        // A streamed save reply can arrive before the fresh profile. Avoid opening
+        // the preferences form with stale defaults during that interval.
+        await refresh();
+        channel.current?.postMessage('account');
+      }
       setView(next);
       channel.current?.postMessage('sync');
     } catch {
@@ -131,10 +141,10 @@ function Chat({ profile, refresh, logout }: { profile: Profile; refresh: () => P
   return <div className="shell">
     <header><div className="nav">
       <Logo/>
-      <button className="location" onClick={settings}><MapPin/>{profile.city}<ChevronDown/></button>
+      <button className="location" disabled={savingProfile} onClick={settings}><MapPin/>{profile.city}<ChevronDown/></button>
       <div className="nav-end"><span className="mode">{view?.provider}</span>
         <button className="mobile-cart" aria-label="Open basket" onClick={() => setSheet('basket')}><ShoppingBag/>{view?.cart.total ? price(view.cart.total) : ''}</button>
-        <button className="account-icon" aria-label="Account" onClick={settings}><UserRound/></button>
+        <button className="account-icon" aria-label="Account" disabled={savingProfile} onClick={settings}><UserRound/></button>
       </div></div></header>
     <div className="workspace">
       <main className="chat">
@@ -165,7 +175,7 @@ function Chat({ profile, refresh, logout }: { profile: Profile; refresh: () => P
                 <button className="secondary" onClick={() => send('Find other options')}>Find alternatives</button>
                 <button className="text" onClick={() => send('Remove it')}>Remove item</button>
               </div>}
-              {view.order && <Receipt order={view.order} send={send}/>}
+              {view.orders.map(order => <Receipt key={order.id} order={order} send={send}/>)}
             </>}
           </fieldset>}
         </div>

@@ -28,13 +28,14 @@ export function Choices({ view, send }: { view: View; send: Send }) {
       <p>{meal.restaurant} · {meal.cuisine}</p>
       <div className="facts"><b>{price(meal.total)}</b><span><Clock3/>{meal.eta} min</span>
         <span className={meal.diet === 'veg' ? 'veg' : ''}>{meal.jain ? 'Jain-friendly' : meal.diet === 'veg' ? 'Veg' : meal.diet === 'egg' ? 'Egg' : 'Non-veg'}</span></div>
-      <details><summary>Why this fits <ChevronDown/></summary>
+      <details><summary>{meal.blocked.length ? 'Check labels' : 'Why this fits'} <ChevronDown/></summary>
         <p>{price(meal.total)} of {price(view.cap)} · {meal.eta} min {view.etaLimit !== undefined && 'of ' + view.etaLimit + ' min'} · Spice {meal.spice}/5</p>
         <p>Listed allergens: {meal.allergens.join(', ') || 'none recorded'}. {view.avoid.length > 0 && 'Excluding ' + view.avoid.join(', ') + '.'}</p>
         <small>Based on catalog labels. Cross-contact is unknown.</small>
       </details>
+      {meal.blocked.length ? <p className="error">Excluded · {meal.blocked.join(', ')}</p> :
       <button className="secondary" onClick={() => send(command)}>
-        {different ? 'Switch kitchen & replace' : swap ? 'Replace item' : 'Add to basket'}<Plus/></button>
+        {different ? 'Switch kitchen & replace' : swap ? 'Replace item' : 'Add to basket'}<Plus/></button>}
     </section>;
   })}</div>;
 }
@@ -71,6 +72,10 @@ export function Decision({ view, send, edit }: { view: View; send: Send; edit: (
       </div>
     </section>;
   }
+  if (view.pending === 'save') return <div className="actions">
+    <button className="primary" onClick={() => send('Save it to my profile')}>Save to profile</button>
+    <button className="secondary" onClick={() => send('No')}>This chat only</button>
+  </div>;
   if (view.pending === 'cheaper' || view.pending === 'cancel') return <div className="actions">
     <button className="primary" onClick={() => send('Yes')}>{view.pending === 'cancel' ? 'Confirm cancellation' : 'Find cheaper portions'}</button>
     <button className="secondary" onClick={() => send('No')}>{view.pending === 'cancel' ? 'Keep order' : 'No thanks'}</button>
@@ -83,8 +88,8 @@ export function Receipt({ order, send }: { order: NonNullable<View['order']>; se
   return <section className={'receipt' + (closed ? ' closed' : '')}>
     <div className="receipt-title"><BadgeCheck/><b>{statusNames[order.status]}</b><span>{price(order.total)}</span></div>
     <Lines cart={order}/>
-    <div className="between"><small>{order.eta} min quoted</small>
-      {order.canCancel && <button className="text" onClick={() => send('Cancel my order')}>Cancel order</button>}</div>
+    <div className="between"><small>#{order.id.slice(0, 8)} · {order.eta} min quoted</small>
+      {order.canCancel && <button className="text" onClick={() => send('Cancel order ' + order.id)}>Cancel order</button>}</div>
     <details><summary><ReceiptText/> Receipt <ChevronDown/></summary>
       <small>Order ID</small><code>{order.id}</code>
       <small>{new Date(order.placed).toLocaleString('en-IN')} · Simulation</small>
@@ -108,9 +113,10 @@ export function Basket({ view, profile, send, settings }: { view: View; profile:
             <b>{line.quantity}</b>
             <button aria-label="Increase quantity" disabled={line.quantity >= 99} onClick={() => send('Make it ' + (line.quantity + 1))}><Plus/></button>
           </div><button className="text" onClick={() => send('Remove it')}><Trash2/> Remove</button></div>}
+          {view.blocked.length > 0 && <p className="error">Remove or replace items listing {view.blocked.join(', ')} to check out.</p>}
           {cart.issues.length > 0 && <p className="error">{cart.issues.join(', ').replaceAll('_',' ').toLowerCase()}</p>}
           <div className="between grand"><b>{price(cart.total)} total</b><span>{cart.eta} min</span></div>
-          {!view.quote && <button className="secondary wide" onClick={() => send('Preview')}>Review basket <ArrowRight/></button>}
+          {!view.quote && !view.blocked.length && <button className="secondary wide" onClick={() => send('Preview')}>Review basket <ArrowRight/></button>}
         </>}
       <div className="budget"><div className="between"><span><Wallet/> Budget</span><b>{price(cart.total)} / {price(view.cap)}</b></div>
         <progress value={cart.total} max={Math.max(view.cap, .01)} aria-label="Budget used"/>

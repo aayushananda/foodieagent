@@ -4,6 +4,9 @@ import type { z } from 'zod';
 import { digest, type Bound, type Guard } from '../authority.ts';
 import type { tools, ToolName, SearchInput } from '../contract.ts';
 import { transaction } from '../db.ts';
+import { lockProfile } from '../identity.ts';
+import { normalizeAllergens } from '../profile.ts';
+import { allergen } from '../catalog.ts';
 import { Problem } from '../errors.ts';
 
 export type Result<K extends ToolName> = z.infer<(typeof tools)[K]['outputSchema']>;
@@ -11,10 +14,12 @@ export type Match = Result<'search_restaurants'>['matches'][number];
 export type Requirement = { name: string; quantity: number };
 export type Choice = Match & { items?: Match[] };
 export type Pending = { kind: 'approve' | 'extra'; quote: Result<'preview_order'>; challenge?: string }
+  | { kind: 'save'; labels: string[] }
   | { kind: 'cheaper'; quantity: number } | { kind: 'cancel'; order: string }
   | { kind: 'clarify'; replace: boolean; quantity?: number };
 export type Write = { name: 'add_to_cart' | 'place_order' | 'cancel_order'; args: Record<string, unknown> };
 export type State = {
+  approved?: Write; saveLabels?: string[];
   unresolvedRestaurant?: boolean; nextOffset?: number | null;
   filters?: SearchInput; parts?: Requirement[]; pending?: Pending; bound?: Bound; choices?: Choice[]; writing?: Write;
   history?: { role: 'user' | 'genie'; text: string }[]; orders?: string[];
@@ -49,6 +54,25 @@ export class Conversations {
     const result = await this.db.query(`UPDATE conversations SET state=$3,updated_at=clock_timestamp()
       WHERE owner=$1 AND version=$2`, [owner, version, state]);
     if (!result.rowCount) throw stale();
+  }
+
+  // Merge under the owner lock. A stale tab, expired session or a model proposal
+  // cannot overwrite the profile or turn a save request into an order.
+  async saveAllergens(session: Session, version: number, bound: Bound) {
+    return transaction(this.db, async db => {
+      const user = await lockProfile(db, session.owner);
+      const { rows: [row] } = await db.query(`SELECT state->'saveLabels' AS labels
+        FROM conversations c JOIN sessions s ON s.principal_id=c.owner
+        WHERE c.owner=$1 AND c.version=$2 AND s.token_digest=$3 AND s.browser
+          AND s.expires_at>clock_timestamp() FOR UPDATE OF c FOR SHARE OF s`,
+      [session.owner, version, digest(session.token)]);
+      if (!row?.labels || user.profile_revision !== bound.profile_revision) throw stale();
+      const labels = allergen.array().nonempty().parse(row.labels);
+      const merged = normalizeAllergens([...user.allergens, ...labels]);
+      await db.query('UPDATE principals SET allergens=$2,profile_revision=profile_revision+1 WHERE id=$1',
+        [session.owner, merged]);
+      return labels;
+    });
   }
 
   async permit(session: Session, version: number, tool: ToolName, args: object, policy: Guard) {

@@ -43,6 +43,12 @@ export function mealFacts(d: Dish, quantity: number, km: number) {
   };
 }
 
+export function listedAllergens(dish: { allergens: string[]; veg_type: Dish['veg_type'] }) {
+  const listed = new Set(dish.allergens);
+  if (dish.veg_type === 'egg') listed.add('egg');
+  return [...listed];
+}
+
 export function policy(user: Principal, extra: Constraints = {}) {
   const avoid = normalizeAllergens([...user.allergens, ...(extra.exclude_allergens ?? [])]);
   const unknown = avoid.some(label => !allergen.safeParse(label).success);
@@ -52,9 +58,7 @@ export function policy(user: Principal, extra: Constraints = {}) {
     extra.max_price_inr === undefined ? Infinity : toPaise(extra.max_price_inr),
     extra.under_inr === undefined ? Infinity : toPaise(extra.under_inr) - 1);
   function conflicts(d: Dish) {
-    const listed = new Set(d.allergens);
-    if (d.veg_type === 'egg') listed.add('egg');
-    return [...listed].filter(label => avoid.includes(label));
+    return listedAllergens(d).filter(label => avoid.includes(label));
   }
   return {
     unknown, cap, conflicts,

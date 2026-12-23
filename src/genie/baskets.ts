@@ -1,4 +1,6 @@
 import type { Cart, SearchInput } from '../contract.ts';
+import { Problem } from '../errors.ts';
+import { allergen } from '../catalog.ts';
 import { normalize, toPaise } from '../units.ts';
 import type { Gateway } from './client.ts';
 import type { Choice, Match, Requirement } from './store.ts';
@@ -67,10 +69,9 @@ export function combinations(rows: Match[], parts: Requirement[], budget: number
 // Only use MCP-returned facts. Read every page before ranking combinations or
 // offering a verified change. An incomplete scan must never imply feasibility.
 async function collect(api: Gateway, cart: Cart, args: SearchInput, parts: Requirement[] | undefined,
-                       budget: number, full: boolean) {
+                       budget: number, full: boolean, diagnoseEmpty = false) {
   // Preserve price and ETA comparisons for broad searches. Restrict dish queries to dish labels.
-  const specific = !!(args.query || args.restaurant_id || args.cuisine || args.exclude_allergens?.length);
-  const guard = { bound: binding(cart), dishQuery: !!args.query, explainAllergens: specific && !full };
+  const guard = { bound: binding(cart), dishQuery: !!args.query, diagnoseEmpty, explainAllergens: diagnoseEmpty };
   let page = await api.call('search_restaurants', args, guard);
   const rows = [...page.matches];
   while (full && page.next_offset !== null) {
@@ -87,24 +88,76 @@ async function collect(api: Gateway, cart: Cart, args: SearchInput, parts: Requi
   };
 }
 
+// Compare complete, eligible meals. Prefer changing fewer limits, then the smallest
+// proportional change, using the catalog's stable ranking to break ties.
+function distance(meal: Choice, args: SearchInput, budget: number) {
+  const reasons: string[] = [];
+  let gap = 0;
+  const ceiling = cap(budget, args);
+  if (meal.total_inr > ceiling) {
+    reasons.push('budget');
+    gap += (meal.total_inr - ceiling) / Math.max(1, ceiling);
+  }
+  if (args.max_eta_minutes !== undefined && meal.eta_minutes > args.max_eta_minutes) {
+    reasons.push('delivery time');
+    gap += (meal.eta_minutes - args.max_eta_minutes) / Math.max(1, args.max_eta_minutes);
+  }
+  const spice = Math.max(...(meal.items ?? [meal]).map(d =>
+    Math.max((args.min_spice ?? 0) - d.spice_level, d.spice_level - (args.max_spice ?? 5))));
+  if (spice > 0) {
+    reasons.push('spice level');
+    gap += spice / 5;
+  }
+  return { meal, reasons, gap };
+}
+
+function explain(error: unknown, budget: number, price: (n: number) => string) {
+  if (!(error instanceof Problem)) throw error;
+  if (error.code === 'BUDGET_EXCEEDED') return 'Your profile budget of ' + price(budget) + ' blocks the matching meals.';
+  if (error.code === 'DIET_CONFLICT') return 'Your diet excludes the matching meals.';
+  if (error.code === 'RESTAURANT_CLOSED') return 'No matching open kitchen right now. Try again during opening hours.';
+  if (error.code === 'ALLERGEN_CONFLICT') {
+    const labels = allergen.array().nonempty().parse(error.details.conflicting_allergens);
+    return 'Matching meals list an excluded allergen (' + labels.join(', ') + ').';
+  }
+  throw error;
+}
+
 export async function suggestions(api: Gateway, cart: Cart, args: SearchInput, parts: Requirement[] | undefined,
                                   budget: number, price: (amount: number) => string) {
+  const empty = (alternative: string) => ({ choices: [], limited: false, nextOffset: null, alternative });
   const result = await collect(api, cart, args, parts, budget, !!parts);
   if (result.choices.length || result.limited || args.offset) return { ...result, alternative: undefined };
-  // Counterfactual reads do not change active filters, displayed options or approval.
-  if (cap(budget, args) < budget) {
-    const { under_inr, max_price_inr, ...same } = args;
-    const check = await collect(api, cart, { ...same, limit: 50 }, parts, budget, true);
-    const cheapest = check.choices.sort((a,b) => a.total_inr - b.total_inr)[0];
-    if (cheapest) return { ...result, alternative: 'Nothing fits the current cap. The lowest matching total is ' +
-      price(cheapest.total_inr) + ' at ' + cheapest.eta_minutes + ' min. State a new cap to change it.' };
+
+  // Diagnostic reads never relax the profile, allergies, diet, kitchen or portion count.
+  // No alternative becomes a selectable option until the user changes their request.
+  const { under_inr, max_price_inr, max_eta_minutes, min_spice, max_spice, ...fixed } = args;
+  const describe = (d: Choice) => (d.quantity > 1 ? d.quantity + ' × ' : '') + d.dish_name +
+    ' from ' + d.restaurant_name + ' at ' + price(d.total_inr) + ' in ' + d.eta_minutes + ' min';
+  let reason = '';
+  try {
+    const check = await collect(api, cart, { ...fixed, limit: 50 }, parts, budget, true, true);
+    const closest = check.choices.map(d => distance(d, args, budget))
+      .sort((a, b) => a.reasons.length - b.reasons.length || a.gap - b.gap)[0];
+    if (closest) {
+      const { meal, reasons } = closest;
+      const spice = reasons.includes('spice level') ?
+        ', spice ' + (meal.items ?? [meal]).map(d => d.spice_level + '/5').join(' and ') : '';
+      const limits = new Intl.ListFormat('en').format(reasons);
+      const why = limits ? 'No match within your ' + limits + '. ' : '';
+      return empty(why + 'The closest option is ' + describe(meal) + spice + '. Which limit would you like to change?');
+    }
+  } catch (error) {
+    reason = explain(error, budget, price);
   }
-  if (args.max_eta_minutes !== undefined) {
-    const { max_eta_minutes, ...same } = args;
-    const check = await collect(api, cart, { ...same, limit: 50 }, parts, budget, true);
-    const fastest = check.choices.sort((a,b) => a.eta_minutes - b.eta_minutes)[0];
-    if (fastest) return { ...result, alternative: 'Nothing fits the current deadline. The fastest match would take ' +
-      fastest.eta_minutes + ' min at ' + price(fastest.total_inr) + '. State a new time limit to change it.' };
+  if (parts) return empty(reason || 'No open kitchen offers the full combination within your profile limits. Try a different combination.');
+  if (args.query || args.cuisine) {
+    const { query, cuisine, ...same } = args;
+    const other = await collect(api, cart, { ...same, limit: 1 }, undefined, budget, false);
+    const meal = other.choices[0];
+    reason ||= 'No matching dish for that name or cuisine.';
+    if (meal) reason += ' A different option that fits your limits is ' + describe(meal) + '.';
   }
-  return { ...result, alternative: undefined };
+  if (args.restaurant_id) return empty(reason + ' Say “new search” to consider other restaurants.');
+  return empty(reason || 'No matching open kitchen right now. Try another time or a different dish.');
 }

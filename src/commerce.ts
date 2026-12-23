@@ -6,6 +6,7 @@ import { menu, search } from './browse.ts';
 import { tools, type ToolName } from './contract.ts';
 import { transaction } from './db.ts';
 import { Problem } from './errors.ts';
+import { normalizeAllergens } from './profile.ts';
 import { lockProfile } from './identity.ts';
 import { orderStatus, place, preview } from './orders.ts';
 import { databaseClock, type Clock } from './policy.ts';
@@ -26,8 +27,11 @@ export class Commerce {
       return parsed.data;
     };
     const outcome = await transaction(this.db, async db => {
-      const user = await lockProfile(db, owner);
+      const profile = await lockProfile(db, owner);
       const guard = grant ? await consumeGrant(db, owner, grant, name, input) : {};
+      const user = guard.exclusions?.length ? { ...profile,
+        allergens: normalizeAllergens([...profile.allergens, ...guard.exclusions]),
+      } : profile;
       const run = async () => {
         switch (name) {
           case 'search_restaurants':
@@ -36,7 +40,7 @@ export class Commerce {
             return menu(db, this.clock, user, parse(tools[name].inputSchema).restaurant_id);
           case 'view_cart':
             parse(tools[name].inputSchema);
-            return (await evaluate(db, this.clock, user, await readBasket(db, owner))).cart;
+            return (await evaluate(db, this.clock, profile, await readBasket(db, owner))).cart;
           case 'add_to_cart':
             return editBasket(db, this.clock, user, parse(tools[name].inputSchema), guard);
           case 'preview_order': {

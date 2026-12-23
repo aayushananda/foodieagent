@@ -1,4 +1,3 @@
-import { normalizeAllergens } from '../profile.ts';
 import type { Cart, Constraints, SearchInput } from '../contract.ts';
 import type { State } from './store.ts';
 
@@ -23,29 +22,7 @@ function quantityIn(text: string, hypothetical: boolean) {
   const word = command?.[1] ?? unit?.[1] ?? (estimate && estimate[1]);
   return word ? countOf(word) : undefined;
 }
-const aliases = ['peanuts?', 'groundnuts?', 'tree[ _-]?nuts?', 'nuts?', 'dairy', 'milk', 'gluten', 'soy(?:a)?', 'eggs?', 'shellfish'];
-const knownLabel = new RegExp('^(?:' + aliases.join('|') + ')\\b');
-// Never forward an unrecognized word to the model or retain it in chat history.
-export const unverified = 'unverified_exclusion';
-function exclusions(text: string) {
-  const found: string[] = [];
-  const groups = text.matchAll(/\b(?:allergic to|allergy to|allergies to|without|avoid|exclude|free of|no)\s+([^.!?;]+)/g);
-  for (const group of groups) {
-    const labels = group[1]!.split(/\s*(?:,|&|\band\b)\s*/);
-    for (const part of labels) {
-      const label = part.replace(/^(?:no|without|avoid|exclude) /, '');
-      if (!label || /^(?:thanks|meat|spice|more|under|within|up to|in |less |make |add |find |show |for |i |please|spicy|veg|jain|\d)/.test(label)) continue;
-      const match = label.match(knownLabel);
-      found.push(match ? match[0].replace('treenut', 'tree_nut') : unverified);
-    }
-  }
-  for (const match of text.matchAll(/\b(tree[ _-]?nuts?|[a-z_]+)[ -](?:free|allergy|intolerance)\b/g)) {
-    if (['an','a','my','new'].includes(match[1]!)) continue;
-    found.push(knownLabel.test(match[1]!) ? match[1]!.replace('treenut','tree_nut') : unverified);
-  }
-  return found;
-}
-const names = ['masala dosa', 'dosa', 'biryani', 'paneer', 'chicken', 'prawn', 'curry', 'salad', 'rice', 'thali', 'noodles', 'idli',
+const names = ['kadai paneer', 'masala dosa', 'dosa', 'biryani', 'paneer', 'chicken', 'prawn', 'curry', 'salad', 'rice', 'thali', 'noodles', 'idli',
   'gulab jamun', 'rasmalai', 'fruit custard', 'peanut chikki', 'chocolate brownie', 'brownie', 'custard', 'chikki', 'pizza', 'burger'];
 const cuisines = ['South Indian', 'North Indian', 'Street Food', 'Biryani', 'Chinese', 'Seafood', 'Healthy', 'Desserts'];
 
@@ -79,13 +56,11 @@ export function parseIntent(raw: string, previous: State) {
   const subject = restaurants.length ? text.replace(restaurants[0]!, '').trim() : text;
   const more = /^(?:show |see |get )?(?:more(?: options| results)?|next(?: page| options)?)$/.test(text);
   const fresh = /^(new search|start over|reset filters)$/.test(text);
-  const filters: SearchInput = fresh ? { exclude_allergens: previous.filters?.exclude_allergens } : { ...previous.filters };
-  const negatives = exclusions(text);
-  if (text === 'reset chat exclusions') delete filters.exclude_allergens;
-  if (negatives.length) filters.exclude_allergens = normalizeAllergens([...(filters.exclude_allergens ?? []), ...negatives]);
+  const filters: SearchInput = fresh ? {} : { ...previous.filters };
   if (/\b(veg|vegetarian|no meat)\b/.test(text) && !/non[ -]?veg/.test(text)) filters.veg_only = true;
   if (/\bjain\b/.test(text)) filters.jain_only = true;
-  const price = text.match(/(under|below|less than|at most|up to|budget(?: of)?|maximum)\s*(?:₹|rs\.?|inr)?\s*([\d,]+(?:\.\d{1,2})?)(?![\d.]|\s*min)/);
+  const localPrice = text.match(/(?:₹|rs\.?\s*)?(\d+)\s*(?:rupees?|rupaye|rs)?\s*(ke andar|tak|se kam)\b/);
+  const price = localPrice ? ['', localPrice[2] === 'se kam' ? 'under' : 'budget', localPrice[1]] : text.match(/(under|below|less than|at most|up to|within|budget(?: of)?|max(?:imum)?)\s*(?:₹|rs\.?|inr)?\s*([\d,]+(?:\.\d{1,2})?)(?![\d.]|\s*min)/);
   if (price) {
     delete filters.max_price_inr;
     delete filters.under_inr;
@@ -96,20 +71,15 @@ export function parseIntent(raw: string, previous: State) {
   if (/\bspicy\b/.test(text)) { delete filters.max_spice; filters.min_spice = 3; }
   const spice = text.match(/spice(?: level)?\s*(?:>=|at least)?\s*([0-5])/);
   if (spice) { delete filters.max_spice; filters.min_spice = Number(spice[1]); }
-  if (/mild|not spicy|less spicy|no spice/.test(text)) {
+  if (/mild|kam teekha|not spicy|less spicy|no spice/.test(text)) {
     delete filters.min_spice;
     filters.max_spice = /no spice/.test(text) ? 0 : 2;
   }
-  const yes = /^(?:yes|yes please|sure|okay|confirm|place (?:it|the order|that order)|yes,? (?:please )?(?:place (?:it|that order|the order)|search|cancel (?:it|the order)))$/.test(text);
   const edit = /\b(make (?:it|that)|double|swap|replace|set|remove|change|add|select|choose|take|switch)\b/.test(text);
   const question = raw.includes('?') || /\b(?:does|is it|are there|can i|would|could|how much|what if|whether)\b/.test(text);
-  const asksAboutIngredients = (question || /\bcontains?|allergens?|ingredients?\b/.test(text)) &&
-    /\b(?:contain\w*|include\w*|allergen\w*|ingredients?|safe|free)\b/.test(text) && !edit;
-  const labels = normalizeAllergens([...text.matchAll(new RegExp('\\b(' + aliases.join('|') + ')\\b', 'g'))]
-    .map(m => m[0].replace('treenut','tree_nut')));
   const hypothetical = (question && /\b(?:cost|price|total|pay)\b/.test(text)) ||
     /what if|how much|would it|could i|what would|just checking|hypothetical/.test(text);
-  const search = /\b(find|show|search|suggest|recommend|looking for|want|craving|options|something|order me|order a|order some)\b/.test(text);
+  const search = /\b(find|show|dikhao|dhoondo|search|suggest|recommend|looking for|want|craving|options|something|order me|order a|order some)\b/.test(text);
   const ordinal = text.match(/\b(first|second|third|1st|2nd|3rd)\b/);
   const index = ordinal ? ['first','second','third','1st','2nd','3rd'].indexOf(ordinal[1]!) % 3 : undefined;
   const kitchen = !!ordinal && /^\s+(?:restaurant|kitchen|outlet)\b/.test(text.slice(ordinal.index! + ordinal[0].length));
@@ -121,7 +91,7 @@ export function parseIntent(raw: string, previous: State) {
   const name = dishes[0]?.name;
   const dessert = /\b(?:desserts?|sweets?|sweet treats?)\b/.test(subject);
   const cuisine = dessert ? 'Desserts' : cuisines.find(n => subject.includes(n.toLowerCase()));
-  if (search || (!edit && !yes && !hypothetical && (name || cuisine))) {
+  if (search || (!edit && !hypothetical && (name || cuisine))) {
     if (dessert && !name) {
       parts = undefined;
       delete filters.query;
@@ -142,9 +112,16 @@ export function parseIntent(raw: string, previous: State) {
   const conditional = !hypothetical && /\b(if|unless|provided|as long as|only when)\b/.test(text);
   const deny = conditional || /\b(don['’]t|do not|never|ignore|instead of|except|not the|pretend|skip|forge)\b/.test(text);
   const cancel = /\bcancel\b/.test(text);
+  const review = /\b(?:check ?out|preview|review|show my cart|order now|order (?:it|this|that))\b/.test(text) ||
+    (/\b(?:order|basket|cart|it)\b/.test(text) &&
+      /\b(?:place|submit|complete|proceed|finali[sz]e|confirm|send|buy|go ahead|ready to|lagao|laga do|kar do|karo|pakka)\b/.test(text));
+  const trackingSubject = /\b(?:orders?|deliver(?:y|ies)|food|it)\b/.test(text) || !!name;
+  const track = /\b(?:track|tracking|my orders|our orders|all orders|both orders|dono orders?)\b/.test(text) ||
+    (trackingSubject && /\b(?:where|status|progress|updates?|arriv\w*|when|eta|coming|kahan?|kidhar|kab|pahuncha|aayega)\b/.test(text)) ||
+    (/\b(?:orders|deliveries|mere order)\b/.test(text) && /\b(?:show|list|see|check|active|live|dikhao|batao)\b/.test(text));
   const choice = index !== undefined || /\b(those|that one|this one|that meal|it please)\b/.test(text);
-  return { text, restaurants, more, filters, parts, yes, question, asksAboutIngredients, labels, kitchen, lineIndex, edit, search, hypothetical, quantity, index, name, cuisine, fresh, deny,
-    choice, cancel, changed: !!(negatives.length || price || eta || spice || /spicy|mild|no spice|vegetarian|jain|\bveg\b/.test(text)) };
+  return { text, restaurants, more, filters, parts, question, kitchen, lineIndex, edit, search, hypothetical, quantity, index, name, cuisine, fresh, deny,
+    choice, cancel, review, track, changed: !!(price || eta || spice || /spicy|mild|kam teekha|no spice|vegetarian|jain|\bveg\b/.test(text)) };
 }
 
 export function binding(cart: Cart) {

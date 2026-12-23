@@ -12,7 +12,7 @@ function exclusions(text: string) {
     const labels = group[1]!.split(/\s*(?:,|&|\band\b)\s*/);
     for (const part of labels) {
       const label = part.replace(/^(?:no|without|avoid|exclude) /, '');
-      if (!label || /^(?:thanks|does |is |are |what |can |kya |meat|spice|more|under|within|up to|in |less |make |add |find |show |for |i |please|spicy|veg|jain|\d)/.test(label)) continue;
+      if (!label || /^(?:thank you|thanks|not yet|does |is |are |what |can |kya |meat|spice|more|under|within|up to|in |less |make |add |find |show |for |i |please|spicy|veg|jain|\d)/.test(label)) continue;
       const match = label.match(knownLabel);
       found.push(match ? match[0].replace('treenut', 'tree_nut') : unverified);
     }
@@ -33,9 +33,11 @@ export function actionPolicy(raw: string, previous: State) {
   const labels = normalizeAllergens([...text.matchAll(new RegExp('\\b(' + aliases.join('|') + ')\\b', 'g'))]
     .map(m => m[0].replace('treenut','tree_nut')));
   const declared = /\b(?:allergic|allerg(?:y|ies)|intolerant|intolerance)\b/.test(text) &&
-    !/\b(?:not allergic|no allergies|no allergy|allergy nahi)\b/.test(text);
+    !/\b(?:not allergic|no longer allergic|no allergies|no allergy|allergy nahi)\b/.test(text);
   // Resolve "allergic to it" only when the same event names a known label.
-  const additions = exclusions(labels.length ? text.replace(/\ballergic to (?:it|that|those|them)\b/g, 'allergic') : text);
+  const restrictions = text.replace(/\b(?:not|no longer) allergic to\b/g, '')
+    .replace(/\b(?:allergy nahi|no allergies|no allergy)\b/g, '');
+  const additions = exclusions(labels.length ? restrictions.replace(/\ballergic to (?:it|that|those|them)\b/g, 'allergic') : restrictions);
   if (declared) additions.push(...(labels.length ? labels : [unverified]));
   const clear = text === 'reset chat exclusions';
   const avoid = clear ? [] : normalizeAllergens([...(previous.filters?.exclude_allergens ?? []), ...additions]);
@@ -57,12 +59,26 @@ export function actionPolicy(raw: string, previous: State) {
   if (pending?.kind === 'save' && (save || yes)) {
     saveLabels = pending.labels;
   } else if (pending && 'quote' in pending && (yes || place || reconfirm)) {
-    const { quote, challenge } = pending;
-    approved = { name: 'place_order', args: { confirmation_id: quote.confirmation_id,
-      ...(challenge && { challenge_id: challenge, acknowledged_total_inr: quote.total_inr }) } };
+    approved = approval(pending);
   } else if (pending?.kind === 'cancel' && (yes || cancel)) {
     approved = { name: 'cancel_order', args: { order_id: pending.order } };
   }
   return { avoid, labels, declared, clear, labelQuestion, approved, saveLabels, changed: !!additions.length,
     affirmative: yes || place || reconfirm || cancel || search, cheaper: pending?.kind === 'cheaper' && (yes || search) };
+}
+
+// A suggested placement is only the first key. The actual message must also
+// express unqualified consent. No question, new term or modification may pass.
+export function consents(raw: string) {
+  const t = raw.trim().toLowerCase();
+  if (/[?？\d₹]|\b(?:if|unless|but|except|only|after|before|until|provided|would|should|can|could|when|where|what|how|why|will|does|is|no|not|never|stop|wait|maybe|cancel|change|add|edit|remove|swap|replace|make|instead|double|more|less|without|under|within|don['’]t|nahi|nahin|mat|agar|lekin|par|kya|kab|kaise|kitna|ruk|badal)\b/.test(t)) return false;
+  if (/\b(?:do|have) (?:i|you|we|they)\b/.test(t)) return false;
+  const words = t.replace(/[,.!]/g, ' ').split(/\s+/).filter(Boolean);
+  return words.some(w => /^(?:yes|approve|approved|confirm|haan|han|bilkul)$/.test(w)) &&
+    words.every(w => /^(?:yes|approve|approved|confirm|haan|han|bilkul|i|please|do|go|ahead|you|have|my|the|this|it|that|order|exact|reviewed|as|shown|now|place|proceed|with|ji|kar|karo|do|ab|wala|hai|thanks)$/.test(w));
+}
+export function approval(pending: Extract<NonNullable<State['pending']>, { quote: unknown }>): Write {
+  const { quote, challenge } = pending;
+  return { name: 'place_order', args: { confirmation_id: quote.confirmation_id,
+    ...(challenge && { challenge_id: challenge, acknowledged_total_inr: quote.total_inr }) } };
 }

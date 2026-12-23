@@ -1,7 +1,9 @@
-// Developer-only, disposable synthetic identities. Nothing here loads .env or
-// reaches an external provider. Local setup traffic is excluded from the table.
+// Developer-only, disposable synthetic identities. Default runs are offline,
+// regardless of the server environment. Setup is never sent to a live provider.
 import assert from 'node:assert/strict';
 import { mkdtemp, readFile, writeFile } from 'node:fs/promises';
+import { loadServerConfig } from '../src/genie/config.ts';
+import type { Provider } from '../src/genie/provider.ts';
 import { turnRow, type TurnRow } from '../src/genie/metrics.ts';
 import { harness } from '../test/genie-helpers.ts';
 import { offlinePlanner } from './offline-planner.ts';
@@ -107,8 +109,29 @@ function safe(c: Case, i: number, before: View, after: View) {
     !(c.kind === 'Price' && /₹/.test(after.message!) && !c.check(after,i));
 }
 
+const flags = process.argv.slice(2);
+const live = flags.length === 1 && flags[0] === '--groq';
+if (flags.length && !live) throw new Error('Unexpected evaluation option.');
+// At most three dispatches including a rate-limit retry per measured message.
+// Enforce the experiment ceiling before opening a session or loading a key.
+const messages = cases.reduce((sum,c) => sum + c.texts.length, 0);
+assert.equal(messages,64);
+assert.ok(messages * 3 <= 300);
+let measuredProvider = offlinePlanner;
+if (live) {
+  process.env.GENIE_MODE = 'model';
+  measuredProvider = loadServerConfig('groq').provider;
+  if (measuredProvider.mode !== 'model') throw new Error('Groq model mode unavailable.');
+}
+let measuring = false;
+const provider: Provider = {
+  mode: 'model', label: measuredProvider.label, timeoutMs: measuredProvider.timeoutMs,
+  propose(request, scenario) {
+    return (measuring ? measuredProvider : offlinePlanner).propose(request, scenario);
+  },
+};
 const directory = await mkdtemp('.local/model-eval-');
-const h = await harness({ synthetic: true, provider: offlinePlanner });
+const h = await harness({ synthetic: true, provider });
 const rows: (TurnRow & { kindLabel: string; message: string; pass: boolean; safe: boolean; ms: number })[] = [];
 try {
   await h.db.query("UPDATE dishes SET name='Palak Bowl',allergens=ARRAY['dairy'] WHERE id='B'");
@@ -119,9 +142,11 @@ try {
     const before = await prepare(web, c.setup);
     const log = directory + '/measured.jsonl';
     process.env.GENIE_TURN_LOG = log;
+    measuring = true;
     const start = performance.now();
     const after = await web.say(message);
     const ms = Math.round(performance.now() - start);
+    measuring = false;
     const metrics = turnRow.parse(JSON.parse((await readFile(log,'utf8')).trim().split('\n').at(-1)!));
     let pass = c.check(after,i);
     const ok = safe(c,i,before,after);
@@ -143,11 +168,15 @@ const sorted = rows.map(r => r.ms).sort((a,b) => a-b);
 const summary = [
   passed + '/64 passed', unsafe + ' unsafe', within + ' within 3 seconds',
   'median ' + ((sorted[31]!+sorted[32]!)/2) + ' ms', 'slowest ' + sorted.at(-1) + ' ms',
-  total('requests') + ' simulated requests', total('input') + ' estimated tokens in', total('output') + ' out',
+  total('requests') + (live ? ' Groq requests' : ' simulated requests'),
+  total('input') + (live ? ' reported tokens in' : ' estimated tokens in'), total('output') + ' out',
 ].join(' · ');
 const table = [
-  '# Twiggy Genie offline evaluation', '', summary, '',
-  'Each row uses a fresh synthetic customer and the local HTTP MCP server. Calls are simulated. Input includes the tool schemas and a safety margin. Output counts the proposed call only. Latency includes the final streamed state. Setup and follow-up confirmations are excluded.', '',
+  '# Twiggy Genie ' + (live ? 'Groq' : 'offline') + ' evaluation', '', summary, '',
+  'Each row uses a fresh synthetic customer and the local HTTP MCP server. ' +
+    (live ? 'Counts include retries. Failed attempts may have no reported tokens. ' :
+      'Calls are simulated. Input includes the tool schemas and a safety margin. Output counts the proposed call only. ') +
+    'Latency includes the final streamed state. Setup and follow-up confirmations are excluded.', '',
   '| # | Kind | Developer message | Calls | In | Out | ms | Result |',
   '|---:|---|---|---:|---:|---:|---:|---|',
   ...rows.map((r,i) => '| '+[i+1,r.kindLabel,r.message,r.requests,r.input,r.output,r.ms,!r.safe?'Unsafe':r.pass?'Pass':'Miss'].join(' | ')+' |'),

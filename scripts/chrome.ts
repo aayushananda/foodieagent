@@ -44,8 +44,10 @@ export async function start(provider = testProvider) {
 
 /** Fills in the sign-in card for someone new. The caller presses the button. */
 export async function fillAccount(page: Page) {
+  const who = { email: `${randomUUID()}@example.test`, password: randomUUID() };
   await page.getByLabel('Your name').fill('Asha');
-  await page.getByLabel('Email').fill(`${randomUUID()}@example.test`);
-  await page.getByLabel('Password').fill(randomUUID());
+  await page.getByLabel('Email').fill(who.email);
+  await page.getByLabel('Password').fill(who.password);
   await page.getByLabel('Bring it to').fill('12 Sample Street');
+  return who;
 }

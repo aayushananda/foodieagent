@@ -1,6 +1,6 @@
 # Twiggy · Genie, commerce and MCP
 
-Twiggy runs a local food-ordering simulation over the India AI Open organizer v1 catalog. One TypeScript service powers the REST API and eight Streamable HTTP tools. The external MCP client and the offline Genie demo work without model credentials. All purchases and deliveries are simulated.
+Twiggy runs a local food-ordering simulation over the India AI Open organizer v1 catalog. One TypeScript service powers the web interface, the REST API and eight Streamable HTTP tools. The external MCP client and the offline Genie demo work without model credentials. All purchases and deliveries are simulated.
 
 See the [local engineering report](docs/local-engineering.md), [implementation progress and evidence](docs/progress.md), [architecture and Genie handoff](ARCHITECTURE.md), [tool schemas](docs/schema.json) and [SQL migrations](migrations/).
 
@@ -42,20 +42,28 @@ When `PORT` is set, Express binds to `0.0.0.0` on that port. `RENDER_EXTERNAL_UR
 
 ## Order with Genie
 
-The main service at [127.0.0.1:3100](http://127.0.0.1:3100) serves the production build and uses the real clock. With inference disabled, the browser identifies the missing provider and direct MCP and REST remain available.
+The main service at [127.0.0.1:3100](http://127.0.0.1:3100) serves the production build and uses the real clock. With inference disabled, only Genie's answers in words are missing. Looking around, kitchen menus, the bill, ordering and tracking are buttons, and a button never calls a model. Direct MCP and REST remain available.
 
 For an offline walkthrough, open a second terminal and run `npm run demo`. Open [127.0.0.1:3101](http://127.0.0.1:3101) and create an account using made-up details. This process uses a clearly labeled **test provider**, the official catalog in `twiggy_test`, real time and the same controller and HTTP MCP transport. Use separate browser profiles for the two ports because loopback cookies share a host.
 
-1. Choose Bengaluru, veg, peanuts and ₹500. Try “Find a spicy meal in 30 minutes” during opening hours.
-2. Choose a suggestion. Review the amount and ETA. Try “What if I doubled it?” or “Make it two.” A declined edit leaves the saved basket intact. Accepting a cheaper search only fetches options.
-3. Pick the replacement explicitly. Confirm the new preview only if you want that simulated purchase. Reload to recover the receipt. To cancel before preparation, request cancellation and confirm it.
+1. During opening hours, ask for “something spicy under 300 in 30 minutes”. The page asks you to sign in and goes on by itself afterwards. Every limit in the sentence at the top can be changed by pressing it.
+2. Under My limits, set a budget, a diet and what you avoid. A dish that breaks a limit keeps its lid on, with the reason painted on it. One with an allergen you avoid can't be added from any screen.
+3. Open a dish, add it and check the bill. Nothing is bought until you press Place order. Above ₹2,000 a second yes is needed, and a price check runs out after five minutes.
+4. Follow the order. It moves by itself and is still there after a reload. It can be cancelled until the kitchen starts cooking.
 
-Run the following against the demo while kitchens are open. The browser check requires installed Google Chrome. The driver creates a fresh synthetic account per invocation.
+Run the chat driver against the demo while kitchens are open. It creates a fresh synthetic account per invocation.
 
 ```sh
 npm run chat
 node scripts/chat.ts "Find a spicy veg meal under ₹300 in 30 minutes, no peanuts" "The second one" "Yes, but make it two"
+```
+
+Two more checks look at the production build in an installed Google Chrome. Each starts its own local server with the offline test provider and a clock that is always in the evening, so they run at any hour. `npm run browser` takes a laptop and a phone through whole orders and leaves pictures in `.local/browser`. `npm run speed` measures the page on a slow phone and fails when a number is over its limit.
+
+```sh
+npm run build
 npm run browser
+npm run speed
 ```
 
 For reproducible offline checks at any hour, use `node --test test/acceptance.test.ts`. It reports HTTP timings, tool counts and test-provider proposals. It injects a clock in an isolated server. The app exposes no test controls.

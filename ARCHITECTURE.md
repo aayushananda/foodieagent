@@ -51,9 +51,29 @@ PGOPTIONS='-c default_transaction_read_only=on' psql -X -h "$PWD/.local/postgres
 
 Compare per-run deltas. Developer smoke checks create durable simulated orders in the local application database. `npm test` uses only `twiggy_test`. Synthetic tests use temporary tables or isolated disposable schemas in the test database. Nothing modifies the organizer pack.
 
+## Web interface
+
+The [screens](web/src/table/TwiggyTable.tsx) only draw what one [reducer](web/src/twiggy/state.ts) holds. Each job has one file in `web/src/twiggy`, and none of them needs a browser to be tested.
+
+| File | Job |
+| --- | --- |
+| [api.ts](web/src/twiggy/api.ts) | One typed function per request. The only place for timeouts, retries, cancelling and caching. The basket, a review and an order are never cached. |
+| [convert.ts](web/src/twiggy/convert.ts) | Turns server data into dishes, bills and orders, once, when it arrives. |
+| [state.ts](web/src/twiggy/state.ts) | The state and every change to it. |
+| [actions.ts](web/src/twiggy/actions.ts) | What each button does, in which order requests go out, and what happens when one fails. |
+| [orders.ts](web/src/twiggy/orders.ts) | One live stream for all orders. It reconnects by itself, and an order never moves backwards. |
+| [kept.ts](web/src/twiggy/kept.ts) | What this browser remembers: the city, and each customer's name and longest wait, which have no place in the account. |
+
+- The buttons call [`/api/table`](src/table/routes.ts), with the session cookie and the custom browser header. These routes run the same `Commerce.execute` operations and the same policy functions as the MCP tools, so every check applies to a button as well. A refusal is a normal answer with a `refused` code. The browser turns it into words.
+- `POST /api/table/cart` takes the final quantity of a dish. `POST /api/table/review` is a preview, and `POST /api/table/place` needs its ID. Repeating a placement with the same ID returns the same order. Above ₹2,000 the first call only returns a challenge. After a lost answer the page reads the orders before anyone can press the button again.
+- [Laying the table](src/table/lay.ts) uses the search rules and sends at most 30 dishes. When fewer than six fit, near misses on price, time or taste fill the table with their lids on. In a search, a diet or an allergy is never a near miss. A kitchen's menu shows everything, and the dishes that break one can't be added.
+- `POST /api/table/ask` puts the limits, dishes and basket from the screen into Genie's conversation, runs the same controller, and streams each step and then one answer. Asking something new, searching with a button or leaving the page ends the turn before it. A change that Genie has already begun is always finished first.
+- `GET /api/table/orders/live` reads the orders every three seconds while one is on its way, sends only what has moved, and ends when the session does. The page connects again after 15 minutes.
+- The [page server](src/pages.ts) sends the compressed copies that the build made. Files with a hash in their name and the pictures in `/twiggy/1/` are kept for a year. The page itself is always checked. [Larger JSON answers](src/pages.ts) are compressed. Streams never are.
+
 ## Genie sessions and authority
 
-The [React client](web/main.tsx) uses a 24-hour HttpOnly, SameSite Strict cookie on the same-origin API. The cookie is Secure when the Render URL is configured. The server verifies Host and Origin and requires a custom browser header for interactive requests. The progress EventSource uses the cookie on a read-only GET. Browser credentials cannot authenticate a direct commerce request. The server serves only the bundled UI from `dist`.
+The web interface uses a 24-hour HttpOnly, SameSite Strict cookie on the same-origin API. The cookie is Secure when the Render URL is configured. The server verifies Host and Origin and requires a custom browser header for interactive requests. Only the read-only `GET /api/genie/progress` takes the cookie alone, because an EventSource can't send that header. Browser credentials cannot authenticate a direct commerce request. The server serves only the bundled UI from `dist`. The `/api/genie` routes below serve the [chat driver](scripts/chat.ts) and the tests. The screens use `/api/table`, which runs the same controller.
 
 - `GET /api/genie` restores the latest sanitized conversation, cart, valid approval and last receipt. `POST /api/genie/turn` accepts only a unique event ID, conversation version and text. SSE carries tool names and outcomes, committed basket data, grounded reply and final display state. The browser never replays a disconnected POST.
 - [One conversation per user](migrations/006_genie.sql) holds active filters, shown options, cart and profile revisions, one pending question, outstanding write metadata and a short history of safe summaries. A version compare-and-set and unique event ID retire prior consent before planning. A stale turn cannot overwrite a newer one. Pending writes prevent intervening turns.

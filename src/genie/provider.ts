@@ -1,5 +1,6 @@
 import { setTimeout as delay } from 'node:timers/promises';
 import settings from './settings.json' with { type: 'json' };
+import { failedCall } from './recover.ts';
 import { groqAttempt, groqUsage } from './metrics.ts';
 import { blocked, limitsFor, models, reserve } from './allowance.ts';
 import { isDeepStrictEqual } from 'node:util';
@@ -8,15 +9,16 @@ import { Problem } from '../errors.ts';
 import type { ToolName } from '../contract.ts';
 import type { Gateway } from './client.ts';
 
-export type Action = ToolName | 'ask_question' | 'reply' | 'change_limit';
+export type Action = ToolName | 'check_dish' | 'opening_hours' | 'ask_question' | 'reply' | 'change_limit';
 export type Proposal = { name: string; args: Record<string, unknown> };
 export type ModelRequest = {
   intent: string; functions: { name: Action; parameters: object; description?: string }[];
-  system?: string; claimRetry?: () => void; inputTokens?: number;
+  toolChoice?: 'auto'|'required'; system?: string; claimRetry?: () => void; inputTokens?: number;
 };
 export type Provider = {
   label: string;
   mode?: 'rules' | 'model';
+  protocol?: 'labels';
   timeoutMs?: number;
   // An adapter may support only a subset of plans. The controller binds explicit
   // selections, edits and quotes to MCP directly when no planner is required.
@@ -39,10 +41,10 @@ const instruction = 'Translate the user request into a single local function cal
 const unavailable = () => new Problem('PROVIDER_UNAVAILABLE', 'Model unavailable.');
 
 export const searchPlans = ['search_restaurants'] as const;
-export function groqPayload({ functions, intent, system }: ModelRequest) {
+export function groqPayload({ functions, intent, system, toolChoice }: ModelRequest) {
   return {
     model: models.groq, messages: [{ role: 'system', content: system ?? instruction }, { role: 'user', content: intent }],
-    tools: functions.map(f => ({ type: 'function', function: f })), tool_choice: 'required',
+    tools: functions.map(f => ({ type: 'function', function: f })), tool_choice: toolChoice ?? 'required',
     parallel_tool_calls: false, max_completion_tokens: system ? 800 : settings.groq.maxCompletionTokens, reasoning_effort: 'low',
   };
 }
@@ -63,7 +65,7 @@ export function configuredProvider(env: NodeJS.ProcessEnv = process.env): Provid
   const mode = env.GENIE_MODE === 'model' && !gemini ? 'model' : 'rules';
   const attemptMs = mode === 'model' ? 8000 : gemini ? 40_000 : 12_000;
   return {
-    mode, plans: searchPlans,
+    mode, protocol: mode==='model'?'labels':undefined, plans: searchPlans,
     timeoutMs: 2 * attemptMs + 8100,
     label: (gemini ? 'Gemini' : 'Groq') + ' · ' + model,
     async propose(request) {
@@ -124,7 +126,7 @@ export function configuredProvider(env: NodeJS.ProcessEnv = process.env): Provid
             return send(true);
           }
           if (res.status === 429) throw blocked(daily);
-          if (res.status === 400 && request.system) throw new Problem('INVALID_CALL', 'One valid tool call required.');
+          if (res.status === 400 && request.system && !gemini) return failedCall(err,key,request);
           throw unavailable();
         }
         const reply = await res.json().catch(() => {
@@ -143,6 +145,9 @@ export function configuredProvider(env: NodeJS.ProcessEnv = process.env): Provid
         });
         const calls = gemini ? reply.candidates[0].content.parts.filter((p: { functionCall?: object }) => p.functionCall)
           : reply.choices[0].message.tool_calls;
+        if (!gemini && !calls?.length && request.system && reply.choices?.[0]?.message?.content) {
+          throw new Problem('LOOKUP_ONLY','Use the original request for a read-only lookup.');
+        }
         if (calls?.length !== 1) throw new Problem('INVALID_CALL', 'One valid tool call required.');
         const f = gemini ? calls[0].functionCall : calls[0].function;
         return { name: f.name, args: gemini ? f.args ?? {} : JSON.parse(f.arguments) };

@@ -1,11 +1,10 @@
 import type { Express, RequestHandler, Response } from 'express';
-import { z } from 'zod';
+import { turnInput } from './screen.ts';
 import { measureTurn, progressSent } from './metrics.ts';
 import { Controller } from './controller.ts';
 import type { Session } from './store.ts';
 import { Problem } from '../errors.ts';
 
-const input = z.strictObject({ id: z.uuid(), version: z.int().nonnegative(), text: z.string().trim().min(1).max(600) });
 function start(res: Response) {
   res.set({ 'Content-Type': 'text/event-stream', 'X-Accel-Buffering': 'no', 'Cache-Control': 'no-store' });
   res.flushHeaders();
@@ -26,7 +25,7 @@ export function chatRoutes(app: Express, auth: RequestHandler, json: RequestHand
     res.json(await genie.snapshot(session(res), req.socket.localPort!, res.locals.principal));
   });
   app.post('/api/genie/turn', auth, json, async (req, res) => {
-    const event = input.parse(req.body);
+    const event = turnInput.parse(req.body);
     const send = start(res);
     try {
       await measureTurn(async () => {

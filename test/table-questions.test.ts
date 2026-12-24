@@ -29,7 +29,7 @@ async function changesNothing(app: App, table: On, text: string) {
 }
 /** Notes what the model is asked, and leaves the thinking to the offline planner. */
 function overheard(t: TestContext, planner: Partial<Provider> = {}) {
-  const heard: { message: string; lastSix: string[][]; lastKitchen: string | null }[] = [];
+  const heard: { message: string; recent: string[][]; lastKitchen?: string }[] = [];
   const provider: Provider = { ...offlinePlanner, ...planner, propose(request, owner) {
     heard.push(JSON.parse(request.intent));
     return (planner.propose ?? offlinePlanner.propose)(request, owner);
@@ -47,11 +47,13 @@ test('a question to the planner leaves the dishes, the limits and the page as th
   assert.equal(await changesNothing(app, table, 'what does the second one cost?'), `${second!.name} costs ₹${second!.price} per portion.`);
   await changesNothing(app, table, 'which allergens are on the label of the second one?');
   await changesNothing(app, table, 'hello');
-  // The planner decides what this means. As long as it only asks something back, nothing starts over.
-  await changesNothing(app, table, 'start over');
   // A search is still a search.
   const again = await about(app, table, 'find lunch under 200');
   assert.deepEqual([again.brings, again.lead, again.limits.price, six(again.table!).length], [true, 'results', 200, 6]);
+
+  // "Start over" is a command. It needs no planner, and nothing they asked for before still counts.
+  const fresh = await about(app, { ...table, limits: { ...table.limits, avoid: ['soy'] } }, 'start over');
+  assert.deepEqual([fresh.lead, fresh.limits, fresh.topic, six(fresh.table!).length], ['results', { ...nothing, avoid: ['soy'] }, {}, 6]);
 
   // With an order on its way, only words about that order lead to it.
   const bill = (await app.ask('add the second one', table)).answer;
@@ -77,14 +79,14 @@ test('while a menu is open, a question keeps it open, and a yes still counts', a
   // The planner knows whose menu it is, and what was said before.
   assert.equal(heard.at(-1)!.lastKitchen, menu.kitchen!.name);
   await changesNothing(app, table, 'hello');
-  assert.deepEqual(heard.at(-1)!.lastSix.map(([you]) => you), ['what does the first one cost?']);
+  assert.deepEqual(heard.at(-1)!.recent.map(([you]) => you), ['what does the first one cost?']);
   const bill = await about(app, table, 'put the first one in my basket');
   assert.deepEqual([bill.brings, bill.lead, bill.kitchen, bill.cart.lines.length], [false, 'bill', 'R001', 1]);
   assert.match(bill.says, /Reply yes to place this order/);
   assert.deepEqual((await app.ask('yes', table)).answer.orders.map(o => o.lines[0]!.dish.id), [table.shown[0]]);
   // From the opening, what was said before no longer counts.
   await app.ask('hello', { fresh: true });
-  assert.deepEqual([heard.at(-1)!.lastSix, heard.at(-1)!.lastKitchen], [[], null]);
+  assert.deepEqual([heard.at(-1)!.recent, heard.at(-1)!.lastKitchen], [[], undefined]);
 });
 
 test('without the planner, a question about a label leaves everything as it is too', async t => {
@@ -122,7 +124,7 @@ test('all questions share the spare attempts that Genie allows itself', async t 
   // Genie may ask its model three times in two turns. A turn that got no usable answer asks what they mean.
   for (const [text, most] of [['surprise me', 2], ['surprise me again', 3], ['and again', 5]] as const) {
     const { says, failure, lead, table } = (await app.ask(text)).answer;
-    assert.deepEqual([calls, says, failure, lead, table], [most, 'What would you like me to do?', null, null, null]);
+    assert.deepEqual([calls, says, failure, lead, table], [most, 'Which dish should I look for?', null, null, null]);
   }
 });
 

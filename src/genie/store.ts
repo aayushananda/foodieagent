@@ -20,6 +20,7 @@ export type Pending = { kind: 'approve' | 'extra'; quote: Result<'preview_order'
   | { kind: 'clarify'; replace: boolean; quantity?: number };
 export type Write = { name: 'add_to_cart' | 'place_order' | 'cancel_order'; args: Record<string, unknown> };
 export type State = {
+  eggOnly?: boolean; language?: 'english'|'hinglish';
   dialogue?: [string,string][]; lastKitchen?: string;
   approved?: Write; saveLabels?: string[];
   unresolvedRestaurant?: boolean; nextOffset?: number | null;
@@ -33,6 +34,12 @@ export type Thread = { version: number; state: State; abandoned: boolean };
 export class Conversations {
   private db: Pool;
   constructor(db: Pool) { this.db = db; }
+
+  async kitchensFor(ids:string[],city:string) {
+    const result = await this.db.query<{restaurant_id:string}>(
+      'SELECT d.restaurant_id FROM dishes d JOIN restaurants r ON d.restaurant_id=r.id WHERE d.id=ANY($1) AND r.city=$2',[ids,city]);
+    return result.rows;
+  }
 
   async read(owner: string): Promise<Thread> {
     await this.db.query('INSERT INTO conversations(owner) VALUES ($1) ON CONFLICT DO NOTHING', [owner]);

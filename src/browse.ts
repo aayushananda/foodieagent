@@ -82,7 +82,9 @@ export function qualify(rows: Row[], user: Principal, input: SearchInput, now: D
       if (blockers.has(issue)) throw new Problem(issue, 'No eligible matching dish.');
     }
   }
-  matches.sort((a, b) => b.rating - a.rating || a.eta_minutes - b.eta_minutes ||
+  // Private Genie suggestions rank dishes before pagination. The public
+  // search keeps its established restaurant ranking and argument schema.
+  matches.sort((a, b) => (guard.rankByDish ? b.dish_rating - a.dish_rating : 0) || b.rating - a.rating || a.eta_minutes - b.eta_minutes ||
     a.total_inr - b.total_inr || a.dish_id.localeCompare(b.dish_id, 'en'));
   const offset = input.offset ?? 0;
   const end = offset + (input.limit ?? 10);

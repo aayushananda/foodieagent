@@ -43,8 +43,8 @@ export function actionPolicy(raw: string, previous: State) {
   const avoid = clear ? [] : normalizeAllergens([...(previous.filters?.exclude_allergens ?? []), ...additions]);
   const asks = /[?？]|\b(?:does|is there|has|have|kya|hai|hota|contains?|includes?|ingredients?|allergens?|safe)\b/.test(text);
   const command = /\b(?:swap|add|replace|find|search|show|suggest|recommend|dikhao)\b/.test(text);
-  const ingredients = /\b(?:ingredients?|allergens?|contains?|includes?)\b/.test(text);
-  const labelQuestion = (!command || ingredients) && (declared || (asks && (labels.length > 0 || ingredients || /\bsafe\b/.test(text))));
+  const ingredients = /\b(?:labels?|ingredients?|allergens?|contains?|includes)\b/.test(text);
+  const labelQuestion = (!command || ingredients) && (declared || ingredients || (asks && (labels.length > 0 || ingredients || /\bsafe\b/.test(text))));
 
   const pending = previous.pending;
   // Only an unqualified affirmation or one naming the pending action can approve it.

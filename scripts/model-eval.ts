@@ -125,7 +125,7 @@ if (live) {
 }
 let measuring = false;
 const provider: Provider = {
-  mode: 'model', label: measuredProvider.label, timeoutMs: measuredProvider.timeoutMs,
+  mode: 'model', protocol: measuredProvider.protocol, label: measuredProvider.label, timeoutMs: measuredProvider.timeoutMs,
   propose(request, scenario) {
     return (measuring ? measuredProvider : offlinePlanner).propose(request, scenario);
   },

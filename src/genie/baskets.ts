@@ -69,9 +69,9 @@ export function combinations(rows: Match[], parts: Requirement[], budget: number
 // Only use MCP-returned facts. Read every page before ranking combinations or
 // offering a verified change. An incomplete scan must never imply feasibility.
 async function collect(api: Gateway, cart: Cart, args: SearchInput, parts: Requirement[] | undefined,
-                       budget: number, full: boolean, diagnoseEmpty = false) {
+                       budget: number, full: boolean, diagnoseEmpty = false, rankByDish = false) {
   // Preserve price and ETA comparisons for broad searches. Restrict dish queries to dish labels.
-  const guard = { bound: binding(cart), dishQuery: !!args.query, diagnoseEmpty, explainAllergens: diagnoseEmpty };
+  const guard = { bound: binding(cart), rankByDish, dishQuery: !!args.query, diagnoseEmpty, explainAllergens: diagnoseEmpty };
   let page = await api.call('search_restaurants', args, guard);
   const rows = [...page.matches];
   while (full && page.next_offset !== null) {
@@ -111,29 +111,30 @@ function distance(meal: Choice, args: SearchInput, budget: number) {
   return { meal, reasons, gap };
 }
 
-function explain(error: unknown, budget: number, price: (n: number) => string) {
+function explain(error: unknown, budget: number, price: (n: number) => string, hi: boolean) {
   if (!(error instanceof Problem)) throw error;
-  if (error.code === 'BUDGET_EXCEEDED') return 'Your profile budget of ' + price(budget) + ' blocks the matching meals.';
-  if (error.code === 'DIET_CONFLICT') return 'Your diet excludes the matching meals.';
-  if (error.code === 'RESTAURANT_CLOSED') return 'No matching open kitchen right now. Try again during opening hours.';
+  if (error.code === 'BUDGET_EXCEEDED') return hi ? 'Profile ke '+price(budget)+' budget mein matching meals nahi mile.' : 'Your profile budget of ' + price(budget) + ' blocks the matching meals.';
+  if (error.code === 'DIET_CONFLICT') return hi ? 'Matching meals aapki diet mein allowed nahi hain.' : 'Your diet excludes the matching meals.';
+  if (error.code === 'RESTAURANT_CLOSED') return hi ? 'Abhi matching kitchen band hai. Opening time par phir try karein.' : 'No matching open kitchen right now. Try again during opening hours.';
   if (error.code === 'ALLERGEN_CONFLICT') {
     const labels = allergen.array().nonempty().parse(error.details.conflicting_allergens);
-    return 'Matching meals list an excluded allergen (' + labels.join(', ') + ').';
+    return hi ? 'Matching meals mein excluded allergen hai ('+labels.join(', ')+').' : 'Matching meals list an excluded allergen (' + labels.join(', ') + ').';
   }
   throw error;
 }
 
 export async function suggestions(api: Gateway, cart: Cart, args: SearchInput, parts: Requirement[] | undefined,
-                                  budget: number, price: (amount: number) => string) {
+                                  budget: number, price: (amount: number) => string, rankByDish = false, hi = false) {
   const empty = (alternative: string) => ({ choices: [], limited: false, nextOffset: null, alternative });
-  const result = await collect(api, cart, args, parts, budget, !!parts);
+  const result = await collect(api, cart, args, parts, budget, !!parts, false, rankByDish);
   if (result.choices.length || result.limited || args.offset) return { ...result, alternative: undefined };
 
   // Diagnostic reads never relax the profile, allergies, diet, kitchen or portion count.
   // No alternative becomes a selectable option until the user changes their request.
   const { under_inr, max_price_inr, max_eta_minutes, min_spice, max_spice, ...fixed } = args;
   const describe = (d: Choice) => (d.quantity > 1 ? d.quantity + ' × ' : '') + d.dish_name +
-    ' from ' + d.restaurant_name + ' at ' + price(d.total_inr) + ' in ' + d.eta_minutes + ' min';
+    (hi ? ' · '+d.restaurant_name+' · '+price(d.total_inr)+' · '+d.eta_minutes+' min' :
+      ' from ' + d.restaurant_name + ' at ' + price(d.total_inr) + ' in ' + d.eta_minutes + ' min');
   let reason = '';
   try {
     const check = await collect(api, cart, { ...fixed, limit: 50 }, parts, budget, true, true);
@@ -144,20 +145,23 @@ export async function suggestions(api: Gateway, cart: Cart, args: SearchInput, p
       const spice = reasons.includes('spice level') ?
         ', spice ' + (meal.items ?? [meal]).map(d => d.spice_level + '/5').join(' and ') : '';
       const limits = new Intl.ListFormat('en').format(reasons);
+      if(hi) return empty((limits ? 'Aapki '+limits+' limit mein match nahi mila. ' : '')+
+        'Sabse kareeb option '+describe(meal)+spice+' hai. Kaunsi limit badlein?');
       const why = limits ? 'No match within your ' + limits + '. ' : '';
       return empty(why + 'The closest option is ' + describe(meal) + spice + '. Which limit would you like to change?');
     }
   } catch (error) {
-    reason = explain(error, budget, price);
+    reason = explain(error, budget, price, hi);
   }
-  if (parts) return empty(reason || 'No open kitchen offers the full combination within your profile limits. Try a different combination.');
+  if (parts) return empty(reason || (hi?'Profile ki limits mein ye combination nahi mila. Doosra try karein.':
+    'No open kitchen offers the full combination within your profile limits. Try a different combination.'));
   if (args.query || args.cuisine) {
     const { query, cuisine, ...same } = args;
     const other = await collect(api, cart, { ...same, limit: 1 }, undefined, budget, false);
     const meal = other.choices[0];
-    reason ||= 'No matching dish for that name or cuisine.';
-    if (meal) reason += ' A different option that fits your limits is ' + describe(meal) + '.';
+    reason ||= hi?'Is naam ya cuisine ki dish nahi mili.':'No matching dish for that name or cuisine.';
+    if (meal) reason += hi?' Aapki limits mein '+describe(meal)+' mil sakta hai.':' A different option that fits your limits is ' + describe(meal) + '.';
   }
-  if (args.restaurant_id) return empty(reason + ' Say “new search” to consider other restaurants.');
-  return empty(reason || 'No matching open kitchen right now. Try another time or a different dish.');
+  if (args.restaurant_id) return empty(reason + (hi?' Doosre kitchens ke liye “new search” bolein.':' Say “new search” to consider other restaurants.'));
+  return empty(reason || (hi?'Abhi matching kitchen nahi mila. Doosra time ya dish try karein.':'No matching open kitchen right now. Try another time or a different dish.'));
 }

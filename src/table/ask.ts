@@ -172,9 +172,9 @@ export class Table {
       known = recent.map(order => order.id);
       const next = onTheTable(state, version, input, before, (live.length ? live : recent.slice(-1)).map(order => order.id),
         input.shown.length ? await cityDishes(db, shopper.city) : [], shopper, now);
-      // Read with Genie's own rules, so that both agree on what was meant.
+      // Read with Genie's own rules, so that both agree on what was meant. Words for the planner never start a new search by themselves.
       const { fresh, more } = parseIntent(input.text, next);
-      meant = { fresh, more, labels: actionPolicy(input.text, next).labelQuestion };
+      meant = { fresh: fresh && !planned, more, labels: actionPolicy(input.text, next).labelQuestion };
       return next;
     }));
     if (closed.aborted) return;

@@ -47,6 +47,8 @@ test('a question to the planner leaves the dishes, the limits and the page as th
   assert.equal(await changesNothing(app, table, 'what does the second one cost?'), `${second!.name} costs ₹${second!.price} per portion.`);
   await changesNothing(app, table, 'which allergens are on the label of the second one?');
   await changesNothing(app, table, 'hello');
+  // The planner decides what this means. As long as it only asks something back, nothing starts over.
+  await changesNothing(app, table, 'start over');
   // A search is still a search.
   const again = await about(app, table, 'find lunch under 200');
   assert.deepEqual([again.brings, again.lead, again.limits.price, six(again.table!).length], [true, 'results', 200, 6]);

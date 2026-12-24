@@ -1,5 +1,5 @@
-import type { Diet, Dish, Limits } from '../types.ts';
-import { minutes, rupees } from './words.ts';
+import type { Diet, Dish, Limits, Line } from '../types.ts';
+import { list, minutes, rupees, shortName } from './words.ts';
 
 export const NONE: Limits = { price: null, minutes: null, taste: null, diet: 'any', avoid: [] };
 const STRICT: Record<Diet, number> = { any: 0, eggetarian: 1, vegetarian: 2, jain: 3 };
@@ -50,6 +50,20 @@ export function whyNot(d: Dish, l: Limits): Reason | null {
     };
   if (l.taste && !d.taste.includes(l.taste))
     return { kind: 'taste', lid: [`Not ${l.taste}`, ''], text: `It isn't ${l.taste}`, needs: null };
+  return null;
+}
+
+/**
+ * The first dish on a bill that they avoid or don't eat, and why. These two limits never give way, so the dish has to go
+ * before anything can be ordered. The server refuses the whole order while it is there.
+ */
+export function mustGo(lines: Line[], { diet, avoid }: Limits): { dish: Dish; why: string } | null {
+  for (const { dish } of lines) {
+    const reason = whyNot(dish, { ...NONE, diet, avoid });
+    if (!reason) continue;
+    const labels = list(dish.allergens.filter((a) => avoid.includes(a)));
+    return { dish, why: `${shortName(dish.name)}${labels ? ` has ${labels} on its label` : reason.text.slice(2)}.` };
+  }
   return null;
 }
 

@@ -2,9 +2,14 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { testProvider } from '../scripts/test-provider.ts';
 import { WebClient } from '../scripts/web-client.ts';
+import { allergen, type Dish } from '../src/catalog.ts';
 import type { Provider } from '../src/genie/provider.ts';
+import { mealFacts, policy } from '../src/policy.ts';
+import type { Principal } from '../src/profile.ts';
 import type { Laid } from '../src/table/lay.ts';
-import type { Plate, Receipt, Tray } from '../src/table/shapes.ts';
+import { asked, plate, type Plate, type Receipt, type Tray } from '../src/table/shapes.ts';
+import { mustGo } from '../web/src/table/lib/limits.ts';
+import { dishFrom, limitsFrom } from '../web/src/twiggy/convert.ts';
 import { evening, kinds, nothing, open, page, six, type Refused } from './table-helpers.ts';
 
 test('only the signed-in browser itself can use the table, and a visitor can still start', async t => {
@@ -157,6 +162,45 @@ test('an allergen they avoid cannot be added or ordered, whoever was told about 
     headers: { 'Content-Type': 'application/json', 'X-Twiggy-Web': '1', Origin: web.origin, Cookie: web.cookie } });
   assert.equal(saved.status, 200);
   assert.equal((await app.order(dairy.id, 1)).refused.code, 'ALLERGEN_CONFLICT');
+});
+
+test('dishes they avoid can be taken off one at a time, and nothing is ordered before all of them are gone', async t => {
+  const { app } = await open(t);
+  const { dishes } = await app.search();
+  // A kitchen with two dishes that have dairy and one that has none.
+  let kitchen: Plate[] = [];
+  for (const id of new Set(dishes.map(d => d.kitchen_id))) {
+    kitchen = (await app.call<Laid>('menu/' + id)).dishes;
+    if (kitchen.filter(d => d.allergens.includes('dairy')).length > 1 && kitchen.some(d => !d.allergens.includes('dairy'))) break;
+  }
+  const [a, b] = kitchen.filter(d => d.allergens.includes('dairy'));
+  const fine = kitchen.find(d => !d.allergens.includes('dairy'))!;
+  for (const dish of [a!, b!, fine]) await app.order(dish.id, 1);
+  const { review } = await app.review();
+  const avoid = ['dairy'];
+  const lines = async (dish: Plate) => (await app.order(dish.id, 0, { avoid })).lines.map(l => l.dish.id);
+  assert.equal((await app.review({ avoid })).refused.code, 'ALLERGEN_CONFLICT');
+  assert.deepEqual(await lines(a!), [b!.id, fine.id]);
+  const still = (await app.review({ avoid })).refused;
+  assert.deepEqual([still.code, still.conflicting_allergens], ['ALLERGEN_CONFLICT', avoid]);
+  // The yes from before counts for nothing now.
+  assert.equal((await app.place(review)).refused.code, 'STALE_PREVIEW');
+  assert.deepEqual(await lines(b!), [fine.id]);
+  assert.equal((await app.place((await app.review({ avoid })).review)).orders[0]!.lines[0]!.dish.id, fine.id);
+});
+
+test('the bill asks for exactly those dishes to go that the server would refuse', async t => {
+  const { db } = await open(t);
+  const { rows } = await db.query<{ d: Dish }>('SELECT row_to_json(d) AS d FROM dishes d');
+  assert.equal(rows.length, 3000);
+  const lines = rows.map(({ d }) => ({ d, line: { qty: 1, dish: dishFrom(plate({ ...mealFacts(d, 1, 0),
+    restaurant_id: d.restaurant_id, restaurant_name: 'Any kitchen', cuisine: 'Any' })) } }));
+  for (const diet of ['any','eggetarian','vegetarian','jain'] as const) for (const avoid of [[], ...allergen.options.map(a => [a]), ['dairy','tree_nut']]) {
+    const rules = policy({ ...asked({ diet, avoid }), budget_paise: null } as Principal);
+    const limits = limitsFrom({ ...nothing, diet, avoid });
+    const differ = lines.filter(({ d, line }) => !!mustGo([line], limits) !== rules.dish(d).length > 0);
+    assert.deepEqual(differ.map(({ d }) => d.name), [], diet + ' ' + avoid);
+  }
 });
 
 test('this ask can only be stricter than the account, also for a diet', async t => {

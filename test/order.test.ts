@@ -1,6 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { clashOf } from '../web/src/twiggy/state.ts';
+import { mustGo } from '../web/src/table/lib/limits.ts';
+import { clashOf, force } from '../web/src/twiggy/state.ts';
 import { visit } from './web-helpers.ts';
 
 const last = <T>(list: T[]) => list.at(-1)!;
@@ -122,6 +123,70 @@ test('a lost answer to a change is settled by looking at the order itself', asyn
   await pass(10);
   assert.deepEqual([look().bill.lines[0]!.qty, look().note?.text], [2, "Twiggy can't be reached right now. Nothing was ordered."]);
   assert.equal(to('cart', 'POST').length, 3);
+});
+
+test('a dish they now avoid has to go before the bill can be ordered', async t => {
+  const page = await visit(t);
+  const { add, place, saveMine, setQty, look, dish, pass, to } = page;
+  add(dish('paneer'), 2);
+  await pass(400);
+  add(dish('naan'), 1);
+  await pass(400);
+  assert.equal(look().bill.state, 'open');
+  const reviews = to('review').length;
+  // Both are on the bill already when they say what they avoid.
+  saveMine({ ...look().mine, avoid: ['dairy','gluten'] });
+  const why = () => mustGo(look().bill.lines, force(look()))?.why ?? null;
+  assert.deepEqual([why(), look().bill.state], ['Kadai Paneer has dairy on its label.', 'checking']);
+  await pass(1000);
+  // The server would only refuse it, so it isn't asked, and nothing can be placed.
+  void place();
+  await pass(1000);
+  assert.deepEqual([to('review').length, to('place').length, look().bill.state, look().note], [reviews, 0, 'checking', null]);
+  setQty('paneer', 0);
+  assert.equal(why(), 'Butter Naan has gluten on its label.');
+  await pass(1000);
+  assert.deepEqual([to('review').length, look().basket.lines.map(l => l.dish.id)], [reviews, ['naan']]);
+  add(dish('dal'), 1);
+  setQty('naan', 0);
+  await pass(1000);
+  assert.deepEqual([why(), look().bill.state, look().bill.lines.map(l => l.dish.id)], [null, 'open', ['dal']]);
+  void place();
+  await pass(10);
+  assert.deepEqual([look().bill.state, page.db.orders.length], ['placed', 1]);
+});
+
+test('an allergy told in another window is on the bill as soon as the server says so', async t => {
+  const page = await visit(t);
+  const { add, look, dish, pass, to, hold, release, act } = page;
+  add(dish('paneer'), 1);
+  hold('review');
+  await pass(10);
+  page.db.talk = { version: 2, avoid: ['dairy'], words: [] };
+  last(to('review')).answer({ refused: { code: 'ALLERGEN_CONFLICT', conflicting_allergens: ['dairy'] } });
+  release();
+  await pass(10);
+  assert.deepEqual([look().limits.avoid, mustGo(look().bill.lines, force(look()))?.why], [['dairy'], 'Kadai Paneer has dairy on its label.']);
+  assert.equal(look().note?.button?.label, 'Take it off');
+  act(look().note!.button!.act);
+  await pass(1000);
+  assert.deepEqual([page.db.lines, look().note], [[], null]);
+  // The same button is on the paper. Pressing that one takes the note away too.
+  page.db.talk = { version: 2, avoid: [], words: [] };
+  page.setLimit({ avoid: [] });
+  hold('review');
+  add(dish('paneer'), 1);
+  add(dish('dal'), 1);
+  await pass(400);
+  add(dish('dal'), 1);
+  await pass(10);
+  last(to('review')).answer({ refused: { code: 'ALLERGEN_CONFLICT', conflicting_allergens: ['dairy'] } });
+  await pass(10);
+  assert.equal(look().note?.button?.label, 'Take it off');
+  page.setQty('paneer', 1);
+  assert.equal(look().note?.button?.label, 'Take it off');
+  page.setQty('paneer', 0);
+  assert.equal(look().note, null);
 });
 
 test('a review of an older bill is thrown away', async t => {

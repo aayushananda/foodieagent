@@ -6,7 +6,7 @@ import {
   saidBy, savedFrom, savedTo, searchSteps, turnFrom, UNLISTED, type TableDish,
 } from '../web/src/twiggy/convert.ts';
 import type { Answer, Laid, Receipt, Tray } from '../web/src/twiggy/api.ts';
-import { NONE } from '../web/src/table/lib/limits.ts';
+import { mustGo, NONE } from '../web/src/table/lib/limits.ts';
 
 type Plate = Laid['dishes'][number];
 const plate = (id: string, more: Partial<Plate> = {}): Plate => ({
@@ -130,6 +130,25 @@ test('each tool becomes one line in plain words, and a look that was repeated is
     'preview_order: ₹544, arrives ' + basket.arrives, 'place_order: nothing was ordered',
   ]);
   assert.equal(turn.steps.at(-1)!.icon, 'fail');
+});
+
+test('the bill names the first dish that has to go, and says why', () => {
+  const line = (id: string, more: Partial<Plate> = {}) => ({ dish: dishFrom(plate(id, more)), qty: 1 });
+  const why = (lines: ReturnType<typeof line>[], limits: object) => mustGo(lines, { ...NONE, ...limits })?.why ?? null;
+  const paneer = line('D1');
+  const brownie = line('D2', { name: 'Chocolate Brownie (Special)', mark: 'egg', allergens: ['egg','gluten','dairy'] });
+  const chicken = line('D3', { name: 'Hyderabadi Chicken Biryani (Regular)', mark: 'nonveg', allergens: [] });
+  assert.equal(why([paneer], { avoid: ['dairy'] }), 'Kadai Paneer has dairy on its label.');
+  assert.equal(why([paneer], { avoid: ['tree nut','peanut','dairy'] }), 'Kadai Paneer has dairy and tree nut on its label.');
+  assert.equal(why([brownie], { avoid: ['dairy','egg','gluten'] }), 'Chocolate Brownie (Special) has egg, gluten and dairy on its label.');
+  assert.equal(why([chicken], { diet: 'eggetarian' }), 'Hyderabadi Chicken Biryani has meat or fish.');
+  assert.equal(why([brownie], { diet: 'vegetarian' }), "Chocolate Brownie (Special) isn't vegetarian.");
+  assert.equal(why([paneer], { diet: 'jain' }), "Kadai Paneer isn't marked Jain.");
+  // One at a time, in the order of the bill.
+  assert.equal(mustGo([paneer, chicken, brownie], { ...NONE, diet: 'vegetarian' })!.dish.id, 'D3');
+  // Too expensive, too slow or not spicy has another way out. An allergy that no label mentions isn't about one dish.
+  assert.equal(why([paneer, chicken, brownie], { price: 1, minutes: 1, taste: 'sweet', avoid: ['peanut', UNLISTED] }), null);
+  assert.equal(why([], { diet: 'jain', avoid: ['dairy'] }), null);
 });
 
 test('every refusal the server knows has its own plain words', async () => {

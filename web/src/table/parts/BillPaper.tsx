@@ -2,6 +2,7 @@ import type { CSSProperties } from 'react';
 import type { Bill, Limits, Line } from '../types.ts';
 import { img } from '../lib/images.ts';
 import { BILL, billHeight, ownLine, type Paper } from '../lib/layout.ts';
+import { mustGo } from '../lib/limits.ts';
 import { billDate, paise, px, rupees } from '../lib/words.ts';
 import { Ornament, Pen, PencilButton } from './Ink.tsx';
 
@@ -39,6 +40,7 @@ export function BillPaper({ at, city, name, date, bill, open, limits, cap, onQty
   const capped = cap != null && limits.price != null && cap <= limits.price;
   const stamped = !open || state === 'placed';
   const edit = open && state !== 'placing' && state !== 'placed';
+  const bad = edit ? mustGo(lines, limits) : null;
   return (
     <div
       className={`tw-slw ${at.out ? '' : 'off'}`}
@@ -176,6 +178,15 @@ export function BillPaper({ at, city, name, date, bill, open, limits, cap, onQty
             <p className="tw-thx" role="status">
               Received with thanks.
             </p>
+          ) : bad ? (
+            <>
+              <button type="button" className="tw-go" onClick={() => onQty(bad.dish.id, 0)} aria-describedby="tw-why">
+                Take it off
+              </button>
+              <p role="status" id="tw-why" className={bad.why.length > 54 ? 'two' : ''}>
+                {bad.why}
+              </p>
+            </>
           ) : over ? (
             <>
               <button type="button" className="tw-go" onClick={() => onRaise(tidy)}>

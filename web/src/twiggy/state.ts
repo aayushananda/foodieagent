@@ -6,7 +6,7 @@ import type { Bill, CityId, Limits, Scene, Step, Turn } from '../table/types.ts'
 import { cityOf } from '../table/data/cities.ts';
 import { stepFor } from '../table/data/tools.ts';
 import { answer } from '../table/lib/answers.ts';
-import { NONE, together, whyNot } from '../table/lib/limits.ts';
+import { mustGo, NONE, together, whyNot } from '../table/lib/limits.ts';
 import { clockTime, list, rupees, shortName } from '../table/lib/words.ts';
 import type { Again, Answer, Laid, Me, Person, Receipt, Review, Topic, Tray } from './api.ts';
 import {
@@ -365,6 +365,9 @@ export function reduce(s: State, a: Action): State {
       const others = s.wishes.filter((w) => w !== before && (!swap || w.sent !== null));
       const wishes = idle ? others : before && !swap ? s.wishes.map((w) => (w === before ? wish : w)) : [...others, wish];
       const next = { ...s, wishes, stale: false, refused: null, placed: null, scene: a.open ? ('bill' as const) : s.scene };
+      const asks = s.note?.button?.act;
+      // They have done what the note asked for, with its own button or with the one on the bill.
+      if (asks?.do === 'take off' && !shownLines(next).some((l) => asks.dishes.includes(l.dish.id))) next.note = null;
       return unlessEmpty(next);
     }
     case 'sending':
@@ -549,6 +552,8 @@ export function overLimit(s: State): boolean {
 export function unreviewed(s: State): string | null {
   if (s.scene !== 'bill' || !s.me || !s.basket.lines.length) return null;
   if (s.wishes.length || s.placing || s.placed || s.stale || overLimit(s) || goodReview(s)) return null;
+  // The bill has its own button for a dish that has to go. The server would only refuse it.
+  if (mustGo(s.basket.lines, force(s))) return null;
   const now = about(s);
   return s.refused === now ? null : now;
 }

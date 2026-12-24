@@ -141,8 +141,11 @@ export interface TwiggyApp {
   /** Goes back to the opening, in the new city's colour and language. */
   chooseCity: (city: CityId) => void;
 
-  /** `busy` is the step Genie is on, in plain words. Every lid stays shut until it is null. `turns` has the newest first. */
-  genie: { busy: string | null; says: string; offer: Offer | null; turns: Turn[] };
+  /**
+   * `busy` is the step Genie is on, in plain words. `looking` is true while a search or a menu is loading, and every lid stays
+   * shut until it is false. A question that only gets words back never sets it. `turns` has the newest first.
+   */
+  genie: { busy: string | null; looking: boolean; says: string; offer: Offer | null; turns: Turn[] };
   ask: (text: string) => void;
   /** A quick guess at the limits in half-typed text. Only moves lids on the opening. Never used to order. */
   guess: (text: string) => Partial<Limits>;
@@ -150,7 +153,7 @@ export interface TwiggyApp {
   /**
    * At most six, in the order they should stand. Put the ones that fit first, then the nearest misses.
    * On the opening only the first two are used: a spicy main and a sweet, to match the example that types itself.
-   * When a change brings different dishes, set `genie.busy` first, then set the new dishes and clear `busy` together.
+   * When a change brings different dishes, set `genie.busy` and `genie.looking` first, then set the new dishes and clear both together.
    * The screens keep the lids on until the swap can't be seen.
    * When Genie answers in words only, leave the dishes as they are. With none on the table, the words stand there instead.
    */

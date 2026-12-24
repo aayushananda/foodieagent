@@ -54,10 +54,10 @@ export function TwiggyTable({ app: live, back = true }: Props) {
   const { scene } = live;
 
   // a screen that is being covered keeps its words, and food only changes under a lid
-  const cover = useCovered(live.genie.busy, live.dishes, scene);
+  const { dishes, ...cover } = useCovered(live.genie, live.dishes, scene);
   const dish = useLast(live.dish, !!live.dish);
   const order = useLast(live.order, !!live.order);
-  const app: TwiggyApp = { ...live, dish, order, dishes: cover.dishes, genie: { ...live.genie, busy: cover.busy } };
+  const app: TwiggyApp = { ...live, dish, order, dishes, genie: { ...live.genie, ...cover } };
   const newest = useRef(live);
   useEffect(() => {
     newest.current = live;
@@ -180,12 +180,12 @@ export function TwiggyTable({ app: live, back = true }: Props) {
   // ---- which dish stands where
   const edit = useLimitsEdit(app, stage.u, openLimits);
   const inForce = together(panel === 'limits' ? draft : app.mine, scene === 'opening' ? { ...NONE, ...guess } : app.limits);
-  const busy = !!app.genie.busy;
+  const { looking } = app.genie;
   const wanted: Wanted[] = [];
   if (scene === 'opening')
     wanted.push({ dish: app.dishes[0] ?? null, role: { at: 'hero', n: 0 } }, { dish: app.dishes[1] ?? null, role: { at: 'side', n: 1 } });
   if (scene === 'results')
-    for (let n = 0; n < (busy ? 6 : Math.min(6, app.dishes.length)); n++)
+    for (let n = 0; n < (looking ? 6 : Math.min(6, app.dishes.length)); n++)
       wanted.push({ dish: app.dishes[n] ?? null, role: { at: 'grid', n } });
   if (scene === 'dish') wanted.push({ dish, role: { at: 'close', n: 0 } });
   if (scene === 'bill') {
@@ -195,11 +195,11 @@ export function TwiggyTable({ app: live, back = true }: Props) {
     rest.slice(0, 2).forEach((d, n) => wanted.push({ dish: d, role: { at: 'under', n } }));
   }
   if (scene === 'tracking') order?.lines.slice(0, 3).forEach((l, n) => wanted.push({ dish: l.dish, role: { at: 'packed', n } }));
-  const slots = useSlots(wanted, busy);
+  const slots = useSlots(wanted, looking);
   const reasons = slots.map((s) => (s.dish && /hero|side|grid|away/.test(s.role.at) ? whyNot(s.dish, inForce) : null));
   const lids = slots.map(
     (s, i) =>
-      !s.dish || !!reasons[i] || (busy && /hero|side|grid|away/.test(s.role.at)) || (s.role.at === 'packed' && (order?.stage ?? 0) < 4),
+      !s.dish || !!reasons[i] || (looking && /hero|side|grid|away/.test(s.role.at)) || (s.role.at === 'packed' && (order?.stage ?? 0) < 4),
   );
 
   // ---- the paper keeps its words while it slides away
@@ -467,7 +467,7 @@ export function TwiggyTable({ app: live, back = true }: Props) {
             <ul>
               {slots.map((s, i) => {
                 const spot = at.spot(s.role, i);
-                const [word, small] = (!busy && reasons[i]?.lid) || ['', ''];
+                const [word, small] = (!looking && reasons[i]?.lid) || ['', ''];
                 return (
                   <Dabba
                     key={i}
@@ -486,7 +486,7 @@ export function TwiggyTable({ app: live, back = true }: Props) {
                     left={s.role.at === 'held' && !phone}
                     delay={onTrack && order?.stage === 0 ? '120ms' : `${s.role.n * 38}ms`}
                     big={s.role.at === 'close' || s.role.at === 'hero'}
-                    hush={busy && s.role.at === 'grid'}
+                    hush={looking && s.role.at === 'grid'}
                     reachable={/hero|side|grid|held|with/.test(s.role.at)}
                     place={s.role.at === 'away' ? -1 : s.role.n}
                     why={scene === 'results' ? (reasons[i]?.text ?? '') : ''}

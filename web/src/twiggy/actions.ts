@@ -12,8 +12,8 @@ import { cityNamed, limitsTo, NO_CAP, refusal, savedTo, UNLISTED, type TableDish
 import { recall, remember, rememberFor } from './kept.ts';
 import { liveOrders } from './orders.ts';
 import {
-  anew, begin, besideOf, dishesOf, force, foundFrom, goodReview, known, reduce, sendable, shownLines, unreviewed, waiting,
-  type Act, type Action, type Button, type Notice, type Search, type State, type Wish,
+  anew, begin, besideOf, deals, dishesOf, force, foundFrom, goodReview, known, reduce, sendable, shownLines, unreviewed, waiting,
+  type Act, type Action, type Button, type Found, type Notice, type Search, type State, type Wish,
 } from './state.ts';
 import { welcome } from './welcome.ts';
 
@@ -290,8 +290,21 @@ export function createTwiggy() {
   let turn = 0;
   let asking = '';
   let dragging: Timer;
-  function take(stop = true): number {
+  /** The search or the menu that is bringing dishes to the table right now. */
+  let dealing: Promise<void> | null = null;
+  function deal(work: Promise<void>): Promise<void> {
+    const mine: Promise<void> = work.finally(() => {
+      if (dealing === mine) dealing = null;
+    });
+    return (dealing = mine);
+  }
+  function letGo() {
     clearTimeout(dragging);
+    dragging = undefined;
+  }
+  function take(stop = true): number {
+    letGo();
+    dealing = null;
     asking = '';
     if (stop && api.asking) void catchUp();
     return ++turn;
@@ -330,6 +343,13 @@ export function createTwiggy() {
     const text = words.trim().slice(0, 600);
     if (!text || text === asking) return;
     if (text === EVERYTHING) return look(everything(), text);
+    if (dragging) refine();
+    asking = text;
+    while (dealing) {
+      // The question is about the dishes that will be on the table, so they come first.
+      await dealing;
+      if (asking !== text) return;
+    }
     const { scene, dish } = state;
     // What they can see right now, so that "the first one" means the same to both.
     const seen = scene === 'dish' ? (dish ? [dish] : []) : scene === 'bill' ? besideOf(state) : scene === 'tracking' ? [] : dishesOf(state);
@@ -348,16 +368,25 @@ export function createTwiggy() {
         text, fresh, seen: state.seen, limits: limitsTo({ ...limits, minutes: force(state).minutes }), topic,
         kitchen: found?.kitchen?.id ?? null, shown: seen.map((d) => d.id),
       };
-      const answer = await api.ask(question, (tool) => {
-        if (run === turn) send({ type: 'busy', busy: tool ? TOOLS[tool as Tool].busy : 'Thinking' });
+      const answer = await api.ask(question, (tool, lookup) => {
+        // A look at a label or at the opening hours is part of the thinking. Only a search or a menu brings other dishes.
+        const looking = !lookup && (tool === 'search_restaurants' || tool === 'get_menu');
+        if (run === turn) send({ type: 'busy', busy: tool && !lookup ? TOOLS[tool as Tool].busy : 'Thinking', looking });
       });
       if (!answer || run !== turn) return;
       learn(answer.cart);
+      const answered: Action = { type: 'answered', answer, you: text, id: id(), from };
+      if (!state.looking && deals(state, reduce(state, answered))) {
+        // Some words bring other dishes without a search, such as "start over". Food still only changes under a lid.
+        send({ type: 'busy', busy: 'Thinking', looking: true });
+        await blink();
+        if (run !== turn) return;
+      }
       const touched = !!state.touched && Object.keys(state.touched).length > 0;
       retry = () => void ask(text, fresh);
-      send({ type: 'answered', answer, you: text, id: id(), from });
-      // They changed a limit while Genie was looking, so Genie's dishes may not be the best ones any more.
-      if (touched && answer.table) settle();
+      send(answered);
+      // They changed a limit in the meantime, so the dishes have to follow. What Genie said about something else still stands.
+      if (touched) settle(answer.table ? null : state.found?.words);
     } catch (error) {
       if (run !== turn) return;
       failed(error, () => void ask(text, fresh));
@@ -376,7 +405,8 @@ export function createTwiggy() {
     return api.search({ limits: limitsTo({ ...limits, minutes: force({ mine: state.mine, limits }).minutes }), topic });
   }
   /** Looks for dishes without Genie. The lids go on at once and come off with the new dishes. */
-  async function look(search: Search, you = '') {
+  const look = (search: Search, you = '') => deal(lookFor(search, you));
+  async function lookFor(search: Search, you: string) {
     const { limits, topic, found } = state;
     const { kitchen } = search;
     const run = take();
@@ -391,30 +421,31 @@ export function createTwiggy() {
     }
   }
   /** Limits that were changed by hand have to be quiet for a moment before the server hears about them. */
-  function settle() {
-    clearTimeout(dragging);
-    if (state.scene === 'results' && !state.touched) dragging = setTimeout(() => void refine(), DRAG);
+  function settle(words: string | null = null) {
+    letGo();
+    if (state.scene === 'results' && !state.touched) dragging = setTimeout(() => refine(words), DRAG);
   }
-  async function refine() {
+  const refine = (words: string | null = null) => void deal(lookAgain(words));
+  async function lookAgain(words: string | null) {
     const run = take();
     const search: Search = { limits: state.limits, topic: state.topic, kitchen: state.found?.kitchen ?? null };
     try {
       const laid = await find(search);
       if (!laid || run !== turn) return;
-      let found = foundFrom(state, laid, search);
+      let found = { ...foundFrom(state, laid, search), words };
       const now = dishesOf(state);
       const six = found.dishes.slice(0, 6);
       if (six.length === now.length && six.every((d) => now.some((n) => n.id === d.id))) {
         // They are all on the table already. Their lids have answered, so nothing has to move.
         found = { ...found, dishes: [...now, ...found.dishes.slice(6)] };
       } else if (state.scene === 'results') {
-        send({ type: 'busy', busy: 'Checking every limit' });
+        send({ type: 'busy', busy: 'Checking every limit', looking: true });
         await blink();
         if (run !== turn) return;
       }
       send({ type: 'found', found, topic: laid.topic, checked: laid.checked, you: '', id: id() });
     } catch (error) {
-      if (run === turn) failed(error, () => void refine());
+      if (run === turn) failed(error, () => refine(words));
     }
   }
   function setLimit(change: Partial<Limits>) {
@@ -427,13 +458,14 @@ export function createTwiggy() {
     const dish = known(state).find((d) => d.kitchen === name);
     if (dish) void look({ limits, topic: {}, kitchen: { id: dish.kitchenId, name } });
   }
-  async function more() {
-    const { found } = state;
-    if (!found || state.busy) return;
+  const more = () => {
+    if (state.found && !state.busy) void deal(turnOver(state.found));
+  };
+  async function turnOver(found: Found) {
     const run = take();
     const page = found.page + 1;
     let { dishes, next } = found;
-    send({ type: 'busy', busy: 'Getting more dishes' });
+    send({ type: 'busy', busy: 'Getting more dishes', looking: true });
     try {
       if (page * 6 >= dishes.length && next) {
         const { offset, limits, topic } = next;
@@ -446,7 +478,7 @@ export function createTwiggy() {
       await blink();
       if (run === turn) send({ type: 'more', dishes, next, page: page * 6 < dishes.length ? page : 0 });
     } catch (error) {
-      if (run === turn) failed(error, () => void more());
+      if (run === turn) failed(error, more);
     }
   }
 

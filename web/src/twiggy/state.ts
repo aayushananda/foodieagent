@@ -92,6 +92,8 @@ export interface State {
   mine: Limits;
   topic: Topic;
   busy: string | null;
+  /** Other dishes are on their way, so the lids are on. It is never true without `busy`. */
+  looking: boolean;
   /** Limits they changed by hand while Genie was still answering. */
   touched: Partial<Limits> | null;
   /** Null until something was asked. */
@@ -127,9 +129,10 @@ export interface State {
 
 const EMPTY: Basket = { id: '', number: '', revision: 0, profile: 0, kitchen: '', kitchenId: null, lines: [], total: 0, arrives: '', at: '' };
 const NOBODY = { mode: 'in', busy: false, error: null, needed: 0 } as const;
+const IDLE = { busy: null, looking: false, touched: null } as const;
 export const begin = (city: CityId, me: State['me'] = null): State => ({
   scene: 'opening', city, me, was: null, profile: -1, login: NOBODY, allergens: [], seen: 0,
-  limits: NONE, mine: NONE, topic: {}, busy: null, touched: null, found: null, turns: [], dish: null,
+  limits: NONE, mine: NONE, topic: {}, ...IDLE, found: null, turns: [], dish: null,
   basket: EMPTY, spent: null, wishes: [], menu: null, review: null, refused: null, stale: false, placing: false, placed: null,
   orders: [], over: [], order: null, note: null, slow: false,
 });
@@ -148,7 +151,7 @@ export type Action =
   | { type: 'account'; address: string; profile: number }
   | { type: 'asking' }
   | { type: 'looking'; busy: string; search: Search }
-  | { type: 'busy'; busy: string | null }
+  | { type: 'busy'; busy: string; looking: boolean }
   | { type: 'found'; found: Found; topic: Topic; checked: number; you: string; id: string }
   | { type: 'failed'; note: Notice; back?: Pick<State, 'limits' | 'topic' | 'found'> }
   | { type: 'answered'; answer: Answer; you: string; id: string; from: Scene }
@@ -215,7 +218,7 @@ function tidy(s: State): State {
 function leave(s: State, scene: Scene): State {
   const next = { ...s, scene };
   if (scene !== 'bill') next.placed = null;
-  if (scene === 'opening') Object.assign(next, { limits: anew(s.limits), topic: {}, busy: null, touched: null, found: null });
+  if (scene === 'opening') Object.assign(next, { limits: anew(s.limits), topic: {}, ...IDLE, found: null });
   return tidy(next);
 }
 
@@ -272,7 +275,7 @@ export function reduce(s: State, a: Action): State {
       // When they asked for it, nothing of theirs stays. When the server did it, they carry on after signing in again.
       return a.asked
         ? { ...begin(s.city), allergens: s.allergens }
-        : { ...s, me: null, was: s.me?.key ?? s.was, busy: null, placing: false, login: { ...NOBODY, needed: s.login.needed + 1 }, note: OUT };
+        : { ...s, me: null, was: s.me?.key ?? s.was, ...IDLE, placing: false, login: { ...NOBODY, needed: s.login.needed + 1 }, note: OUT };
     case 'went':
       // The Back button can lead to an order after a reload, before they have chosen one.
       return leave(a.scene === 'tracking' ? { ...s, order: s.order ?? s.orders[0]?.id ?? null } : s, a.scene);
@@ -305,23 +308,27 @@ export function reduce(s: State, a: Action): State {
       return { ...s, me: s.me && { ...s.me, address: a.address }, profile: a.profile, basket: { ...s.basket, profile: a.profile } };
 
     case 'asking': {
-      const front = s.scene === 'opening' || s.scene === 'results';
-      return { ...s, busy: 'Thinking', touched: {}, scene: front ? 'results' : s.scene, limits: s.scene === 'opening' ? anew(s.limits) : s.limits };
+      const first = s.scene === 'opening';
+      // A question leaves the food as it is. Before anything has been dealt, the lids go on together with the new page.
+      return { ...s, busy: 'Thinking', looking: !s.found, touched: {}, scene: first ? 'results' : s.scene, limits: first ? anew(s.limits) : s.limits };
     }
     case 'looking': {
       const { limits, topic, kitchen } = a.search;
       // The old food stays where it is until its lid is on.
       const found = { ...NONE_FOUND, dishes: dishesOf({ ...s, busy: a.busy }), kitchen };
-      return { ...leave(s, 'results'), busy: a.busy, touched: null, limits, topic, found };
+      return { ...leave(s, 'results'), busy: a.busy, looking: true, touched: null, limits, topic, found };
     }
-    case 'busy':
-      return s.busy === a.busy ? s : { ...s, busy: a.busy };
+    case 'busy': {
+      // Once the lids are on, they stay on until the dishes are there.
+      const looking = s.looking || a.looking;
+      return s.busy === a.busy && s.looking === looking ? s : { ...s, busy: a.busy, looking };
+    }
     case 'found': {
-      const next = { ...s, found: a.found, topic: a.topic, busy: null, touched: null };
+      const next = { ...s, found: a.found, topic: a.topic, ...IDLE };
       const six = dishesOf(next);
       const limits = force(s);
       const turn: Turn = {
-        id: a.id, you: a.you, genie: speech(next, six).says,
+        id: a.id, you: a.you, genie: speech({ ...next, found: { ...a.found, words: null } }, six).says,
         steps: searchSteps({ city: cityOf(s.city).name, limits, topic: a.topic, kitchen: a.found.kitchen?.name, checked: a.checked, six }),
       };
       // Changing limits by hand only rewrites its own line of the conversation.
@@ -329,14 +336,14 @@ export function reduce(s: State, a: Action): State {
       return { ...next, turns: last && !last.you && !a.you && !/^r/.test(last.id) ? [turn, ...older] : [turn, ...s.turns] };
     }
     case 'failed': {
-      const next = { ...s, ...a.back, busy: null, touched: null, note: a.note };
+      const next = { ...s, ...a.back, ...IDLE, note: a.note };
       // With nothing on the table, the words stand there instead.
       return next.scene === 'results' && !dishesOf(next).length ? { ...next, found: { ...NONE_FOUND, words: a.note.text } } : next;
     }
     case 'answered':
       return answered(s, a);
     case 'more':
-      return s.found ? { ...s, busy: null, found: { ...s.found, dishes: a.dishes, next: a.next, page: a.page, words: null, wanted: null } } : s;
+      return s.found ? { ...s, ...IDLE, found: { ...s.found, dishes: a.dishes, next: a.next, page: a.page, words: null, wanted: null } } : s;
     case 'dish':
       return { ...leave(s, 'dish'), dish: a.dish };
 
@@ -445,10 +452,10 @@ function answered(s: State, { answer: a, you, id, from }: Extract<Action, { type
   if (limits.minutes === s.mine.minutes) limits.minutes = null;
   const both = together(mine, limits);
   const base = withOrders(
-    { ...s, me, mine, city, profile, basket: newer(s, a.cart), limits, topic: a.topic, seen: a.talk.version, busy: null, touched: null },
+    { ...s, me, mine, city, profile, basket: newer(s, a.cart), limits, topic: a.topic, seen: a.talk.version, ...IDLE },
     a.orders,
   );
-  const table = a.table ? foundFrom({ mine }, a.table, { limits, topic: a.topic, kitchen: a.table.kitchen }, a.table.named) : s.found;
+  const table = a.table ? unmoved(s, foundFrom({ mine }, a.table, { limits, topic: a.topic, kitchen: a.table.kitchen }, a.table.named)) : s.found;
   const six = table?.dishes.slice(table.page * 6, table.page * 6 + 6) ?? [];
   const words = saidBy(a, six, both);
   const wanted = limits.price != null && mine.price != null && limits.price > mine.price ? limits.price : null;
@@ -476,6 +483,18 @@ function answered(s: State, { answer: a, you, id, from }: Extract<Action, { type
   }
   return a.lead === 'results' ? leave(next, 'results') : next;
 }
+
+const ids = (dishes: TableDish[]) => dishes.map((d) => d.id).join();
+/** An answer with the dishes that are on the table already, in the same order. They stay the same objects, so only the words change. */
+function unmoved(s: State, found: Found): Found {
+  const now = dishesOf(s);
+  const six = found.dishes.slice(0, 6);
+  if (ids(six) !== ids(now)) return found;
+  const same = (a: TableDish, b: TableDish) => (JSON.stringify(a) === JSON.stringify(b) ? a : b);
+  return { ...found, dishes: [...now.map((d, i) => same(d, six[i]!)), ...found.dishes.slice(6)] };
+}
+/** Whether other food would stand on the table after this step. */
+export const deals = (before: State, after: State) => after.scene === 'results' && ids(dishesOf(before)) !== ids(dishesOf(after));
 
 // ---- what the screens read. Each one gives back the same object while nothing it depends on has changed.
 

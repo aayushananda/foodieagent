@@ -201,14 +201,20 @@ export const basketWords = (b: Pick<Basket, 'lines' | 'total'>) =>
 /** Each tool that Genie used, in plain words. Repeated looks at the same thing are one line. */
 export function turnFrom(answer: Answer, you: string, genie: string, now: { id: string; city: string; limits: Limits; kitchen: string | null; six: Dish[]; before: Basket; basket: Basket }): Turn {
   const steps: Step[] = [];
-  let last: Tool | null = null;
+  let last: Answer['steps'][number] | null = null;
   const placed = answer.orders.find((o) => o.id === answer.order);
-  for (const { tool, ok } of answer.steps) {
-    if (tool === last || !(tool in TOOLS)) continue;
+  for (const step of answer.steps) {
+    const { tool, ok, lookup } = step;
+    const like = (s: typeof last) => s?.tool === tool && s.lookup === lookup;
+    if (like(last) || !(tool in TOOLS)) continue;
     // A look that failed and then worked is one look.
-    const worked = ok || answer.steps.some((s) => s.tool === tool && s.ok);
-    last = tool;
-    if ((tool === 'search_restaurants' || tool === 'get_menu') && worked && answer.table) {
+    const worked = ok || answer.steps.some((s) => like(s) && s.ok);
+    last = step;
+    if (tool === 'search_restaurants' && lookup) {
+      steps.push(stepFor(tool, `opening hours and labels in ${now.city}`, worked, 'Checked the kitchens'));
+      continue;
+    }
+    if ((tool === 'search_restaurants' || tool === 'get_menu') && !lookup && worked && answer.table) {
       steps.push(...searchSteps({ ...now, topic: answer.topic, kitchen: tool === 'get_menu' ? now.kitchen : null, checked: answer.table.checked }));
       continue;
     }

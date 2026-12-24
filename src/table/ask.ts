@@ -1,3 +1,4 @@
+import { AsyncLocalStorage } from 'node:async_hooks';
 import { randomUUID } from 'node:crypto';
 import { setTimeout as delay } from 'node:timers/promises';
 import { isDeepStrictEqual } from 'node:util';
@@ -13,8 +14,10 @@ import { actionPolicy } from '../genie/actions.ts';
 import type { Hooks } from '../genie/client.ts';
 import { Controller } from '../genie/controller.ts';
 import { binding, current, parseIntent } from '../genie/intent.ts';
-import { disabled, type Provider } from '../genie/provider.ts';
-import { stale, type Conversations, type Session, type State } from '../genie/store.ts';
+import { measureTurn, progressSent } from '../genie/metrics.ts';
+import { command } from '../genie/planner.ts';
+import { disabled, type Proposal, type Provider } from '../genie/provider.ts';
+import { Conversations, stale, type Session, type State } from '../genie/store.ts';
 import { lockProfile } from '../identity.ts';
 import { id, normalizeAllergens, type Principal } from '../profile.ts';
 import { facts, lay } from './lay.ts';
@@ -34,8 +37,23 @@ export const question = z.strictObject({
 export type Question = z.infer<typeof question>;
 export type Failure = 'off' | 'used-up' | 'paused' | 'silent';
 type Send = (name: string, data: object) => void;
-type Step = { tool: ToolName; ok: boolean };
+type Step = {
+  tool: ToolName; ok: boolean;
+  /** Genie only looked something up, such as a label or the opening hours. That never brings other dishes. */
+  lookup?: true;
+};
 type Meant = { fresh: boolean; more: boolean; labels: boolean };
+/** Hears when Genie's model starts to think, and what came of it. */
+type Thoughts = { began: () => void; chose: (action: Proposal) => void; failed: (error: unknown) => void };
+
+// The permission for each search says whether Genie only looks something up. It asks for that right before it starts.
+class Watched extends Conversations {
+  lookup = false;
+  override permit(...call: Parameters<Conversations['permit']>) {
+    this.lookup = !!call[4].catalog;
+    return super.permit(...call);
+  }
+}
 
 // Puts the table into Genie's conversation. People also change limits, dishes and the bill by hand, and Genie has to
 // answer about what they see now. A question that Genie asked before any such change can no longer be answered with "yes".
@@ -56,6 +74,7 @@ function onTheTable(state: State, version: number, input: Question, cart: Cart, 
   const other = taste && limits.taste && taste !== limits.taste;
   const next: State = {
     history: state.history, orders: live, bound: binding(cart), busy: false,
+    ...(!fresh && { dialogue: state.dialogue, lastKitchen: kitchen ?? state.lastKitchen }),
     filters: searchArgs({ ...limits, avoid, ...(other && { taste: null }) }, other ? { ...topic, min_spice: undefined } : topic, kitchen ?? undefined),
     parts: topic.parts,
     choices: sets ? state.choices : shown.flatMap(dish => rows.filter(({ d }) => d.id === dish).map(row => facts(row, user, now, topic.quantity))),
@@ -69,11 +88,27 @@ export class Table {
   private store: Conversations;
   private provider: Provider;
   private hooks?: Hooks;
+  private thoughts = new AsyncLocalStorage<Thoughts>();
+  /** One object for all questions, because Genie shares its spare attempts between them. */
+  private heard: Provider;
   constructor(commerce: Commerce, store: Conversations, provider: Provider, hooks?: Hooks) {
     this.commerce = commerce;
     this.store = store;
     this.provider = provider;
     this.hooks = hooks;
+    const { thoughts } = this;
+    this.heard = { ...provider, async propose(...request) {
+      const turn = thoughts.getStore();
+      turn?.began();
+      try {
+        const action = await provider.propose(...request);
+        turn?.chose(action);
+        return action;
+      } catch (error) {
+        turn?.failed(error);
+        throw error;
+      }
+    } };
   }
   private read<T>(work: (db: PoolClient) => Promise<T>) { return transaction(this.commerce.db, work); }
 
@@ -106,17 +141,23 @@ export class Table {
     return this.read(async db => ({ ...await standing(db, this.commerce.clock, session.owner), talk: talk(now, version) }));
   }
 
-  private why(error: unknown): Failure {
+  private why(error: unknown, planned: boolean): Failure | undefined {
     if (this.provider === disabled) return 'off';
     const code = error instanceof Problem ? error.code : '';
-    return code === 'GENIE_DAILY' ? 'used-up' : code === 'GENIE_BUSY' ? 'paused' : 'silent';
+    if (code === 'GENIE_DAILY') return 'used-up';
+    if (code === 'GENIE_BUSY') return 'paused';
+    // An answer the planner can't use isn't silence. It tries once more, and then asks what they mean.
+    return planned && code !== 'PROVIDER_UNAVAILABLE' ? undefined : 'silent';
   }
 
   async ask(session: Session, user: Principal, port: number, input: Question, send: Send, closed: AbortSignal) {
     const { owner } = session;
     const { clock } = this.commerce;
+    // Genie's model reads these words itself. Everything else follows fixed rules.
+    const planned = this.provider.mode === 'model' && !command(input.text);
     const steps: Step[] = [];
     let failure: Failure | undefined;
+    let action: Proposal | undefined;
     let replied = false;
     let before!: Cart;
     let known: string[] = [];
@@ -143,24 +184,25 @@ export class Table {
     const started = new Promise<void>(resolve => { begun = resolve; });
     const retire = () => void started.then(() => this.retire(owner, version + 1)).catch(() => {});
     closed.addEventListener('abort', retire, { once: true });
-    const provider: Provider = { ...this.provider, propose: async (request, scenario) => {
-      send('step', { tool: null });
-      try {
-        return await this.provider.propose(request, scenario);
-      } catch (error) {
-        failure = this.why(error);
-        throw error;
-      }
-    } };
-    const genie = new Controller(this.store, provider, this.hooks);
+    const thoughts: Thoughts = {
+      began() { failure = undefined; send('step', { tool: null }); },
+      chose(call) { action = call; },
+      failed: error => { failure = this.why(error, planned); },
+    };
+    const store = new Watched(this.commerce.db);
+    const genie = new Controller(store, this.heard, this.hooks);
+    const event = { version, id: randomUUID(), text: input.text };
     try {
-      await genie.turn(session, port, user, { version, id: randomUUID(), text: input.text }, (tool, status) => {
+      await this.thoughts.run(thoughts, () => measureTurn(() => genie.turn(session, port, user, event, (tool, status) => {
         begun();
+        if (!closed.aborted) progressSent();
         if (status === 'working') {
-          steps.push({ tool, ok: false });
-          send('step', { tool });
+          // Genie reads a menu to check a price or a label. The dishes for the table always come from a search.
+          const lookup = tool === 'get_menu' || (tool === 'search_restaurants' && (store.lookup || (meant.labels && !planned)));
+          steps.push({ tool, ok: false, ...(lookup && { lookup }) });
+          send('step', { tool, ...(lookup && { lookup }) });
         } else if (status === 'done') steps.at(-1)!.ok = true;
-      }, { basket() {}, reply() { replied = true; } });
+      }, { basket() {}, reply() { replied = true; } })));
     } catch (error) {
       // Once the reply has been saved, only the summary for the old screens can still fail. Nothing here needs it.
       if (!replied) throw error;
@@ -170,7 +212,14 @@ export class Table {
     }
     const { state, version: now } = await this.store.read(owner);
     if (now !== version + 1) throw stale();
-    return this.answer(owner, input, { state, version: now, steps, failure, before, known, meant });
+    const searched = steps.some(step => step.ok && step.tool === 'search_restaurants' && !step.lookup);
+    if (planned && !searched && input.kitchen && !state.filters?.restaurant_id) {
+      // The planner forgets whose menu is open. After a question it still is, so a "yes" that follows is about the same table.
+      state.filters = { ...state.filters, restaurant_id: input.kitchen };
+      await this.store.save(owner, now, state);
+    }
+    const tracked = planned ? action?.name === 'track_order' || action?.name === 'cancel_order' : steps.at(-1)?.tool === 'track_order';
+    return this.answer(owner, input, { state, version: now, steps, failure, before, known, meant, searched, tracked });
   }
 
   private async retire(owner: string, own: number) {
@@ -186,8 +235,10 @@ export class Table {
 
   private async answer(owner: string, input: Question, turn: {
     state: State; version: number; steps: Step[]; failure?: Failure; before: Cart; known: string[]; meant: Meant;
+    /** Genie looked for dishes, or for an order. */
+    searched: boolean; tracked: boolean;
   }) {
-    const { state, version, steps, before, known, meant } = turn;
+    const { state, version, steps, before, known, meant, searched, tracked } = turn;
     const { clock } = this.commerce;
     const words = state.message ?? '';
     const did = (tool: ToolName) => steps.some(step => step.ok && step.tool === tool);
@@ -197,8 +248,8 @@ export class Table {
       const live = now.orders.filter(active);
       const changed = now.cart.id !== before.cart_id || now.cart.revision !== before.revision;
       const kitchen = state.filters?.restaurant_id ?? null;
-      const found = !meant.labels && !state.unresolvedRestaurant &&
-        (did('search_restaurants') || meant.fresh || (kitchen !== null && kitchen !== input.kitchen));
+      // A question leaves the dishes as they are. Only a search, a fresh start or another kitchen brings new ones.
+      const found = !state.unresolvedRestaurant && (searched || meant.fresh || (kitchen !== null && kitchen !== input.kitchen));
       // A model that never answered didn't search either. Then only a new allergy counts from what they said.
       const failure = changed || found ? null : turn.failure ??
         (words.startsWith('The model did not respond safely.') ? 'silent' as const : null);
@@ -209,8 +260,9 @@ export class Table {
       const lead = did('place_order') ? 'tracking' as const
         : changed || did('preview_order') || steps.some(step => step.tool === 'place_order') ? 'bill' as const
         : found ? 'results' as const
-        : steps.at(-1)?.tool === 'track_order' && live.length ? 'tracking' as const : null;
-      const named = live.filter(order => words.includes('#' + order.id.slice(0, 8)));
+        : tracked && live.length ? 'tracking' as const : null;
+      const numbered = live.filter(order => words.includes('#' + order.id.slice(0, 8)));
+      const named = numbered.length ? numbered : live.filter(order => order.lines.every(line => words.includes(line.dish.name)));
       const order = state.pending?.kind === 'cancel' ? state.pending.order
         : (now.orders.find(order => !known.includes(order.id)) ?? (named.length === 1 ? named[0] : live[0]))?.id;
       return {

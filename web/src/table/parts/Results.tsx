@@ -75,14 +75,14 @@ export function Results({ className, app, at, w, edit, text, onType, onAsk, onGe
     e.preventDefault();
     onAsk();
   };
-  const { busy } = app.genie;
+  const { busy, looking } = app.genie;
   const offer = busy ? null : app.genie.offer;
   const more = busy ? null : app.more;
   // an answer in words only, such as a question back, stands where the food would
-  const alone = !busy && !app.dishes.length;
+  const alone = !looking && !app.dishes.length;
   const long = !busy && !alone && app.genie.says.length > (phone ? 105 : 160);
   return (
-    <section className={className} aria-label="Dishes" aria-busy={!!busy} style={{ background: '#fff' }}>
+    <section className={className} aria-label="Dishes" aria-busy={looking} style={{ background: '#fff' }}>
       <h2 className="tw-say" style={{ top: px(r.say), fontSize: px(r.saySize) }}>
         Something {parts.map((p, i) => (i ? [', ', p] : p))}
         {edit.canAdd && (

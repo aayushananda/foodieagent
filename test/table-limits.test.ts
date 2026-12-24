@@ -259,6 +259,122 @@ test('Genie says what it is doing, and everything lands in one step', async t =>
   assert.deepEqual([says(page).says, page.look().turns[0]!.you], ['Here are 3 options. Which would you like?', 'something spicy under 300']);
 });
 
+/** Asks something while the table is full, and lets the test send what Genie does. */
+async function questioned(page: Page, words: string) {
+  page.hold('ask');
+  page.ask(words);
+  await page.pass(10);
+  const stream = last(page.to('ask')).open();
+  const send = async (name: string, data: object) => { stream.send(name, data); await page.pass(10); };
+  return { step: (tool: string | null, lookup?: true) => send('step', { tool, ...(lookup && { lookup }) }), answer: (more: Partial<Answer>) => send('answer', reply(page, more)) };
+}
+const lids = (page: Page) => [page.look().busy, page.look().looking];
+
+test('a question shows what Genie does with the lids open, and changes nothing but the words', async t => {
+  const page = await everything(t);
+  const before = page.look().six;
+  page.hold('ask');
+  page.ask('when do you open tomorrow');
+  // At once, before the server has said anything.
+  assert.deepEqual([lids(page), page.look().six], [['Thinking', false], before]);
+  await page.pass(10);
+  const seen: unknown[] = [];
+  page.subscribe(() => seen.push(lids(page)));
+  const genie = await questioned(page, 'does the second one have dairy');
+  await genie.step('view_cart');
+  await genie.step('search_restaurants', true);
+  await genie.step(null);
+  await genie.step('get_menu', true);
+  await genie.answer({ says: 'Dal Tadka lists none recorded.', lead: null, table: null, steps: [{ tool: 'view_cart', ok: true },
+    { tool: 'search_restaurants', ok: true, lookup: true }, { tool: 'get_menu', ok: true, lookup: true }] });
+  assert.deepEqual(seen.filter((now, i) => i === 0 || String(now) !== String(seen[i - 1])),
+    [['Thinking', false], ['Checking your order', false], ['Thinking', false], [null, false]]);
+  assert.ok(page.look().six.every((d, i) => d === before[i]));
+  assert.equal(says(page).says, 'Dal Tadka lists none recorded.');
+  assert.deepEqual(page.look().turns[0]!.steps.map(step => [step.title, step.detail]), [['Checked your order', 'view_cart: nothing in it yet'],
+    ['Checked the kitchens', 'search_restaurants: opening hours and labels in Bengaluru'], ['Read the menu', 'get_menu: the labels of these dishes']]);
+  // From the opening nothing has been dealt yet, so there the lids go on with the new page.
+  page.go('opening');
+  page.ask('something light');
+  assert.deepEqual(lids(page), ['Thinking', true]);
+});
+
+test('lids go on when a search starts, and the same dishes in the same order only get other words', async t => {
+  const page = await everything(t);
+  const before = page.look().six;
+  const same = { ...page.laid(menu), named: null };
+  const first = await questioned(page, 'something for dinner');
+  await first.step(null);
+  assert.deepEqual(lids(page), ['Thinking', false]);
+  await first.step('search_restaurants');
+  assert.deepEqual(lids(page), ['Looking through the kitchens', true]);
+  // Genie thinks once more. The lids don't go up and down while it does.
+  await first.step(null);
+  assert.deepEqual(lids(page), ['Thinking', true]);
+  await first.answer({ says: 'These are good for dinner.', table: same });
+  assert.deepEqual([lids(page), says(page).says], [[null, false], 'These are good for dinner.']);
+  assert.ok(page.look().six.every((d, i) => d === before[i]));
+
+  // A price that has changed is still a change, but only for that dish.
+  const second = await questioned(page, 'something for lunch');
+  await second.step('search_restaurants');
+  await second.answer({ table: { ...same, dishes: menu.map(d => d.id === 'naan' ? { ...d, price: 65 } : d) } });
+  assert.deepEqual(page.look().six.filter((d, i) => d !== before[i]).map(d => [d.id, d.price]), [['naan', 65]]);
+  assert.deepEqual(names(page), before.map(d => d.id));
+  // Another order is another answer, because "the first one" is a different dish then.
+  const third = await questioned(page, 'what about dal');
+  await third.step('search_restaurants');
+  await third.answer({ table: { ...same, named: 'dal' } });
+  assert.equal(names(page)[0], 'dal');
+});
+
+test('words that bring other dishes without a search still shut the lids first', async t => {
+  const page = await everything(t);
+  const old = names(page).join();
+  const genie = await questioned(page, 'start over');
+  await genie.step('view_cart');
+  const seen: unknown[] = [];
+  page.subscribe(() => seen.push([page.look().looking, names(page).join()]));
+  await genie.answer({ table: { ...page.laid(menu.slice(4)), named: null }, steps: [{ tool: 'view_cart', ok: true }] });
+  assert.deepEqual(seen, [[true, old], [false, names(page).join()]]);
+  assert.notEqual(names(page).join(), old);
+});
+
+test('a question waits for the dishes that are on their way, because it is about those', async t => {
+  const page = await everything(t);
+  page.hold('ask', 'menu', 'search');
+  page.openKitchen('Tadka Cafe 73');
+  page.ask('does the first one have dairy');
+  await page.pass(300);
+  assert.deepEqual([page.to('ask').length, lids(page)], [0, ["Reading Tadka Cafe 73's menu", true]]);
+  page.reply(page.to('menu/R1')[0]!);
+  await page.pass(10);
+  assert.deepEqual([last(page.to('ask')).body.kitchen, last(page.to('ask')).body.shown, lids(page)], ['R1', names(page), ['Thinking', false]]);
+  await questioned(page, 'and the second one').then(genie => genie.answer({ says: 'It does.', lead: null, table: null, steps: [], kitchen: 'R1' }));
+
+  // A limit they have only just moved is looked up first, without waiting for the drag to go quiet.
+  page.openKitchen(null);
+  await page.pass(10);
+  page.reply(last(page.to('search')));
+  await page.pass(10);
+  const [asked, searched] = [page.to('ask').length, page.to('search').length];
+  page.setLimit({ price: 100 });
+  page.ask('which one is the quickest');
+  await page.pass(10);
+  assert.deepEqual([page.to('ask').length, page.to('search').length], [asked, searched + 1]);
+  page.reply(last(page.to('search')));
+  await page.pass(10);
+  assert.deepEqual([page.to('ask').length, last(page.to('ask')).body.limits.price, last(page.to('ask')).body.shown], [asked + 1, 100, names(page)]);
+  // Going somewhere else in the meantime means the question no longer matters.
+  page.openKitchen('Dosa Junction 7');
+  page.ask('and this one');
+  await page.pass(10);
+  page.go('opening');
+  page.reply(page.to('menu/R2')[0]!);
+  await page.pass(1000);
+  assert.deepEqual([page.to('ask').length, page.look().scene, lids(page)], [asked + 1, 'opening', [null, false]]);
+});
+
 test('an answer in words only leaves the food where it is, and stands alone when there is none', async t => {
   const page = await visit(t);
   page.hold('ask');
@@ -290,6 +406,27 @@ test('a limit that was moved while Genie was thinking still counts, and is looke
   assert.deepEqual([page.look().limits.price, page.look().limits.diet], [100, 'vegetarian']);
   await page.pass(310);
   assert.deepEqual(last(page.to('search')).body.limits, { price: 100, minutes: null, taste: null, diet: 'vegetarian', avoid: [] });
+});
+
+test('a limit that was moved during a question is looked up too, and the answer to the question stays', async t => {
+  const page = await everything(t);
+  const genie = await questioned(page, 'does the second one have dairy');
+  page.setLimit({ price: 200 });
+  page.setLimit({ price: 100 });
+  await page.pass(1000);
+  assert.deepEqual([page.to('search').length, lids(page)], [1, ['Thinking', false]]);
+  await genie.answer({ says: 'Dal Tadka lists none recorded.', lead: null, table: null, steps: [] });
+  await page.pass(400, 50);
+  assert.deepEqual(page.to('search').slice(1).map(call => call.body.limits.price), [100]);
+  assert.ok(page.look().six.length && page.look().six.every(d => d.price <= 100));
+  assert.equal(says(page).says, 'Dal Tadka lists none recorded.');
+  // The conversation keeps the two apart.
+  assert.deepEqual(page.look().turns.slice(0, 2).map(turn => [turn.you, /fit/.test(turn.genie)]), [['', true], ['does the second one have dairy', false]]);
+  // From here on, moving a limit is a question of its own again.
+  page.setLimit({ price: 250 });
+  assert.match(says(page).says, /fit/);
+  await page.pass(400, 50);
+  assert.match(says(page).says, /fit/);
 });
 
 test('something new stops Genie, and the order is read again because it may have changed', async t => {

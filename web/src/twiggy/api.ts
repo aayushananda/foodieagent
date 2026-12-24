@@ -252,8 +252,8 @@ export function createApi(slow: (waiting: boolean) => void) {
       }
     },
 
-    /** Sends words that someone typed. `step` hears about each tool, and `null` while Genie is thinking. */
-    ask(question: Question, step: (tool: string | null) => void): Promise<Answer | null> {
+    /** Sends words that someone typed. `step` hears about each tool, whether it only looks something up, and `null` while Genie is thinking. */
+    ask(question: Question, step: (tool: string | null, lookup: boolean) => void): Promise<Answer | null> {
       return newest('ask', String(++made), 0, async (signal) => {
         if ((!heard || waking) && !(await awake())) throw new Unreachable();
         const stop = new AbortController();
@@ -276,7 +276,10 @@ export function createApi(slow: (waiting: boolean) => void) {
           const stream = events(res, () => undefined, (name, data) => {
             clearTimeout(timer);
             timer = setTimeout(hush, QUIET);
-            if (name === 'step') step((data as { tool: string | null }).tool);
+            if (name === 'step') {
+              const { tool, lookup = false } = data as { tool: string | null; lookup?: boolean };
+              step(tool, lookup);
+            }
             if (name === 'answer') answered(data as Answer);
             if (name === 'problem') throw new Refusal(data as { code: string });
           });

@@ -48,7 +48,7 @@ export function useTwiggy(): TwiggyApp {
     ...does,
     scene: s.scene, person, account, city, dishes, limits, mine, bill, goesWith, note,
     allergens: s.allergens,
-    genie: { busy: s.busy, says, offer, turns: s.turns },
+    genie: { busy: s.busy, looking: s.looking, says, offer, turns: s.turns },
     guess: (text) => guess(text, s.allergens),
     kitchen: found?.kitchen?.name ?? null,
     more: found && (found.dishes.length > 6 || found.next) ? more : null,

@@ -37,11 +37,11 @@ test('identical unconstrained requests admit either read at MCP but only the exa
     const result = await h.web.say(named ? 'Find a meal from Kitchen' : 'Find a meal');
     const agreed = answer.args.limit === 3 && !named;
     if (named) {
-      assert.deepEqual(JSON.parse(JSON.stringify(executed)), [{ query: 'kitchen', limit: 50, offset: 0 }]);
+      assert.deepEqual(JSON.parse(JSON.stringify(executed)), [{ limit: 1 }], 'one look at the names of all kitchens');
     } else assert.deepEqual(executed, agreed ? [{ limit: 3 }] : []);
     assert.deepEqual(h.web.tools, agreed || named ? ['view_cart', 'search_restaurants'] : ['view_cart']);
     assert.equal(result.choices.length, agreed ? 2 : 0);
-    if (!agreed) assert.match(result.message!, /blocked.*did not match/);
+    if (!agreed) assert.match(result.message!, /haven't changed anything/);
     assert.equal(result.cart.revision, 0);
     assert.deepEqual(await h.effects(), { edits: 0, quotes: 0, orders: 0 });
   }

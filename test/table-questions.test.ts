@@ -11,7 +11,7 @@ import type { Limits } from '../src/table/shapes.ts';
 import { nothing, open, six } from './table-helpers.ts';
 
 type App = Awaited<ReturnType<typeof open>>['app'];
-type On = { limits: Limits; topic: object; kitchen: string | null; shown: string[] };
+type On = { limits: Limits; topic: object; kitchen: string | null; screenDishIds: string[] };
 /** Asks about a table, and reports whether any step would have brought other dishes. */
 async function about(app: App, table: On, text: string) {
   const { events, answer } = await app.ask(text, table);
@@ -41,7 +41,7 @@ test('a question to the planner leaves the dishes, the limits and the page as th
   const { app } = await open(t, { provider: offlinePlanner });
   const first = (await app.ask('find something spicy under 300', { fresh: true })).answer;
   assert.deepEqual([first.lead, first.limits], ['results', { ...nothing, price: 300 }]);
-  const table: On = { limits: first.limits, topic: first.topic, kitchen: null, shown: six(first.table!).map(d => d.id) };
+  const table: On = { limits: first.limits, topic: first.topic, kitchen: null, screenDishIds: six(first.table!).map(d => d.id) };
   assert.match(await changesNothing(app, table, 'when do the kitchens open tomorrow?'), /opens tomorrow at 10:00/);
   const [, second] = six(first.table!);
   assert.equal(await changesNothing(app, table, 'what does the second one cost?'), `${second!.name} costs ₹${second!.price} per portion.`);
@@ -74,7 +74,7 @@ test('while a menu is open, a question keeps it open, and a yes still counts', a
   const { heard, start } = overheard(t);
   const { app } = await start();
   const menu = await app.call<Laid>('menu/R001');
-  const table: On = { limits: nothing, topic: {}, kitchen: 'R001', shown: six(menu).map(d => d.id) };
+  const table: On = { limits: nothing, topic: {}, kitchen: 'R001', screenDishIds: six(menu).map(d => d.id) };
   await changesNothing(app, table, 'what does the first one cost?');
   // The planner knows whose menu it is, and what was said before.
   assert.equal(heard.at(-1)!.lastKitchen, menu.kitchen!.name);
@@ -83,7 +83,7 @@ test('while a menu is open, a question keeps it open, and a yes still counts', a
   const bill = await about(app, table, 'put the first one in my basket');
   assert.deepEqual([bill.brings, bill.lead, bill.kitchen, bill.cart.lines.length], [false, 'bill', 'R001', 1]);
   assert.match(bill.says, /Reply yes to place this order/);
-  assert.deepEqual((await app.ask('yes', table)).answer.orders.map(o => o.lines[0]!.dish.id), [table.shown[0]]);
+  assert.deepEqual((await app.ask('yes', table)).answer.orders.map(o => o.lines[0]!.dish.id), [table.screenDishIds[0]]);
   // From the opening, what was said before no longer counts.
   await app.ask('hello', { fresh: true });
   assert.deepEqual([heard.at(-1)!.recent, heard.at(-1)!.lastKitchen], [[], undefined]);
@@ -92,7 +92,7 @@ test('while a menu is open, a question keeps it open, and a yes still counts', a
 test('without the planner, a question about a label leaves everything as it is too', async t => {
   const { app } = await open(t, { provider: testProvider });
   const { dishes } = await app.search();
-  const table: On = { limits: nothing, topic: {}, kitchen: null, shown: six({ dishes } as Laid).map(d => d.id) };
+  const table: On = { limits: nothing, topic: {}, kitchen: null, screenDishIds: six({ dishes } as Laid).map(d => d.id) };
   assert.match(await changesNothing(app, table, 'does the second one contain dairy?'), /dairy is (?:not )?listed/);
   assert.match(await changesNothing(app, table, 'does rasmalai contain dairy?'), /dairy is listed/);
   await changesNothing(app, table, 'what can you do');
@@ -107,7 +107,7 @@ test('when the planner has used up its day, a search still finds dishes and noth
   assert.deepEqual([found.failure, found.lead, found.limits], ['used-up', 'results', { ...nothing, price: 300, taste: 'spicy' }]);
   const dishes = six(found.table!);
   assert.ok(dishes.length === 6 && dishes.every(d => d.price <= 300 && d.spice >= 3));
-  const table: On = { limits: found.limits, topic: found.topic, kitchen: null, shown: dishes.map(d => d.id) };
+  const table: On = { limits: found.limits, topic: found.topic, kitchen: null, screenDishIds: dishes.map(d => d.id) };
   for (const text of ['what does the second one cost?', 'put the first one in my basket', 'any vegetarian advice for me?']) {
     const { failure, lead, table: laid, limits, cart } = (await app.ask(text, table)).answer;
     assert.deepEqual([failure, lead, laid, limits, cart.lines], ['used-up', null, null, table.limits, []], text);

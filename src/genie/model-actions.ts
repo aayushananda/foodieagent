@@ -1,14 +1,16 @@
 import { searchInput, type Edit, type SearchInput } from '../contract.ts';
 import { allergen } from '../catalog.ts';
 import { Problem } from '../errors.ts';
-import { listedAllergens } from '../policy.ts';
 import { normalizeAllergens } from '../profile.ts';
 import { actionPolicy, consents } from './actions.ts';
 import { hinglish } from './language.ts';
 import { cuisines } from './label-plan.ts';
+import { cancelling, publicOrder, track } from './orders.ts';
+import { dishesIn, dishWords, tasteIn, type Question } from './read.ts';
 import { binding, cap, parseIntent } from './intent.ts';
 import type { Gateway } from './client.ts';
 import { note } from './metrics.ts';
+import { short } from '../why.ts';
 import type { Call, Facts } from './planner.ts';
 import type { Pending, State } from './store.ts';
 
@@ -16,8 +18,6 @@ const money = (n: number) => '₹' + n.toLocaleString('en-IN', { maximumFraction
 function invalid(code: string): never { throw new Problem(code, 'Clarify the requested action.'); }
 const lower = (s: string) => s.toLowerCase().trim();
 const norm = (s: string) => lower(s).replace(/[^\p{L}\p{N}]+/gu,' ').trim();
-export { hinglish };
-export const clarify = (hi: boolean) => hi ? 'Aap kya karna chahenge?' : 'What would you like me to do?';
 function choose<T>(rows: T[], index: number | undefined, code: string) {
   const item = index ? rows[index - 1] : rows.length === 1 ? rows[0] : undefined;
   if (!item) invalid(code);
@@ -86,29 +86,26 @@ function namedKitchen(f: Facts, requested: string, forDish = false) {
   return matches[0]!;
 }
 
-export function opening(f: Facts, hi: boolean, kitchen?: Facts['catalog']['kitchens'][number], tomorrow = false) {
+const clock = (time: string) => { const [h, m] = time.split(':').map(Number) as [number, number]; return `${h % 12 || 12}:${String(m).padStart(2, '0')} ${h < 12 ? 'am' : 'pm'}`; };
+/** When a kitchen opens, or the first one in the city. */
+export function opening(f: Pick<Facts, 'catalog' | 'user'>, hi: boolean, kitchen?: Facts['catalog']['kitchens'][number], tomorrow = false) {
   const pick = (en: string, hindi: string) => hi ? hindi : en;
-  if (kitchen && !kitchen.enabled) return pick(kitchen.restaurant_name + ' is unavailable. No opening is confirmed.',
-    kitchen.restaurant_name + ' band hai. Agla time confirm nahi hai.');
+  if (kitchen && !kitchen.enabled) return pick(`${kitchen.restaurant_name} isn't taking orders, and I don't know when it will.`, `${kitchen.restaurant_name} abhi order nahi le raha, aur kab lega yeh pata nahi.`);
   const enabled = f.catalog.kitchens.filter(k => k.enabled);
   const times = enabled.map(k => k.open_hours.slice(0,5)).sort();
-  if (!times.length) return pick('No kitchens are available. There is no confirmed opening time.',
-    'Koi kitchen available nahi hai. Opening time confirm nahi hai.');
+  const { city } = f.user;
+  if (!times.length) return pick(`No kitchen in ${city} is taking orders right now.`, `${city} mein abhi koi kitchen order nahi le raha.`);
   const local = f.catalog.local_time.slice(-5);
-  const next = times.find(t => t > local);
-  const name = kitchen?.restaurant_name ?? f.user.city;
-  const start = kitchen?.open_hours.slice(0,5) ?? (tomorrow ? times[0]! : next ?? times[0]!);
+  const start = kitchen?.open_hours.slice(0,5) ?? (tomorrow ? times[0]! : times.find(t => t > local) ?? times[0]!);
   const day = tomorrow || start <= local ? pick('tomorrow','kal') : pick('today','aaj');
-  if (tomorrow) return pick((kitchen ? name : 'The first kitchen in ' + name) + ' opens tomorrow at ' + start + ' IST.',
-    name + (kitchen ? '' : ' mein pehla kitchen') + ' kal ' + start + ' baje khulega.');
-  if (kitchen?.is_open) return pick(name + ' is open now. Its hours are ' + kitchen.open_hours + ' IST.',
-    name + ' abhi khula hai. Timing ' + kitchen.open_hours + ' IST hai.');
-  if (!kitchen && enabled.some(k => k.is_open)) return pick('Kitchens are open. The first opening today was ' + times[0] + ' IST.',
-    'Kitchens khule hain. Pehla kitchen ' + times[0] + ' baje khula.');
-  return kitchen ? pick(name + ' is closed now. It opens ' + day + ' at ' + start + ' IST.',
-    name + ' abhi band hai. ' + day + ' ' + start + ' baje khulega.') :
-    pick('No kitchens are open in ' + name + '. The first opens ' + day + ' at ' + start + ' IST.',
-      name + ' mein sab band hain. Pehla kitchen ' + day + ' ' + start + ' baje khulega.');
+  if (tomorrow) return pick(`${kitchen ? kitchen.restaurant_name : `The first kitchen in ${city}`} opens tomorrow at ${clock(start)}.`, `${kitchen ? kitchen.restaurant_name : `${city} mein pehla kitchen`} kal ${clock(start)} par khulega.`);
+  if (kitchen?.is_open) return pick(`${kitchen.restaurant_name} is open now, until ${clock(kitchen.open_hours.slice(6))}.`, `${kitchen.restaurant_name} abhi khula hai, ${clock(kitchen.open_hours.slice(6))} tak.`);
+  if (!kitchen) {
+    const open = enabled.filter(k => k.is_open).length;
+    if (open) return pick(`${open} kitchens in ${city} are open now. What would you like to eat?`, `${city} mein abhi ${open} kitchens khule hain. Kya khana hai?`);
+  }
+  return kitchen ? pick(`${kitchen.restaurant_name} is closed right now. It opens ${day} at ${clock(start)}.`, `${kitchen.restaurant_name} abhi band hai. ${day} ${clock(start)} par khulega.`)
+    : pick(`Every kitchen in ${city} is closed right now. The first one opens ${day} at ${clock(start)}.`, `${city} mein abhi sab kitchens band hain. Pehla ${day} ${clock(start)} par khulega.`);
 }
 
 type Handlers = {
@@ -117,20 +114,22 @@ type Handlers = {
   review: () => Promise<string>;
   edit: (args: Edit) => Promise<string>;
   place: (pending: Extract<Pending,{quote: unknown}>) => Promise<string>;
+  eggs: (only: boolean) => Promise<string> | string;
+  /** Answers from the label. `option` is only a hint, for words that name no dish. */
+  tell: (question: Question, option?: number) => Promise<string>;
 };
 const questions = {
-  dish: ['Which dish do you mean?', 'Kaunsi dish chahiye?'],
+  dish: ['Which dish do you mean? You can say its name, or “the second one”.', 'Kaunsi dish? Naam bolein, ya “doosra wala”.'],
   order: ['Which order do you mean?', 'Kaunsa order?'],
-  quantity: ['How many portions would you like?', 'Kitni plates chahiye?'],
-  preferences: ['What kind of food are you in the mood for?', 'Kya khane ka mann hai?'],
-  approval: ['Would you like to review the basket?', 'Basket review karna hai?'],
-  clarify: [clarify(false), clarify(true)],
+  quantity: ['How many would you like?', 'Kitni plates chahiye?'],
+  preferences: ['What are you in the mood for? You can name a dish, a price or a time.', 'Kya khane ka mann hai? Dish, daam ya time batayein.'],
+  approval: ['Would you like to see the total and order?', 'Total dekh kar order karna hai?'],
 } as const;
 const replies = {
-  capabilities: ['I can find meals and check prices or allergen labels. I can also edit your basket, review it and track orders.',
-    'Main meals, prices aur allergy labels check kar sakta hoon. Basket edit, review aur order track bhi kar sakta hoon.'],
-  decline: ['No changes made.', 'Koi badlav nahi kiya.'],
-  thanks: ['Happy to help.', 'Khushi hui madad karke.'],
+  capabilities: ['Hi! Tell me what you feel like eating. I can find dishes, read their labels, and order and track them for you.',
+    'Namaste! Kya khana hai? Main dishes dhoondta hoon, label padhta hoon, aur order aur track bhi karta hoon.'],
+  decline: ['Okay, nothing has changed.', 'Theek hai, kuch nahi badla.'],
+  thanks: ['You’re welcome. Enjoy your food.', 'Khushi hui. Khaane ka mazaa lijiye.'],
 } as const;
 
 // A model selects a response type, never free-form facts. Prices, names, times
@@ -142,34 +141,21 @@ export async function execute(call: Call, f: Facts, next: State, api: Gateway, o
   const question = (key: keyof typeof questions) => questions[key][hi ? 1 : 0];
   const rules = actionPolicy(text, previous);
   const ceiling = (user.budget_paise ?? Infinity) / 100;
-  const savedLimit = () => pick('Your saved budget is ' + money(ceiling) + '. Raise it in Preferences to spend more.',
-    'Aapka saved budget ' + money(ceiling) + ' hai. Zyada ke liye Preferences mein badhayein.');
-  const dietLimit=async (diet?:'veg'|'jain'|'eggetarian')=>{
-    if(!diet)return;
-    if(diet==='eggetarian'){
-      if(user.diet==='veg'||user.diet==='jain'||filters.jain_only){
-        return pick('Your current diet excludes eggs. Change your diet in Preferences first.',
-          'Abhi aapki diet mein anda allowed nahi hai. Pehle Preferences mein diet badlein.');
-      }
-      if(filters.veg_only && !/\b(egg\w*|and[ae])\b/i.test(text))invalid('CHECK_DIET');
-      delete filters.veg_only;
-      next.eggOnly=true;
-      await ops.save();
-    }else if(diet==='jain')filters.jain_only=true;
-    else filters.veg_only=true;
-  };
+  const savedLimit = () => pick(`Your saved cap is ${money(ceiling)}. You can raise it in My limits.`, `Aapka saved cap ${money(ceiling)} hai. My limits mein badha sakte hain.`);
   switch (call.name) {
     case 'ask_question': return call.args.topic==='clarify'?followUp(f):question(call.args.topic);
     case 'reply': return replies[call.args.topic][hi ? 1 : 0];
     case 'change_limit': {
       const { operation, inr, allergen: label } = call.args;
       if (operation === 'diet') {
-        if(!call.args.diet)invalid('CHECK_DIET');
-        const issue=await dietLimit(call.args.diet);
-        if(issue)return issue;
-        const label=call.args.diet==='eggetarian'?pick('vegetarian food and eggs','veg aur anda'):call.args.diet;
-        next.choices=[];
-        return pick('I’ll show only '+label+' within your other limits.', 'Baaki limits ke saath sirf '+label+' dikhaunga.');
+        const { diet } = call.args;
+        if(!diet)invalid('CHECK_DIET');
+        if(diet==='eggetarian'){
+          if((filters.veg_only||filters.jain_only) && !/\b(egg\w*|and[ae])\b/i.test(text))invalid('CHECK_DIET');
+          return ops.eggs(true);
+        }
+        filters[diet==='jain'?'jain_only':'veg_only']=true;
+        return ops.find(filters);
       }
       if (operation === 'budget') {
         if (inr === undefined || !hasNumber(text, inr)) invalid('CHECK_BUDGET');
@@ -177,22 +163,23 @@ export async function execute(call: Call, f: Facts, next: State, api: Gateway, o
         searchInput.parse({ max_price_inr: inr });
         filters.max_price_inr = inr;
         delete filters.under_inr;
-        return pick('This order is capped at ' + money(inr) + '.', 'Is order ka budget ' + money(inr) + ' hai.');
+        return ops.find(filters);
       }
       note({ kind: 'allergy' });
       const target = label && normalizeAllergens([label])[0];
       if (!target || !allergen.safeParse(target).success || !rules.labels.includes(target)) invalid('CHECK_LABEL');
+      const name = target.replaceAll('_', ' ');
       if (operation === 'exclude') {
         filters.exclude_allergens = normalizeAllergens([...(filters.exclude_allergens ?? []), target]);
-        return pick('I’ll exclude ' + target + ' in this chat.', 'Is chat mein ' + target + ' avoid karenge.');
+        const found = await ops.find(filters);
+        return rules.declared || found.includes(name) ? found : pick(`I'll leave out ${name}. `, `${name} wali dishes nahi dikhaunga. `) + found;
       }
-      if (user.allergens.includes(target)) return pick('Only Preferences can change your saved allergy.',
-        'Saved allergy sirf Preferences mein badal sakte hain.');
+      if (user.allergens.includes(target)) return pick(`You avoid ${name} in My limits, so I keep it out. You can change that there.`,
+        `My limits mein ${name} avoid karna likha hai, isliye nahi dikhaunga. Wahan badal sakte hain.`);
       if (!previous.filters?.exclude_allergens?.includes(target)) invalid('NOT_EXCLUDED');
       if (rules.changed || !/\b(remove|lift|allow|fine|okay|ok|back|resume|again|no longer|not allergic|can eat|hata|hatao|nahi|sakta|sakti)\b/i.test(text)) invalid('CHECK_EXCLUSION');
       next.pending = { kind: 'lift', labels: [target] };
-      return pick('Stop excluding ' + target + ' in this chat? Reply yes to confirm.',
-        'Is chat mein ' + target + ' ka restriction hataun? Haan bolkar confirm karein.');
+      return pick(`Shall I stop leaving out ${name}?`, `${name} wali dishes bhi dikhaun?`);
     }
     case 'search_restaurants': {
       const { lang, restaurant, words, diet, ...args } = call.args;
@@ -217,8 +204,19 @@ export async function execute(call: Call, f: Facts, next: State, api: Gateway, o
         proposed.cuisine=cuisines.find(c=>norm(c)===norm(proposed.cuisine!) && (' '+norm(text)+' ').includes(' '+norm(c)+' '));
         if(!proposed.cuisine)delete proposed.cuisine;
       }
-      const issue=await dietLimit(diet);
-      if(issue)return issue;
+      // Sweet, spicy and mild are the customer's own words. A model can leave them out or make them up.
+      const taste=tasteIn(text);
+      if(taste==='sweet')proposed.cuisine='Desserts';
+      else if(taste){
+        delete proposed.min_spice; delete proposed.max_spice;
+        if(taste==='spicy')proposed.min_spice=3;
+        else proposed.max_spice=2;
+      }
+      if(diet==='eggetarian'){
+        if((filters.veg_only||filters.jain_only) && !/\b(egg\w*|and[ae])\b/i.test(text))invalid('CHECK_DIET');
+        const issue=await ops.eggs(true);
+        if(!next.eggOnly)return issue;
+      }else if(diet)filters[diet==='jain'?'jain_only':'veg_only']=true;
       if(f.labelled) {
         const requested=parseIntent(text,{}).filters;
         // Preserve explicit price and ETA from this turn if omitted by the model.
@@ -258,22 +256,27 @@ export async function execute(call: Call, f: Facts, next: State, api: Gateway, o
         if (!kitchen.is_open) return opening(f, hi, kitchen);
         proposed.restaurant_id = kitchen.restaurant_id;
       }
-      if (!f.catalog.kitchens.some(k => k.is_open)) return opening(f, hi);
-      delete filters.restaurant_id;
-      delete filters.query;
-      delete filters.cuisine;
-      delete filters.quantity;
+      // A new wish takes the place of the old one. The limits stay.
+      for (const key of ['restaurant_id','query','cuisine','quantity','min_spice','max_spice'] as const) delete filters[key];
       if (proposed.max_price_inr !== undefined) delete filters.under_inr;
       if (proposed.under_inr !== undefined) delete filters.max_price_inr;
-      if (proposed.min_spice !== undefined) delete filters.max_spice;
-      if (proposed.max_spice !== undefined) delete filters.min_spice;
       Object.assign(filters, proposed);
-      next.parts = undefined;
-      const result=await ops.find(filters,words);
-      return explainCap ? savedLimit()+' '+result : result;
+      const named=dishesIn(text);
+      // Two dishes that they want together have to come from one kitchen.
+      next.parts = named.dishes.length>1 && !named.either ? named.dishes.slice(0,3) : undefined;
+      if (next.parts) delete filters.query;
+      // The dish in the customer's own words counts, not a word that a model made of it.
+      const own=named.dishes.map(dish=>dish.name);
+      const wanted=own.length ? own : [...(words??[]),...(filters.query?[filters.query]:[])].map(word=>dishWords(word)).filter(word=>word && !tasteIn(word));
+      if (!next.parts && wanted.length===1 && own.length) filters.query=wanted[0];
+      else delete filters.query;
+      const result=await ops.find(filters, next.parts || filters.query ? [] : [...new Set(wanted)].slice(0,3));
+      if (!explainCap) return result;
+      return next.choices?.length ? pick(`Your saved cap is ${money(ceiling)}, so I looked up to that. `, `Aapka saved cap ${money(ceiling)} hai, isliye wahin tak dekha. `)+result
+        : result+pick(' You can raise your cap in My limits.', ' Cap aap My limits mein badha sakte hain.');
     }
     case 'get_menu': {
-      const { restaurant, dish, topic, option, line, quantity=1, allergen:asked } = call.args;
+      const { restaurant, topic, option, quantity=1 } = call.args;
       const kitchen = restaurant ? namedKitchen(f, restaurant, topic !== 'menu' && topic !== 'hours' && topic !== 'tomorrow') : undefined;
       if (kitchen && norm(text).includes(norm(kitchen.restaurant_name))) next.lastKitchen = kitchen.restaurant_id;
       if (topic === 'hours' || topic === 'tomorrow') return opening(f, hi, kitchen, topic === 'tomorrow');
@@ -283,75 +286,16 @@ export async function execute(call: Call, f: Facts, next: State, api: Gateway, o
         if (!menu.is_open) return opening(f, hi, kitchen);
         return ops.find({ ...filters, restaurant_id: kitchen.restaurant_id });
       }
-      if(quantity>99 || (line&&option))invalid('CHECK_QUANTITY');
-      // Read-only label questions can refer to the top of the displayed list.
-      // This does not grant any permission to edit or order.
-      const reference = text.replace(/\btop(?=\s+(?:item|dish|option|choice|one)\b)/gi, 'first');
-      const ordinal = position(reference, choices.length);
-      const focus=f.openIndex && /\b(it|this|that|ye|ise|isko)\b/i.test(text)?f.openIndex:undefined;
-      const visible = [...new Map([...choices, ...cart.lines].map(row => [row.dish_id, row])).values()];
-      const named = mentioned(visible,text,row => [row.dish_name]);
-      const selected = line?dishReference(cart.lines,line,text):
-        (option || ordinal || focus) ? dishReference(choices, option??focus, reference, f.openIndex) :
-        named.length === 1 ? named[0] : !dish && visible.length === 1 ? visible[0] : undefined;
-      if (dish && !selected && !(' ' + norm(text) + ' ').includes(' ' + norm(dish) + ' ')) invalid('WRONG_DISH');
-      if (selected && dish && !norm(selected.dish_name).includes(norm(dish))) invalid('WRONG_DISH');
-      let matches: { dish_name: string; price_inr: number; allergens: string[]; spice_level?:number; veg_type?:string; jain_friendly?:boolean; restaurant_id?:string }[] = [];
-      if (selected) {
-        const restaurant_id = 'restaurant_id' in selected ? selected.restaurant_id : cart.restaurant_id;
-        if (!restaurant_id || (kitchen && kitchen.restaurant_id !== restaurant_id)) invalid('WHICH_KITCHEN');
-        const menu = await api.call('get_menu', { restaurant_id }, { bound: binding(cart) });
-        matches = menu.dishes.filter(d => d.dish_id === selected.dish_id)
-          .map(d => ({ ...d, allergens: listedAllergens(d) }));
-      } else if (dish) {
-        const evidence = await api.call('search_restaurants', { query: dish, limit: 1,
-          ...(kitchen && { restaurant_id: kitchen.restaurant_id }) }, { catalog: true, bound: binding(cart) });
-        matches = evidence.catalog?.labels ?? [];
-      }
-      if (!matches.length) return question('dish');
-      if (topic === 'price') {
-        if (matches.length !== 1) return question('dish');
-        const d = matches[0]!;
-        const price=money(Math.round(d.price_inr*100)*quantity/100);
-        if(quantity>1)return pick(quantity+' × '+d.dish_name+' costs '+price+'.',quantity+' × '+d.dish_name+' ka daam '+price+' hai.');
-        return pick(d.dish_name + ' costs ' + price + ' per portion.',
-          d.dish_name + ' ka daam ' + price + ' per plate hai.');
-      }
-      if(topic==='spice'||topic==='diet'){
-        if(matches.length!==1)return question('dish');
-        let item=matches[0]!;
-        if(item.restaurant_id && item.spice_level===undefined){
-          const menu=await api.call('get_menu',{restaurant_id:item.restaurant_id},{bound:binding(cart)});
-          item=choose(menu.dishes.filter(d=>d.dish_name===item.dish_name),undefined,'WHICH_DISH');
-        }
-        if(item.spice_level===undefined||!item.veg_type)invalid('WHICH_DISH');
-        if(topic==='spice')return pick(item.dish_name+' has spice level '+item.spice_level+'/5.',item.dish_name+' ka spice level '+item.spice_level+'/5 hai.');
-        // A diet tag alone is not the complete food label. Include the
-        // recorded allergens even when a label request is classified as diet.
-        const allergens=item.allergens.join(', ') || pick('none recorded','koi listed nahi');
-        const diet=item.veg_type+(item.jain_friendly?pick(' and Jain-friendly',' aur Jain-friendly'):'');
-        return pick(item.dish_name+' is labelled '+diet+'. Allergens on the label — '+allergens+'.',
-          item.dish_name+' ka label '+diet+' hai. Label par allergens — '+allergens+'.');
-      }
-      note({ kind: 'allergy' });
-      const labels = matches[0]!.allergens;
-      if (matches.some(d => d.allergens.join() !== labels.join())) return question('dish');
-      const target = matches.length === 1 ? matches[0]!.dish_name : pick('Every matching dish','Har matching dish');
-      const warning = labels.filter(label => [...user.allergens,...(filters.exclude_allergens ?? [])].includes(label));
-      if(asked && !labels.length && !rules.labels.includes(normalizeAllergens([asked])[0]!))invalid('CHECK_LABEL');
-      const listed = labels.join(', ') || pick('none recorded','koi listed nahi');
-      const answer = pick(target + ' lists ' + listed + '.', target + ' ke label par ' + listed + ' hai.');
-      if (matches.length > 1) return answer + ' ' + question('dish');
-      return answer + ' ' + (warning.length ?
-        pick('Excluded for ' + warning.join(', ') + '.', warning.join(', ') + ' ki wajah se excluded hai.') :
-        pick('Cross-contact is unknown.', 'Cross-contact ka pata nahi hai.'));
+      if(quantity>99)invalid('CHECK_QUANTITY');
+      // Which dish they mean comes from their own words, and the answer from its label. The model only noticed the question.
+      return ops.tell({ topic: topic==='labels'?'label':topic, labels: rules.labels, quantity: quantity>1?quantity:undefined }, option);
     }
     case 'view_cart': {
       const line = call.args.line && cart.lines[call.args.line-1];
       if (call.args.line && !line) invalid('WHICH_LINE');
       const price = line ? line.total_inr : cart.total_inr;
-      return pick((line ? line.dish_name : 'Your basket') + ' totals ' + money(price) + '.',
-        (line ? line.dish_name : 'Basket') + ' ka total ' + money(price) + ' hai.');
+      if (!cart.lines.length) return pick('Your order is empty. What would you like to eat?', 'Aapka order khaali hai. Kya khana hai?');
+      return pick(`${line ? short(line.dish_name) : 'Your order'} comes to ${money(price)}.`, `${line ? short(line.dish_name) : 'Aapke order'} ka total ${money(price)} hai.`);
     }
     case 'add_to_cart': {
       const { operation, option, quantity, line } = call.args;
@@ -394,28 +338,18 @@ export async function execute(call: Call, f: Facts, next: State, api: Gateway, o
     case 'cancel_order': {
       const cancel = call.name === 'cancel_order';
       note({ kind: cancel ? 'cancel' : 'track' });
-      const { order, dish } = call.args;
-      if (!orders.length) return pick('No orders found.', 'Koi order nahi mila.');
+      const { order } = call.args;
+      const receipts = orders.map(publicOrder);
       const ordinal = position(text, orders.length);
-      const named = mentioned(orders,text,o => o.lines.map(l => l.dish_name));
-      const targets = named.length ? named : orders;
-      const all = call.name === 'track_order' && call.args.all && /\b(?:all|both|har|sab|dono|orders)\b/i.test(text);
-      if (dish && !targets.some(o => o.lines.some(l => norm(l.dish_name).includes(norm(dish))))) invalid('WRONG_ORDER');
+      // The model may point at one order. Its number counts only when the customer's words don't say otherwise.
       if (order && ordinal && order !== ordinal) invalid('WRONG_ORDER');
-      if (order && (!orders[order-1] || !targets.includes(orders[order-1]!))) invalid('WHICH_ORDER');
-      if (ordinal && (!orders[ordinal-1] || !targets.includes(orders[ordinal-1]!))) invalid('WHICH_ORDER');
-      if (!all && targets.length > 1 && !ordinal) return question('order');
-      const selected = ordinal ? [orders[ordinal-1]!] : targets;
-      if (!selected.length) return question('order');
       if (cancel) {
         if (!/\b(cancel|stop|radd|rok\w*)\b/i.test(text) || /\b(don['’]t|not|no|nahi|mat)\b/i.test(text)) invalid('CHECK_CANCELLATION');
-        const target = choose(selected, undefined, 'WHICH_ORDER');
-        if (!target.can_cancel) return pick('This order cannot be cancelled.', 'Ye order cancel nahi ho sakta.');
-        next.pending = { kind: 'cancel', order: target.order_id };
-        return pick('Cancel ', 'Cancel karein — ') + target.lines.map(l => l.dish_name).join(' + ') + ' · ' + money(target.total_inr) + '?';
+        const { says, order: chosen } = cancelling(receipts, lower(text), hi, cart.lines.length > 0);
+        if (chosen) next.pending = { kind: 'cancel', order: chosen };
+        return says;
       }
-      return selected.map(o => o.lines.map(l => l.dish_name).join(' + ') + ' — ' +
-        o.status.replaceAll('_',' ').toLowerCase() + (hi ? ' hai' : '')).join(' · ') + '.';
+      return track(receipts, lower(text), hi);
     }
   }
 }
@@ -430,16 +364,15 @@ export function followUp(f:Facts) {
     try {const i=position(f.text,f.choices.length)??f.openIndex;if(i)selected=f.choices[i-1];}
     catch { /* conflicting references need a choice */ }
   }
-  if(selected)return hi?selected.dish_name+' ka daam bataun ya basket mein daalun?':
-    'Would you like the price of '+selected.dish_name+' or should I add it?';
+  const pick=(en:string,hindi:string)=>hi?hindi:en;
+  if(selected)return pick(`Would you like to know more about ${short(selected.dish_name)}, or shall I add it?`,`${short(selected.dish_name)} ke baare mein bataun, ya order mein add karun?`);
   const dish=parseIntent(f.text,{}).name;
-  if(dish)return hi?dish+' ka daam chahiye ya options dikhaun?':'Would you like a price or suggestions for '+dish+'?';
+  if(dish)return pick(`Shall I show you ${dish}?`,`${dish} dikhaun?`);
   const kitchen=f.catalog.kitchens.find(k=>norm(f.text).includes(norm(k.restaurant_name)));
-  if(kitchen)return hi?kitchen.restaurant_name+' ka menu chahiye ya timing?':'Would you like the menu or hours for '+kitchen.restaurant_name+'?';
+  if(kitchen)return pick(`Would you like to see what ${kitchen.restaurant_name} has?`,`${kitchen.restaurant_name} ka menu dikhaun?`);
   const labels=actionPolicy(f.text,f.previous).labels;
-  if(labels.length)return hi?labels.join(', ')+' ke liye kaunsi dish check karun?':'Which dish should I check for '+labels.join(', ')+'?';
-  if(/\b(order|delivery|track|cancel)\b/i.test(f.text))return hi?'Kaunsa order check karun?':'Which order should I check?';
-  if(/\b(open|hours|breakfast|tomorrow|khul\w*)\b/i.test(f.text))return hi?'Kis kitchen ki timing chahiye?':'Which kitchen’s hours should I check?';
-  if(f.cart.lines.length)return hi?'Basket badalna hai ya review karna hai?':'Would you like to change your basket or review it?';
-  return hi?'Kaunsi dish dhoondhun?':'Which dish should I look for?';
+  if(labels.length)return pick(`Which dish should I check for ${labels.join(' and ').replaceAll('_',' ')}?`,`${labels.join(' aur ').replaceAll('_',' ')} ke liye kaunsi dish dekhun?`);
+  if(/\b(order|delivery|track|cancel)\b/i.test(f.text))return pick('Which order do you mean?','Kaunsa order?');
+  if(/\b(open|hours|breakfast|tomorrow|khul\w*)\b/i.test(f.text))return opening(f,hi);
+  return pick('Which dish should I look for? You can also name a price or a time.','Kaunsi dish dhoondhun? Daam ya time bhi bata sakte hain.');
 }

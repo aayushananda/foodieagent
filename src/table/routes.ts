@@ -18,7 +18,8 @@ import { active, asked, limits, orders, searchArgs, standing, talk, topic, tray,
 const none: Limits = { price: null, minutes: null, taste: null, diet: 'any', avoid: [] };
 /** The newest version of Genie's conversation that the page knows. */
 const seen = z.int().nonnegative();
-const looking = z.strictObject({ limits, topic, offset: z.int().min(0).max(3000).optional() });
+/** `skip` holds what they have had in front of them already, so that more dishes are always other dishes. */
+const looking = z.strictObject({ limits, topic, skip: z.array(id).max(600).optional() });
 const change = z.strictObject({
   dish: id, quantity: z.int().min(0).max(99),
   /** They have agreed to give up an order from another kitchen. */

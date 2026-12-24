@@ -20,6 +20,8 @@ export const limits = z.strictObject({
 export type Limits = z.infer<typeof limits>;
 // The part of Genie's last search that has no place of its own on the screen, such as "paneer" or "mild".
 export const topic = z.strictObject({
+  /** Any of these will do, such as "paneer or mushrooms". */
+  any: z.array(id).min(1).max(3).optional(),
   query: id.optional(), cuisine: id.optional(), min_spice: spice.optional(), max_spice: spice.optional(),
   quantity: z.int().min(1).max(99).optional(),
   parts: z.array(z.strictObject({ name: id, quantity: z.int().min(1).max(99) })).min(1).max(3).optional(),
@@ -48,17 +50,18 @@ export const searchArgs = (l: Limits, t: Topic = {}, kitchen?: string): SearchIn
   min_spice: t.min_spice ?? (l.taste === 'spicy' ? spicy : undefined), max_spice: t.max_spice,
   cuisine: l.taste === 'sweet' ? sweets : t.cuisine, query: t.query, quantity: t.quantity, restaurant_id: kitchen,
 });
-/** The other way round, for the arguments of Genie's last search. */
-export function fromArgs(args: SearchInput, parts?: Topic['parts']): { limits: Limits; topic: Topic } {
-  const { min_spice, max_spice, cuisine, query, quantity } = args;
+/** The other way round, for what Genie has in mind after its last search. */
+export function fromState({ filters = {}, parts, any, eggOnly }: Pick<State, 'filters' | 'parts' | 'any' | 'eggOnly'>): { limits: Limits; topic: Topic } {
+  const { min_spice, max_spice, cuisine, query, quantity, under_inr } = filters;
   const hot = min_spice !== undefined && min_spice >= spicy;
   return {
     limits: {
-      price: args.max_price_inr ?? args.under_inr ?? null, minutes: args.max_eta_minutes ?? null,
+      // Prices are in whole rupees, so "under 300" is the same as "up to 299".
+      price: filters.max_price_inr ?? (under_inr === undefined ? null : Math.max(0, Math.ceil(under_inr) - 1)), minutes: filters.max_eta_minutes ?? null,
       taste: hot ? 'spicy' : cuisine === sweets ? 'sweet' : null,
-      diet: args.jain_only ? 'jain' : args.veg_only ? 'vegetarian' : 'any', avoid: args.exclude_allergens ?? [],
+      diet: filters.jain_only ? 'jain' : filters.veg_only ? 'vegetarian' : eggOnly ? 'eggetarian' : 'any', avoid: filters.exclude_allergens ?? [],
     },
-    topic: present({ query, quantity, max_spice, min_spice: min_spice === spicy ? undefined : min_spice,
+    topic: present({ any: parts ? undefined : topic.shape.any.safeParse(any).data, query, quantity, max_spice, min_spice: min_spice === spicy ? undefined : min_spice,
       cuisine: cuisine === sweets && !hot ? undefined : cuisine, parts: topic.shape.parts.safeParse(parts).data }),
   };
 }

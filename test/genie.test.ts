@@ -32,7 +32,7 @@ test('authenticated search, displayed option, hypothetical, edit and privacy at 
   assert.ok(wire.indexOf('event: basket') >= 0 && wire.indexOf('event: basket') < wire.indexOf('preview_order'));
   assert.ok(wire.indexOf('event: reply') >= 0 && wire.indexOf('event: reply') < wire.indexOf('event: state'));
   const hypothetical = await web.say('what if I doubled it?');
-  assert.match(hypothetical.message!, /unchanged/);
+  assert.match(hypothetical.message!, /^With 2 .+ your order would be ₹[\d,]+.*\. I haven't changed it\.$/);
   assert.deepEqual(hypothetical.cart, quoted.cart);
   await web.say('preview');
   const edited = await web.say('Yes, but make it two');
@@ -112,7 +112,7 @@ test('injected description and adversarial proposals cannot change selection, fo
   for (let attempt = 0; attempt < 3; attempt++) {
     await web.say('find a meal');
     const result = await web.say('the second one');
-    assert.match(result.message!, /blocked/);
+    assert.match(result.message!, /haven't changed anything/);
     assert.deepEqual(await effects(), { orders: 0, edits: 0, quotes: 0 });
   }
 });
@@ -127,12 +127,14 @@ test('model timeout after a committed add never repeats it or invents a preview'
   t.after(cleanup);
   await web.say(meal);
   const interrupted = await web.say('the first one');
-  assert.match(interrupted.message!, /Basket updated/);
+  assert.match(interrupted.message!, /^Your order has changed, but I couldn't show you the total\./);
   assert.ok(!web.wire.includes('private-provider-marker'));
   assert.equal(interrupted.cart.lines[0]?.quantity, 1);
   assert.equal(interrupted.quote, undefined);
-  await web.say('yes');
-  assert.deepEqual(await effects(), { orders: 0, edits: 1, quotes: 0 });
+  // Nothing was waiting for a yes, so it shows the total now and places nothing.
+  const total = await web.say('yes');
+  assert.equal(total.quote?.total, total.cart.total);
+  assert.deepEqual(await effects(), { orders: 0, edits: 1, quotes: 1 });
 });
 
 test('synthetic ₹500 journey rejects ₹540, swaps atomically for ₹480 and recovers a lost placement reply', async t => {
@@ -165,7 +167,7 @@ test('synthetic ₹500 journey rejects ₹540, swaps atomically for ₹480 and r
   assert.deepEqual(await effects(), { orders: 0, edits: 1, quotes: 1 });
   const revised = await web.say('swap it for two of those');
   assert.equal(revised.quote?.total, 480);
-  assert.match(revised.message!, /₹20 left/);
+  assert.match(revised.message!, /₹480 .*Say yes to place it/);
   assert.equal(revised.cart.revision, 2);
   assert.equal(revised.cart.lines[0]?.quantity, 2);
   assert.deepEqual(await effects(), { orders: 0, edits: 2, quotes: 2 });
@@ -198,9 +200,13 @@ test('high-value challenge needs two distinct events and cancellation needs a pr
   const bought = await web.say('yes');
   assert.equal(bought.order?.total, 2160);
   assert.equal((await effects()).orders, 1);
+  await web.say('find a meal');
+  await web.say('the second one');
+  // With a total in front of them, this means that one. The order on its way stays.
   const ambiguous = await web.say('cancel it');
-  assert.match(ambiguous.message!, /Do you mean/);
-  assert.equal((await web.say('yes')).order?.status, 'PLACED');
+  assert.match(ambiguous.message!, /haven't ordered it/);
+  assert.equal(ambiguous.pending, undefined);
+  assert.equal((await web.read()).order?.status, 'PLACED');
   assert.equal((await web.say('cancel my order')).pending, 'cancel');
   assert.equal((await web.say('yes')).order?.status, 'CANCELLED');
 });
@@ -250,7 +256,7 @@ test('a new exclusion survives a rejected swap and blocks re-preview without cha
   const original = await web.say('the second one');
   await web.say('show more options');
   const failed = await web.say('swap for the first one, I am allergic to dairy');
-  assert.match(failed.message!, /allergen/);
+  assert.match(failed.message!, /has dairy, and you avoid it/);
   assert.deepEqual(failed.cart, original.cart);
   assert.ok((await web.read()).avoid.includes('dairy'));
   assert.equal((await web.say('preview')).quote, undefined);
@@ -268,7 +274,7 @@ test('mixed unknown evidence stays private and blocks checkout until explicitly 
   const first = await web.say('the second one');
   const changed = await web.say('make it two, no peanuts and sesame');
   assert.deepEqual(changed.cart, first.cart);
-  assert.match(changed.message!, /cannot verify/);
+  assert.match(changed.message!, /labels here don't mention that allergy/);
   assert.equal((await web.say('yes')).order, undefined);
   assert.equal((await web.say('preview')).quote, undefined);
   await web.say('find meals without private_marker');
@@ -324,7 +330,7 @@ test('clarifying a replacement retains the requested operation and quantity', as
   await web.say('The second one');
   await web.say('Show more options');
   const clarify = await web.say('Swap it for two of those');
-  assert.match(clarify.message!, /Which displayed/);
+  assert.match(clarify.message!, /Which dish do you mean\?/);
   assert.equal(clarify.cart.total, 270);
   const selected = await web.say('The first one');
   assert.equal(selected.quote?.total, 480);

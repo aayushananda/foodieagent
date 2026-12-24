@@ -36,7 +36,7 @@ export function page(web: WebClient) {
     async ask(text: string, more: object = {}, signal?: AbortSignal) {
       const res = await fetch(web.origin + '/api/table/ask', {
         method: 'POST', signal, headers: { 'Content-Type': 'application/json', 'X-Twiggy-Web': '1', Origin: web.origin, Cookie: web.cookie },
-        body: JSON.stringify({ text, seen, fresh: false, limits: nothing, topic: {}, kitchen: null, shown: [], ...more }),
+        body: JSON.stringify({ text, seen, fresh: false, limits: nothing, topic: {}, kitchen: null, screenDishIds: [], ...more }),
       });
       const events = (await res.text()).split('\n\n').filter(block => block.startsWith('event: ')).map(block => {
         const [name, data] = block.split('\n');

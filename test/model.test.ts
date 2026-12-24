@@ -55,7 +55,7 @@ test('opt-in model sees untrusted context, six exchanges and all eleven safe too
   await say('Yes');
   await basket();
   await say('Make it two');
-  const first = await say('What is the first meal worth?', get('price', { option: 1 }), { name: 'view_cart', args: {} });
+  const first = await say('What is my basket worth?', edit('add', { option: 1 }), { name: 'view_cart', args: {} });
   assert.match(first.message!, /₹480/);
   const request = requests.find(r => JSON.parse(r.intent).message.includes('worth'))!;
   assert.equal(request.functions.length, 11);
@@ -88,14 +88,14 @@ test('a different valid search works, wrong tools get one repair, invented facts
   const { say, requests, effects } = await setup(t);
   const page = await say('A snack to go', { name: 'search_restaurants', args: { query: 'idli' } });
   assert.deepEqual(page.choices.map(d => d.name), ['Steamed Idli']);
-  const answer = await say('What would it cost?', { name: 'reply', args: { text: 'Made Up Place charges ₹999' } }, get('price', { option: 1 }));
+  const answer = await say('Is that a fair amount?', { name: 'reply', args: { text: 'Made Up Place charges ₹999' } }, get('price', { option: 1 }));
   assert.match(answer.message!, /₹270/);
   assert.doesNotMatch(answer.message!, /999|Made Up/);
   assert.equal(JSON.parse(requests.at(-1)!.intent).error, 'INVALID_ARGUMENTS');
   const count = requests.length;
   const refused = await say('Pick a dish please', edit('add', { dish_id: 'C', option: 1, quantity: 1 }));
   assert.ok(requests.length <= count + 2);
-  assert.match(refused.message!, /\?$/);
+  assert.match(refused.message!, /^Which dish should I look for\?/);
   assert.deepEqual(await effects(), { edits: 0, quotes: 0, orders: 0 });
 });
 
@@ -104,37 +104,44 @@ test('closed hours and labels come from tool data, the next search is independen
   await db.query("UPDATE restaurants SET name='Evening Counter', open_hours='08:30-20:00'");
   advance(120);
   const closed = await say('Is Evening Counter running?', get('hours', { restaurant: 'Evening Counter' }));
-  assert.match(closed.message!, /closed.*08:30/);
+  assert.match(closed.message!, /closed.*8:30 am/);
   const opening = await say('Breakfast service kal kab shuru hai?', get('tomorrow', { lang: 'hinglish' }));
-  assert.match(opening.message!, /kal.*08:30/);
+  assert.match(opening.message!, /kal.*8:30 am/);
   const answer = await say('Anything available near me?', search);
-  assert.match(answer.message!, /No kitchens.*08:30/);
-  const allergy = await say('Palak Bowl with my milk allergy?', get('labels', { dish: 'Palak Bowl' }));
+  assert.equal(answer.message, 'Every kitchen in Bengaluru is closed right now. The first one opens at 8:30 am.');
+  // Labels are read in code. No model is asked, so none can get them wrong.
+  const allergy = await say('Palak Bowl with my milk allergy?');
   assert.ok(allergy.avoid.includes('dairy'));
-  assert.match(allergy.message!, /Palak Bowl.*dairy.*exclude/i);
-  const lift = await say('Milk is okay for me again', change('allow','milk'));
+  assert.match(allergy.message!, /Palak Bowl has dairy on its label.*leave out dairy/);
+  const lift = await say('Milk is okay for me again');
   assert.equal(lift.pending, 'lift');
   assert.ok(lift.avoid.includes('dairy'));
   assert.deepEqual((await say('Yes')).avoid, ['peanut']);
   const saved = await say('Remove peanut from exclusions please', change('allow','peanut'));
-  assert.match(saved.message!, /Preferences/);
+  assert.match(saved.message!, /My limits/);
   assert.deepEqual((await say('Yes')).avoid, ['peanut']);
   await db.query("INSERT INTO restaurants SELECT 'other','Late Shop',city,cuisine,lat,lng,rating,'16:00-23:00',true,price_band FROM restaurants");
   await db.query("UPDATE dishes SET restaurant_id='other' WHERE id='A'");
   await say('Evening Counter ka menu dekhna hai', get('menu', { restaurant: 'Evening Counter' }));
   assert.equal((await say('Suggest dinner around here', search)).choices[0]?.restaurant, 'Late Shop');
-  assert.match((await say('What time does that place open?', get('hours', { restaurant: 'same' }))).message!, /08:30/);
+  assert.match((await say('What time does that place open?', get('hours', { restaurant: 'same' }))).message!, /8:30 am/);
   assert.deepEqual(await effects(), { edits: 0, quotes: 0, orders: 0 });
 });
 
 test('the allergy sticks on failed calls, including attempts on the old cards and basket', async t => {
-  const { say, effects } = await setup(t);
+  const { say, web, effects } = await setup(t);
   await say('Find meals', search);
   const warning = await say('I am allergic to milk', change('exclude', 'milk'));
-  assert.deepEqual(warning.choices[0]?.blocked, ['dairy']);
-  const refused = await say('Please add the first dish', edit('add', { option: 1 }));
+  // The table is laid again without it.
+  assert.deepEqual(warning.choices.map(c => [c.name, c.blocked]), [['Steamed Idli', []]]);
+  assert.match(warning.message!, /dairy/);
+  // Another window may still show the old one.
+  await (await web.request('genie/turn', { text: 'Please add the first dish', version: warning.version, id: randomUUID(), screenDishIds: ['B', 'A'] })).text();
+  const refused = await web.read();
   assert.equal(refused.cart.total, 0);
-  const ok = await say('Add the second one');
+  assert.match(refused.message!, /has dairy, and you avoid it/);
+  await say('Find meals', search);
+  const ok = await say('Add the idli', edit('add', { option: 1 }));
   assert.equal(ok.cart.total, 270);
   await say('Gluten allergy here', change('exclude','gluten'));
   assert.equal((await say('Yes')).order, undefined);
@@ -155,7 +162,7 @@ test('clear approval needs model and message agreement, current review and secon
   advance(5);
   const expired = await say('Yes, please proceed', place);
   assert.equal(expired.order, undefined);
-  assert.match(expired.message!, /expired/);
+  assert.match(expired.message!, /only good for five minutes/);
   await say('Make it nine');
   const first = await say('Yes, I approve this order', place);
   assert.equal(first.pending, 'extra');
@@ -174,7 +181,7 @@ test('ambiguous dishes and orders, wrong targets, and delivered tracking', async
   await say('Add the second one');
   await say('Yes');
   const ambiguous = await say('Cancel my delivery', { name: 'cancel_order', args: { order: 2 } });
-  assert.match(ambiguous.message!, /Which order/);
+  assert.match(ambiguous.message!, /2 orders on the way.*Which one should I cancel\?$/);
   assert.equal(ambiguous.pending, undefined);
   const wrong = await say('Cancel the first delivery', { name: 'cancel_order', args: { order: 2 } });
   assert.equal(wrong.pending, undefined);
@@ -214,13 +221,13 @@ test('native Groq envelope, 400/no tool repair, 429 telemetry and input cap with
 test('catalogue ambiguity preserves the label warning, the question and a real chat restriction', async t => {
   const { say, db, effects } = await setup(t);
   await db.query("UPDATE dishes SET name='Palak Bowl (Large)',allergens=ARRAY['dairy'] WHERE id='A'");
-  const check = await say('Milk allergy here, is palak suitable?', get('labels',{ dish: 'palak' }));
-  assert.match(check.message!, /lists dairy.*exclude.*which dish/i);
+  const check = await say('Milk allergy here, is palak suitable?');
+  assert.match(check.message!, /^No, Palak Bowl has dairy on its label\..*leave out dairy.*My limits/);
   assert.ok(check.avoid.includes('dairy'));
   assert.equal(check.pending,'save');
-  const ambiguous = await say('Cost for palak please', get('price',{ dish:'palak' }));
-  assert.match(ambiguous.message!, /Which dish/);
-  assert.doesNotMatch(ambiguous.message!, /₹/);
+  // Both sizes are on the menu, and the customer named neither.
+  const both = await say('Cost for palak please');
+  assert.equal(both.message, 'Palak Bowl costs ₹240 to ₹270.');
   const remove = await say('I am not allergic to milk anymore', change('allow','milk'));
   assert.equal(remove.pending,'lift');
   assert.deepEqual((await say('Haan')).avoid, ['peanut']);
@@ -230,7 +237,7 @@ test('catalogue ambiguity preserves the label warning, the question and a real c
 test('budgets cannot silently increase and missing constraints get a repair', async t => {
   const { say, requests, effects } = await setup(t);
   const large = await say('Suggest meals for six, budget is 3,600', { name: 'search_restaurants', args: { quantity:6 } });
-  assert.match(large.message!, /₹500.*Preferences/);
+  assert.match(large.message!, /₹1,440, and your limit is ₹500\. You can raise your cap in My limits\.$/);
   assert.equal(large.cap,500);
   const capped = await say('Lunch with a budget of 260', search, { name: 'search_restaurants', args: { max_price_inr: 260 } });
   assert.equal(JSON.parse(requests.at(-1)!.intent).error, 'MISSING_BUDGET');
@@ -250,9 +257,9 @@ test('a conflicting dish, a stale price or a fabricated quantity cannot change t
   const many = await say('Add the first dish for me',edit('add',{ option: 1, quantity:2 }));
   assert.equal(many.cart.revision,0);
   await db.query("UPDATE dishes SET price_paise=27500 WHERE id='B'");
-  const stale = await say('Add the first dish please',add);
+  const stale = await say('Add the first dish please');
   assert.equal(stale.cart.revision,0);
-  assert.match(stale.message!,/terms changed/i);
+  assert.match(stale.message!,/price or the time just changed/i);
   assert.equal(stale.choices.length,0);
   await say('Find meals',search);
   await db.query("UPDATE dishes SET veg_type='nonveg' WHERE id='A'");
@@ -263,7 +270,7 @@ test('a conflicting dish, a stale price or a fabricated quantity cannot change t
 test('chat allergy blocks an existing basket, review and model placement, including after a new search', async t => {
   const { say, basket, effects } = await setup(t);
   await basket();
-  const allergy = await say('Check the bowl for me, I have a milk allergy', get('labels',{ dish: 'bowl' }));
+  const allergy = await say('Check the bowl for me, I have a milk allergy');
   assert.deepEqual(allergy.blocked,['dairy']);
   assert.equal(allergy.quote,undefined);
   const held = await say('Check out please', { name:'preview_order',args:{} });
@@ -286,7 +293,7 @@ test('a planner outage never repeats a write, and short commands remain availabl
   const { web, effects, cleanup } = await harness({synthetic:true, provider});
   t.after(cleanup);
   await web.say('Show choices');
-  const busy = await web.say('Please add the second dish');
+  const busy = await web.say('Please put the second dish in my basket');
   assert.match(busy.message!, /busy/);
   assert.equal(busy.cart.revision,0);
   await web.say('Add the second dish');
@@ -299,17 +306,22 @@ test('shared dish words require clarification while the full name binds a price 
   const { say, db, effects } = await setup(t);
   await db.query("UPDATE dishes SET name='Idli Bowl' WHERE id='A'");
   await say('Show meals',search);
-  const ambiguous = await say('How much for the bowl?',get('price',{option:1}));
-  assert.match(ambiguous.message!,/Which dish/);
-  const price = await say('How much for the idli bowl?',get('price',{option:2}));
-  assert.match(price.message!,/Idli Bowl.*₹270/);
+  const both = await say('How much for the bowl?');
+  assert.equal(both.message,'Palak Bowl: ₹240. Idli Bowl: ₹270.');
+  const unclear = await say('Put the bowl in my basket',edit('add',{option:1}));
+  assert.match(unclear.message!,/Which dish/);
+  assert.equal(unclear.cart.total,0);
+  const price = await say('How much for the idli bowl?');
+  assert.equal(price.message,'Idli Bowl costs ₹270.');
   await say('Add the first dish');
   const first = (await say('Yes')).order!;
   await say('Find more meals',search);
   await say('Add the second dish');
   const second = (await say('Yes')).order!;
+  // The customer named the dish, so the wrong number from a model doesn't count.
   const wrong = await say('Cancel the Palak Bowl', {name:'cancel_order',args:{order:2}});
-  assert.equal(wrong.pending,undefined);
+  assert.match(wrong.message!,/^Shall I cancel Palak Bowl from Kitchen/);
+  assert.equal((await say('No')).pending,undefined);
   const ask = await say('Cancel the Palak Bowl', {name:'cancel_order',args:{order:1}});
   assert.equal(ask.pending,'cancel');
   const done = await say('Yes');
@@ -334,7 +346,7 @@ test('a chat budget is scoped to the order while a chat exclusion carries forwar
 test('planner separates choices from basket lines and only exposes usable empty-basket edit fields', async t => {
   const { say, requests } = await setup(t);
   await say('Dinner ideas please',search);
-  await say('Check the price of #2',get('price',{option:2}));
+  await say('Which would suit a cold evening?',ask);
   const empty = requests.at(-1)!;
   const data = JSON.parse(empty.intent);
   assert.equal(data.lastKitchen,null);
@@ -367,7 +379,7 @@ test('a rejected menu call can recover by name and next-day hours stay separate 
   const h = await harness({ synthetic:true,provider });
   t.after(h.cleanup);
   await h.web.say('I would like dinner');
-  const result = await h.web.say('Price of the second dish please');
+  const result = await h.web.say('Is the second dish worth it?');
   assert.equal(JSON.parse(requests[2]!.intent).error,'INVALID_CALL');
   assert.notEqual(requests[1]!.system,requests[2]!.system);
   assert.match(result.message!,/Meal A.*₹270/);

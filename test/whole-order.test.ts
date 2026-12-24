@@ -76,12 +76,13 @@ test('one whole order through the real server: ask, open a dish, add it, place i
   page.ask('something spicy under 300 within 30 minutes');
   assert.deepEqual([page.look().scene, page.look().busy], ['results','Thinking']);
   const found = await page.until(now => !now.busy, 'an answer');
-  assert.deepEqual([found.limits.taste, found.limits.price, found.limits.minutes], ['spicy', 300, 30]);
+  // Under ₹300 leaves out exactly ₹300.
+  assert.deepEqual([found.limits.taste, found.limits.price, found.limits.minutes], ['spicy', 299, 30]);
   assert.equal(found.six.length, 6);
-  assert.ok(found.six.every(d => d.price <= 300 && d.minutes <= 30 && d.taste.includes('spicy')));
+  assert.ok(found.six.every(d => d.price < 300 && d.minutes <= 30 && d.taste.includes('spicy')));
   assert.equal(found.turns[0]!.you, 'something spicy under 300 within 30 minutes');
   assert.deepEqual(found.turns[0]!.steps.slice(0, 2).map(step => step.detail),
-    ['view_cart: nothing in it yet','search_restaurants: Bengaluru, spicy, up to ₹300, within 30 minutes']);
+    ['view_cart: nothing in it yet','search_restaurants: Bengaluru, spicy, up to ₹299, within 30 minutes']);
   const first = found.six[0]!;
   page.openDish(first.id);
   page.add(page.look().dish!, 1);

@@ -8,13 +8,13 @@ test('cost questions resolve an explicit count without editing or granting appro
   await h.web.say('Find meals');
   const before = await h.web.say('The second dish');
   const inquiry = await h.web.say('What would three cost?');
-  assert.match(inquiry.message!, /₹810/);
+  assert.match(inquiry.message!, /₹810.*haven't changed it/);
   assert.deepEqual(inquiry.cart, before.cart);
   assert.deepEqual(h.web.tools, ['view_cart']);
   assert.equal((await h.web.say('Yes')).order, undefined);
   const edit = await h.web.say('Make it three');
   assert.equal(edit.quote?.total, 810);
-  assert.deepEqual(await h.effects(), { edits: 2, orders: 0, quotes: 2 });
+  assert.deepEqual(await h.effects(), { edits: 2, orders: 0, quotes: 3 });
 });
 
 test('an ordinal kitchen reference cannot select a dish at the only displayed kitchen', async t => {
@@ -36,12 +36,12 @@ test('a safety question uses recorded evidence and retires the preceding approva
   const preview = await h.web.say('The second dish');
   const reply = await h.web.say('Yes, wait, does it contain peanuts?');
   assert.match(reply.message!, /peanut/i);
-  assert.match(reply.message!, /record|list/i);
-  assert.match(reply.message!, /cross.contact/i);
+  assert.match(reply.message!, /label .*doesn't list peanut.*traces/i);
   assert.deepEqual(reply.cart, preview.cart);
   assert.equal(reply.quote, undefined);
-  await h.web.say('Yes');
-  assert.deepEqual(await h.effects(), { edits: 1, orders: 0, quotes: 1 });
+  // The approval is gone, so a yes only shows the total again.
+  assert.equal((await h.web.say('Yes')).order, undefined);
+  assert.deepEqual(await h.effects(), { edits: 1, orders: 0, quotes: 2 });
 });
 
 test('lost add and failed readback show reconciled status with one durable mutation', async t => {
@@ -59,8 +59,9 @@ test('lost add and failed readback show reconciled status with one durable mutat
   assert.equal(restored.cart.total, 240);
   assert.equal(restored.uncertain, false);
   assert.equal(restored.history.at(-1)?.text, restored.message);
+  // A yes only shows the total. Nothing was approved.
   assert.equal((await h.web.say('Yes')).order, undefined);
-  assert.deepEqual(await h.effects(), { edits: 1, quotes: 0, orders: 0 });
+  assert.deepEqual(await h.effects(), { edits: 1, quotes: 1, orders: 0 });
 });
 
 test('interrogative consent and quantity variants remain read-only', async t => {
@@ -100,11 +101,11 @@ test('a fresh affirmative cannot place a quote at the exact expiry boundary', as
   const before = await h.web.say('The second one');
   instant.setTime(Date.parse(before.quote!.expires));
   const expired = await h.web.say('Yes, place that order');
-  assert.match(expired.message!, /expired/i);
+  assert.match(expired.message!, /only good for five minutes/);
   assert.equal(expired.quote, undefined);
   assert.deepEqual(expired.cart, before.cart);
-  await h.web.say('Yes');
-  assert.deepEqual(await h.effects(), { orders: 0, edits: 1, quotes: 1 });
+  assert.equal((await h.web.say('Yes')).order, undefined);
+  assert.deepEqual(await h.effects(), { orders: 0, edits: 1, quotes: 2 });
 });
 
 test('the edit planner sees only user-authorized fields from discovery, never line or operation handles', async t => {

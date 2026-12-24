@@ -317,7 +317,7 @@ test('every button that changes something goes through the same service as the M
   assert.deepEqual(await used(Promise.resolve()), ['place_order']);
   assert.deepEqual(await used(app.call('cancel', { order })), ['cancel_order']);
   // In words, Genie's own tool calls end up there too. It also looks a few things up.
-  const said = async (text: string) => (await used(app.ask(text, { shown: [dish!.id] }))).filter(name => !/^(?:view|track)_/.test(name));
+  const said = async (text: string) => (await used(app.ask(text, { screenDishIds: [dish!.id] }))).filter(name => !/^(?:view|track)_/.test(name));
   assert.deepEqual(await said('add the first one'), ['add_to_cart', 'preview_order']);
   assert.deepEqual(await said('yes'), ['place_order']);
 });

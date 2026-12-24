@@ -246,7 +246,7 @@ test('Genie says what it is doing, and everything lands in one step', async t =>
   page.ask('something spicy under 300');
   await page.pass(10);
   assert.equal(page.to('ask').length, 1);
-  assert.deepEqual(page.to('ask')[0]!.body, { text: 'something spicy under 300', fresh: true, seen: 0, topic: {}, kitchen: null, shown: ['D1815','D0169'],
+  assert.deepEqual(page.to('ask')[0]!.body, { text: 'something spicy under 300', fresh: true, seen: 0, topic: {}, kitchen: null, screenDishIds: ['D1815','D0169'],
     limits: { price: null, minutes: null, taste: null, diet: 'any', avoid: [] } });
   const stream = page.to('ask')[0]!.open();
   const seen: unknown[] = [];
@@ -349,7 +349,7 @@ test('a question waits for the dishes that are on their way, because it is about
   assert.deepEqual([page.to('ask').length, lids(page)], [0, ["Reading Tadka Cafe 73's menu", true]]);
   page.reply(page.to('menu/R1')[0]!);
   await page.pass(10);
-  assert.deepEqual([last(page.to('ask')).body.kitchen, last(page.to('ask')).body.shown, lids(page)], ['R1', names(page), ['Thinking', false]]);
+  assert.deepEqual([last(page.to('ask')).body.kitchen, last(page.to('ask')).body.screenDishIds, lids(page)], ['R1', names(page), ['Thinking', false]]);
   await questioned(page, 'and the second one').then(genie => genie.answer({ says: 'It does.', lead: null, table: null, steps: [], kitchen: 'R1' }));
 
   // A limit they have only just moved is looked up first, without waiting for the drag to go quiet.
@@ -364,7 +364,7 @@ test('a question waits for the dishes that are on their way, because it is about
   assert.deepEqual([page.to('ask').length, page.to('search').length], [asked, searched + 1]);
   page.reply(last(page.to('search')));
   await page.pass(10);
-  assert.deepEqual([page.to('ask').length, last(page.to('ask')).body.limits.price, last(page.to('ask')).body.shown], [asked + 1, 100, names(page)]);
+  assert.deepEqual([page.to('ask').length, last(page.to('ask')).body.limits.price, last(page.to('ask')).body.screenDishIds], [asked + 1, 100, names(page)]);
   // Going somewhere else in the meantime means the question no longer matters.
   page.openKitchen('Dosa Junction 7');
   page.ask('and this one');

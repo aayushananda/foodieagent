@@ -34,7 +34,7 @@ for (const city of ['Bengaluru', 'Pune', 'Delhi']) test(city + ' category, eligi
   assert.equal(queries.at(-1)?.offset, undefined);
   const conflict = await web.say('Find peanut chikki');
   assert.equal(conflict.choices.length, 0);
-  assert.match(conflict.message!, /excluded allergen.*peanut/);
+  assert.equal(conflict.message, "Every peanut chikki that's open now has peanut, and you avoid peanut.");
   instant.setHours(instant.getHours() + 13);
   assert.equal((await web.say('Show desserts')).choices.length, 0);
   assert.equal((await web.read()).cart.revision, 0);
@@ -50,7 +50,7 @@ test('a named kitchen binds the dish, subsequent pages and constraints regardles
   const more = await h.web.say('Show more');
   assert.ok(more.choices.length && more.choices.every(c => c.restaurant === 'Dosa Junction 7'));
   const last = await h.web.say('Next page');
-  assert.match(last.message!, /last matches/);
+  assert.match(last.message!, /everything that fits/);
   const falseMatch = await h.web.say('Find dosa from Dosa Junction 7');
   assert.equal(falseMatch.choices.length, 0);
   const other = await h.web.say('Find a dessert at Desi Cafe 55');
@@ -58,9 +58,9 @@ test('a named kitchen binds the dish, subsequent pages and constraints regardles
   assert.ok((await h.web.say('Under ₹400')).choices.every(c => c.restaurant === 'Desi Cafe 55'));
   const mismatch = await h.web.say('Find desserts at Chaat Hub 1');
   assert.equal(mismatch.choices.length, 0);
-  assert.match(mismatch.message!, /other restaurants/);
-  assert.equal((await h.web.say('Yes')).choices.length, 0);
-  assert.equal((await h.web.say('Show desserts')).choices.length, 0);
+  assert.match(mismatch.message!, /^Chaat Hub 1 doesn't have anything sweet\. Would you like .+ instead\?$/);
+  assert.equal((await h.web.say('Show desserts')).choices.length, 0, 'the kitchen stays until they let it go');
+  assert.ok((await h.web.say('From any kitchen')).choices.every(c => c.cuisine === 'Desserts' && c.restaurant !== 'Chaat Hub 1'));
   await h.web.say('New search');
   assert.ok((await h.web.say('Show dessert')).choices.length);
   assert.deepEqual(await h.effects(), { orders: 0, quotes: 0, edits: 0 });
@@ -70,12 +70,13 @@ test('a disabled restaurant, ambiguous or unknown name cannot silently become a 
   const h = await harness({ copy: true });
   t.after(h.cleanup);
   await h.web.signup({ city: 'Delhi' });
-  for (const target of ['Sweet Kitchen 39','Unknown Cafe 999','Sweet Kitchen 39 and Dosa Co 87']) {
+  for (const [target, says] of [['Sweet Kitchen 39', /^Sweet Kitchen 39 is closed right now\./], ['Unknown Cafe 999', /^There's no kitchen by that name in Delhi\. Say “any kitchen”/],
+    ['Sweet Kitchen 39 and Dosa Co 87', /^I can look at one kitchen at a time\. Which one first\?$/]] as const) {
     const page = await h.web.say('Find a meal from ' + target);
     assert.equal(page.choices.length, 0);
-    assert.match(page.message!, /restaurant/);
-    assert.equal((await h.web.say('Show desserts')).choices.length, 0);
+    assert.match(page.message!, says);
     assert.equal((await h.web.say('Add the first dish')).cart.revision, 0);
+    await h.web.say('New search');
   }
 });
 

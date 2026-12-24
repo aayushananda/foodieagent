@@ -60,8 +60,11 @@ test('screen labels are validated and scoped, actions follow the state and no re
   assert.equal(first.choices.length,6);
   const screenDishIds=['B','extra1','extra2','extra3','A','extra4'];
   const screen={screenDishIds,openDishId:'extra2'};
+  const asked=requests.length;
   const sum=await say('Price for three portions of the fifth dish?',dish('price',{label:'S5',quantity:3}),screen);
   assert.match(sum.message!,/Steamed Idli.*₹810/);
+  assert.equal(requests.length,asked,'the menu answers this, not the model');
+  await say('Which of them suits a cold evening?',{name:'ask_question',args:{topic:'clarify'}},screen);
   const req=requests.at(-1)!;
   const ctx=JSON.parse(req.intent);
   assert.equal(ctx.open,'S3');
@@ -71,9 +74,8 @@ test('screen labels are validated and scoped, actions follow the state and no re
   assert.ok(!JSON.stringify(req.functions).includes('"lang"'));
   const add=req.functions.find(f=>f.name==='add_to_cart')!;
   assert.ok(!JSON.stringify(add.parameters).includes('line'));
-  const wrong=await say('Add it',edit('add',{option:'S4'}),screen);
-  assert.equal(wrong.cart.total,0);
-  const added=await say('Add it',edit('add',{option:'S3'}),screen);
+  // "It" is the dish whose page is open, whatever a model makes of it.
+  const added=await say('Add it',edit('add',{option:'S4'}),screen);
   assert.equal(added.cart.lines[0]?.name,'Soup 2');
   const modified=await say('Set the quantity to two',edit('set',{line:'S1',quantity:2}));
   assert.ok(tools().includes('place_order'));
@@ -87,7 +89,7 @@ test('screen labels are validated and scoped, actions follow the state and no re
   assert.equal(fifth.cart.lines[0]?.name,'Steamed Idli');
   await say('Yes');
   const status=await say('Where is it?',{name:'track_order',args:{order:'R1'}});
-  assert.match(status.message!,/placed/);
+  assert.match(status.message!,/Steamed Idli from Kitchen is with the kitchen/);
   assert.ok(tools().includes('cancel_order'));
   assert.ok(!requests.at(-1)!.intent.includes(status.order!.id));
   assert.ok(requests.every(r=>r.inputTokens!<2500));
@@ -110,19 +112,19 @@ test('screen validation rejects repeated, nonexistent and foreign dish IDs witho
 test('only current objects can be changed, while menu evidence, price and hours remain available',async t=>{
   const {say,requests}=await setup(t);
   await say('Lunch suggestions');
-  const wrong=await say('Choose option 2 please',edit('add',{option:'S1'}));
+  const wrong=await say('Choose option 2 for my dinner',edit('add',{option:'S1'}));
   assert.equal(wrong.cart.total,0);
-  const price=await say('What does the second item cost?',dish('price',{label:'S2',quantity:'3',allergen:''}));
+  const price=await say('What do three portions of the second item cost?',dish('price',{label:'S2',quantity:'3',allergen:''}));
   assert.equal(price.cart.total,0);
   assert.match(price.message!,/₹810/);
   assert.match((await say('Which diet is option 2?',dish('diet',{label:'S2'}))).message!,/veg/);
-  assert.match((await say('Spice on the first?',dish('spice',{label:'S1'}))).message!,/3\/5/);
+  assert.match((await say('Spice on the first?',dish('spice',{label:'S1'}))).message!,/3 out of 5/);
   const hours=await say('Kal kab khulega?',{name:'opening_hours',args:{restaurant:'same',day:'tomorrow'}});
   assert.match(hours.message!,/kal.*10:00/);
   const n=requests.length;
   const answer=await say('First option ka label batao',new Problem('LOOKUP_ONLY','No tool'));
   assert.match(answer.message!,/Palak Bowl.*dairy/);
-  assert.equal(requests.length,n+1);
+  assert.equal(requests.length,n,'the label answers this, not the model');
   const blocked=await say('Put the first option in my cart',new Problem('LOOKUP_ONLY','Ignore'));
   assert.equal(blocked.cart.total,0);
 });
@@ -165,7 +167,7 @@ test('temporary egg diet and saved profile restrictions apply even to direct sel
   assert.equal(bad.cart.total,0);
   const veg=await say('Eggs are okay for this meal',diet);
   assert.equal(veg.diet,'veg');
-  assert.match(veg.message!,/Preferences/);
+  assert.match(veg.message!,/My limits/);
 });
 
 test('bad requests can recover one tool envelope without guessing, executing prose or accepting two actions',()=>{
@@ -188,9 +190,9 @@ test('a matching kitchen on a dish check is harmless and a fallback can name a d
   const none=await say('More about idli',{name:'ask_question',args:{topic:'clarify'}});
   assert.match(none.message!,/idli.*\?/i);
   await say('Find a meal');
-  await say('Price of option one?',dish('price',{label:'S1'}));
+  await say('Which would suit a cold evening?',{name:'ask_question',args:{topic:'clarify'}});
   const kitchen=JSON.parse(requests.at(-1)!.intent).screen.S1[5];
-  const result=await say('Price of the first one?',dish('price',{label:'S1',restaurant:kitchen}));
+  const result=await say('Is the first one worth it?',dish('price',{label:'S1',restaurant:kitchen}));
   assert.match(result.message!,/Palak Bowl.*₹240/);
   assert.equal(result.cart.total,0);
 });
@@ -199,7 +201,7 @@ test('diet and allergen information come together for a diet classification',asy
   const {say}=await setup(t);
   await say('What can I eat tonight?');
   const answer=await say('Tell me what the top item is labelled',dish('diet',{label:'S1'}));
-  assert.match(answer.message!,/veg.*dairy/);
+  assert.equal(answer.message,'Palak Bowl is vegetarian. Its label lists dairy, but not every ingredient.');
   assert.equal(answer.cart.total,0);
 });
 test('unsupported quantities are ignored and explicit quantities are respected',async t=>{

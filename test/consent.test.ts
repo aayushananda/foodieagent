@@ -22,11 +22,11 @@ test('questions, conditions and denials retire approval, affirmative edit needs 
     assert.equal(attempted, 0, text);
     assert.deepEqual(result.cart, initial.cart, text);
     assert.equal(result.quote, undefined, text);
-    await web.say('Yes');
+    // The approval is gone, so a yes shows the total once more and places nothing.
+    assert.equal((await web.say('Yes')).quote?.total, 240);
     assert.equal(attempted, 0);
-    assert.deepEqual(await effects(), { edits: 1, orders: 0, quotes });
-    assert.equal((await web.say('Preview')).quote?.total, 240);
     quotes++;
+    assert.deepEqual(await effects(), { edits: 1, orders: 0, quotes });
   }
   const revised = await web.say('Yes, but make it two');
   assert.equal(revised.quote?.total, 480);
@@ -61,7 +61,7 @@ test('missing referents ask one useful question while a real concurrent change r
   t.after(h.cleanup);
   for (const text of ['Make it two', 'Add that one']) {
     const answer = await h.web.say(text);
-    assert.match(answer.message!, /empty.*what dish[^?]*\?$/i);
+    assert.match(answer.message!, /(?:empty|no dishes in front of us yet)\. What would you like to eat\?$/);
     assert.deepEqual(h.web.tools, ['view_cart']);
   }
   const options = await h.web.say('Find meals');

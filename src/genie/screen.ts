@@ -15,8 +15,10 @@ export type Event = z.infer<typeof turnInput>;
 
 // Accept only ordered IDs. Resolve their kitchen in this city and re-read the
 // menu over the authorized MCP connection. No client price or label is trusted.
-export async function screen(event:Event,store:Conversations,api:Gateway,cart:Cart,city:string) {
+// `known` holds what the server itself has just read for the same table.
+export async function screen(event:Event,known:Choice[],store:Conversations,api:Gateway,cart:Cart,city:string) {
   const ids=event.screenDishIds?.length?event.screenDishIds:event.openDishId?[event.openDishId]:[];
+  if(ids.length===known.length&&known.every((dish,i)=>!dish.items&&dish.dish_id===ids[i]))return known;
   const found=new Map<string,Choice>();
   const invalid=()=>new Problem('INVALID_SCREEN','Refresh the displayed dishes.');
   if(ids.length){

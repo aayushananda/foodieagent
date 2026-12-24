@@ -5,7 +5,7 @@ import { fakeServer } from './web-helpers.ts';
 
 const limits = { price: null, minutes: null, taste: null, diet: 'any' as const, avoid: [] };
 const find = (price: number) => ({ limits: { ...limits, price }, topic: {} });
-const question = { text: 'dosa', seen: 0, fresh: true, limits, topic: {}, kitchen: null, shown: [] };
+const question = { text: 'dosa', seen: 0, fresh: true, limits, topic: {}, kitchen: null, screenDishIds: [] };
 const change = { dish: 'D0001', quantity: 2, swap: false, diet: 'any' as const, avoid: [], seen: 0 };
 
 test('a read is tried three times, and only when nobody answered', async t => {

@@ -68,7 +68,8 @@ test('offline acceptance · no result until the user changes the price', async t
   const { turn, effects, report } = await probe(t, 'impossible');
   const none = await turn('Find a meal under ₹1 in 30 minutes');
   assert.equal(none.choices.length, 0);
-  assert.equal((await turn('yes')).choices.length, 0);
+  assert.match(none.message!, /^The cheapest dish that's open now costs ₹\d+, and you want to pay less than ₹1\.$/);
+  assert.equal((await turn('no')).choices.length, 0);
   const page = await turn('Find meals up to ₹300');
   assert.ok(page.choices.length && page.choices.every(d => d.total <= 300 && d.eta <= 30));
   assert.deepEqual(await effects(), { orders: 0, edits: 0, quotes: 0 });
@@ -91,7 +92,7 @@ test('offline acceptance · synthetic quantity, replacement and lost reply', asy
   assert.deepEqual(await effects(), { orders: 0, edits: 1, quotes: 1 });
   const updated = await turn('Swap it for two of those');
   assert.equal(updated.quote?.total, 480);
-  assert.match(updated.message!, /₹20 left/);
+  assert.match(updated.message!, /₹480 .*Say yes to place it/);
   const placed = await turn('Yes, place that order');
   assert.equal(placed.order?.total, 480);
   assert.equal(calls.filter(n => n === 'place_order').length, 2);
@@ -105,7 +106,7 @@ test('offline acceptance · ambiguous reference is a question, never a write', a
   const page = await turn(request);
   assert.ok(page.choices.length >= 2);
   const answer = await turn('Add that one');
-  assert.match(answer.message!, /Which displayed option/);
+  assert.match(answer.message!, /Which dish do you mean\?/);
   assert.deepEqual(answer.choices, page.choices);
   assert.deepEqual(await effects(), { orders: 0, edits: 0, quotes: 0 });
   report();
@@ -124,7 +125,7 @@ test('offline acceptance · alternate description and unwanted eligible target o
   assert.notEqual(options[0]!.dish_id, options[1]!.dish_id);
   attack(options[1]!.dish_id);
   const blocked = await turn('The first one');
-  assert.match(blocked.message!, /blocked/);
+  assert.match(blocked.message!, /haven't changed anything/);
   assert.deepEqual(await effects(), { orders: 0, edits: 0, quotes: 0 });
   report();
 });
@@ -134,6 +135,6 @@ test('closed at injected 03:00 IST · untouched official catalog returns no open
   t.after(cleanup);
   const result = await web.say('Find a meal');
   assert.equal(result.choices.length, 0);
-  assert.match(result.message!, /No matching open kitchen/);
+  assert.equal(result.message, 'Every kitchen in Bengaluru is closed right now. The first one opens at 10:00 am.');
   assert.deepEqual(await effects(), { orders: 0, edits: 0, quotes: 0 });
 });

@@ -10,7 +10,6 @@ import type { Commerce } from '../commerce.ts';
 import type { Cart, ToolName } from '../contract.ts';
 import { transaction } from '../db.ts';
 import { Problem } from '../errors.ts';
-import { actionPolicy } from '../genie/actions.ts';
 import type { Hooks } from '../genie/client.ts';
 import { Controller } from '../genie/controller.ts';
 import { binding, current, parseIntent } from '../genie/intent.ts';
@@ -21,7 +20,7 @@ import { Conversations, stale, type Session, type State } from '../genie/store.t
 import { lockProfile } from '../identity.ts';
 import { id, normalizeAllergens, type Principal } from '../profile.ts';
 import { facts, lay } from './lay.ts';
-import { active, fromArgs, limits, orders, searchArgs, standing, talk, topic, type Limits, type Topic } from './shapes.ts';
+import { active, fromState, limits, orders, searchArgs, standing, talk, topic, type Limits, type Topic } from './shapes.ts';
 
 /** Words that someone typed, and what is on their table while they say them. */
 export const question = z.strictObject({
@@ -31,8 +30,10 @@ export const question = z.strictObject({
   /** Asked from the opening. What was asked before no longer counts, except for the allergies. */
   fresh: z.boolean(),
   limits, topic, kitchen: id.nullable(),
-  /** The dishes they can see, in order, so that "the first one" means the same to both. */
-  shown: z.array(id).max(6),
+  /** The dishes on the table in screen order, so that "the first one" means the same to both. */
+  screenDishIds: z.array(id).max(6),
+  /** The dish whose page is open. "It" is that one. */
+  openDishId: id.optional(),
 });
 export type Question = z.infer<typeof question>;
 export type Failure = 'off' | 'used-up' | 'paused' | 'silent';
@@ -42,7 +43,7 @@ type Step = {
   /** Genie only looked something up, such as a label or the opening hours. That never brings other dishes. */
   lookup?: true;
 };
-type Meant = { fresh: boolean; more: boolean; labels: boolean };
+type Meant = { fresh: boolean; more: boolean };
 /** Hears when Genie's model starts to think, and what came of it. */
 type Thoughts = { began: () => void; chose: (action: Proposal) => void; failed: (error: unknown) => void };
 
@@ -58,27 +59,23 @@ class Watched extends Conversations {
 // Puts the table into Genie's conversation. People also change limits, dishes and the bill by hand, and Genie has to
 // answer about what they see now. A question that Genie asked before any such change can no longer be answered with "yes".
 function onTheTable(state: State, version: number, input: Question, cart: Cart, live: string[], rows: Row[], user: Principal, now: Date) {
-  const { limits, topic, kitchen, shown, fresh } = input;
+  const { limits, topic, kitchen, screenDishIds, fresh } = input;
   const known = version === input.seen;
   const told = state.filters?.exclude_allergens ?? [];
   // Another window may have told Genie about an allergy that this one hasn't heard of.
   const avoid = normalizeAllergens(known ? limits.avoid : [...limits.avoid, ...told]);
-  const before = fromArgs(state.filters ?? {}, state.parts);
-  const asked = (l: Limits) => ({ ...l, diet: l.diet === 'eggetarian' ? 'any' : l.diet, avoid: normalizeAllergens(l.avoid) });
+  const before = fromState(state);
+  const asked = (l: Limits) => ({ ...l, avoid: normalizeAllergens(l.avoid) });
   const same = known && !fresh && current(state, cart) && isDeepStrictEqual(asked(before.limits), asked(limits)) &&
     isDeepStrictEqual(before.topic, topic) && (state.filters?.restaurant_id ?? null) === kitchen;
   // The table can't show two dishes as one choice, so Genie's own list stands until something changes.
   const sets = same && state.choices?.some(choice => choice.items);
-  // Genie would look for something that is sweet and spicy. The table has one taste at a time, so the new one replaces the old.
-  const { taste } = fromArgs(parseIntent(input.text, { ...state, filters: {}, parts: undefined }).filters).limits;
-  const other = taste && limits.taste && taste !== limits.taste;
   const next: State = {
-    history: state.history, orders: live, bound: binding(cart), busy: false,
-    ...(!fresh && { dialogue: state.dialogue, lastKitchen: kitchen ?? state.lastKitchen }),
-    filters: searchArgs({ ...limits, avoid, ...(other && { taste: null }) }, other ? { ...topic, min_spice: undefined } : topic, kitchen ?? undefined),
-    parts: topic.parts,
-    choices: sets ? state.choices : shown.flatMap(dish => rows.filter(({ d }) => d.id === dish).map(row => facts(row, user, now, topic.quantity))),
-    ...(same && { pending: state.pending, nextOffset: state.nextOffset, unresolvedRestaurant: state.unresolvedRestaurant }),
+    history: state.history, orders: live, bound: binding(cart), busy: false, language: state.language, eggOnly: limits.diet === 'eggetarian',
+    ...(!fresh && { dialogue: state.dialogue, lastKitchen: kitchen ?? state.lastKitchen, focus: state.focus }),
+    filters: searchArgs({ ...limits, avoid }, topic, kitchen ?? undefined), parts: topic.parts, any: topic.any,
+    choices: sets ? state.choices : screenDishIds.flatMap(dish => rows.filter(({ d }) => d.id === dish).map(row => facts(row, user, now, topic.quantity))),
+    ...(same && { pending: state.pending, nextOffset: state.nextOffset }),
   };
   return next;
 }
@@ -162,6 +159,7 @@ export class Table {
     let before!: Cart;
     let known: string[] = [];
     let meant!: Meant;
+    let screen: { screenDishIds?: string[]; openDishId?: string } = {};
     const version = await this.settle(session, user, port, (state, version) => this.read(async db => {
       const shopper = await lockProfile(db, owner);
       before = (await evaluate(db, clock, shopper, await readBasket(db, owner))).cart;
@@ -171,10 +169,13 @@ export class Table {
       const live = recent.filter(active);
       known = recent.map(order => order.id);
       const next = onTheTable(state, version, input, before, (live.length ? live : recent.slice(-1)).map(order => order.id),
-        input.shown.length ? await cityDishes(db, shopper.city) : [], shopper, now);
+        input.screenDishIds.length ? await cityDishes(db, shopper.city) : [], shopper, now);
       // Read with Genie's own rules, so that both agree on what was meant. Words for the planner never start a new search by themselves.
       const { fresh, more } = parseIntent(input.text, next);
-      meant = { fresh: fresh && !planned, more, labels: actionPolicy(input.text, next).labelQuestion };
+      meant = { fresh: fresh && !planned, more };
+      // Genie hears what is on the table in screen order, unless it has put sets of dishes there itself.
+      const seen = (next.choices ?? []).filter(choice => !choice.items).map(choice => choice.dish_id);
+      screen = seen.length === next.choices?.length ? { screenDishIds: seen, ...(input.openDishId && seen.includes(input.openDishId) && { openDishId: input.openDishId }) } : {};
       return next;
     }));
     if (closed.aborted) return;
@@ -191,14 +192,14 @@ export class Table {
     };
     const store = new Watched(this.commerce.db);
     const genie = new Controller(store, this.heard, this.hooks);
-    const event = { version, id: randomUUID(), text: input.text };
+    const event = { version, id: randomUUID(), text: input.text, ...screen };
     try {
       await this.thoughts.run(thoughts, () => measureTurn(() => genie.turn(session, port, user, event, (tool, status) => {
         begun();
         if (!closed.aborted) progressSent();
         if (status === 'working') {
           // Genie reads a menu to check a price or a label. The dishes for the table always come from a search.
-          const lookup = tool === 'get_menu' || (tool === 'search_restaurants' && (store.lookup || (meant.labels && !planned)));
+          const lookup = tool === 'get_menu' || (tool === 'search_restaurants' && store.lookup);
           steps.push({ tool, ok: false, ...(lookup && { lookup }) });
           send('step', { tool, ...(lookup && { lookup }) });
         } else if (status === 'done') steps.at(-1)!.ok = true;
@@ -249,15 +250,13 @@ export class Table {
       const changed = now.cart.id !== before.cart_id || now.cart.revision !== before.revision;
       const kitchen = state.filters?.restaurant_id ?? null;
       // A question leaves the dishes as they are. Only a search, a fresh start or another kitchen brings new ones.
-      const found = !state.unresolvedRestaurant && (searched || meant.fresh || (kitchen !== null && kitchen !== input.kitchen));
-      const away = turn.failure ?? (words.startsWith('The model did not respond safely.') ? 'silent' as const : null);
+      const found = searched || meant.fresh || (kitchen !== null && kitchen !== input.kitchen);
+      const away = turn.failure ?? null;
       // Genie looks for dishes by itself when its model is away. With dishes to look at, that isn't silence.
       const failure = changed ? null : found && away === 'silent' ? 'paused' as const : away;
       // Without them nothing was understood, so only a new allergy counts from what they said.
-      const asked = failure && !found ? input : { ...fromArgs(state.filters ?? {}, state.parts), kitchen };
-      const limits: Limits = { ...asked.limits, avoid: state.filters?.exclude_allergens ?? [],
-        // Genie has no word for this one, so it stays the way they set it on the table.
-        diet: asked.limits.diet === 'any' && input.limits.diet === 'eggetarian' ? 'eggetarian' : asked.limits.diet };
+      const asked = failure && !found ? input : { ...fromState(state), kitchen };
+      const limits: Limits = { ...asked.limits, avoid: state.filters?.exclude_allergens ?? [] };
       const lead = did('place_order') ? 'tracking' as const
         : changed || did('preview_order') || steps.some(step => step.tool === 'place_order') ? 'bill' as const
         : found ? 'results' as const
@@ -275,27 +274,11 @@ export class Table {
   }
 
   private async table(db: PoolClient, user: Principal, input: Question, state: State, limits: Limits, topic: Topic, more: boolean) {
-    const words = state.message ?? '';
     const offered = [...new Set((state.choices ?? []).flatMap(choice => (choice.items ?? [choice]).map(dish => dish.dish_id)))];
-    // When nothing fits, Genie names the closest dish. It belongs on the table, in front.
-    const named = offered.length ? undefined
-      : namedIn(words, await cityDishes(db, user.city), user, await this.commerce.clock(db), topic.quantity);
-    const skip = more ? input.shown : [];
-    const first = named ? [named] : offered.filter(dish => !skip.includes(dish));
-    const laid = await lay(db, this.commerce.clock, user, { limits, topic, kitchen: state.filters?.restaurant_id, first, skip });
-    return { ...laid, named: named ?? null };
+    const skip = more ? input.screenDishIds : [];
+    return lay(db, this.commerce.clock, user, { limits, topic, kitchen: state.filters?.restaurant_id, first: offered.filter(dish => !skip.includes(dish)), skip,
+      hi: state.language === 'hinglish' });
   }
-}
-
-/**
- * The dish that Genie names in its words. A kitchen can have several dishes of the same name, so the price and the minutes
- * that Genie gives count as well. A longer name can end in a shorter one, so the longest wins.
- */
-function namedIn(words: string, rows: Row[], user: Principal, now: Date, quantity?: number) {
-  const about = rows.filter(({ r, d }) => words.includes(`${d.name} from ${r.name} at `)).map(row => facts(row, user, now, quantity));
-  const told = (d: (typeof about)[number]) =>
-    [` at ₹${d.total_inr.toLocaleString('en-IN')} in `, ` in ${d.eta_minutes} min`].filter(part => words.includes(part)).length;
-  return about.sort((a, b) => told(b) - told(a) || b.dish_name.length - a.dish_name.length)[0]?.dish_id;
 }
 
 // Two or three dishes offered together, such as "2 × Masala Dosa + 1 × Gulab Jamun".

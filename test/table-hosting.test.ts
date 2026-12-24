@@ -87,7 +87,7 @@ for (const [mode, provider] of [['rules', testProvider], ['model', offlinePlanne
     const [news] = await follow('orders/live');
     assert.deepEqual([news!.name, news!.data[0].id, news!.data[0].status], ['orders', order, 'CANCELLED']);
     // Genie reaches its own tools from inside, whatever name the page was opened under.
-    const answer = (await follow('ask', { text: 'find something spicy under 300', fresh: true, ...seen, topic: {}, kitchen: null, shown: [] })).at(-1)!;
+    const answer = (await follow('ask', { text: 'find something spicy under 300', fresh: true, ...seen, topic: {}, kitchen: null, screenDishIds: [] })).at(-1)!;
     assert.deepEqual([answer.name, answer.data.failure, answer.data.lead, answer.data.limits.price], ['answer', null, 'results', 300]);
     assert.ok(answer.data.table.dishes.length >= 6);
     assert.equal((await read('stop', {})).talk.version, answer.data.talk.version);

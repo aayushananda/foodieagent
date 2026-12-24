@@ -19,7 +19,7 @@ export type Constraints = z.infer<typeof constraints>;
 export const searchInput = constraints.extend({
   city: id.optional().describe('Defaults to the profile city.'),
   cuisine: id.optional(), restaurant_id: id.optional(),
-  query: id.optional().describe('Case-insensitive substring of dish or restaurant name.'),
+  query: id.optional().describe('Part of a dish name, such as "paneer". If no dish goes by it, the name of a restaurant.'),
   min_rating: rating.optional().describe('Minimum restaurant rating.'),
   min_dish_rating: rating.optional(),
   min_spice: spice.optional(), max_spice: spice.optional(),
@@ -42,13 +42,24 @@ const match = item.extend(kitchen);
 export const searchOutput = z.strictObject({
   currency, coverage: z.enum(['complete', 'partial', 'limited_evidence']),
   total_matches: count, next_offset: count.nullable(), matches: z.array(match),
+  nothing_fits: z.strictObject({
+    code: id.describe('The limit in the way. SEVERAL_LIMITS when no single change is enough. NOT_AVAILABLE when no open kitchen has it.'),
+    message: z.string().describe('The reason in plain words, for the customer.'),
+    limits: z.array(id).describe('The search arguments and profile fields in the way of the closest dish.'),
+    conflicting_allergens: z.array(id).optional(),
+    enough: z.strictObject({ max_price_inr: inr.optional(), max_eta_minutes: count.optional() }).optional()
+      .describe('The smallest single change that lets a dish in. Ask before using it.'),
+    opens_at: z.iso.datetime().optional().describe('When the first kitchen that has it opens.'),
+    closest: z.array(match.extend({ issues: z.array(id) })).max(3).describe('Dishes that match the request but break a limit. They cannot be ordered.'),
+    instead: match.optional().describe('A similar dish that fits every limit, when no open kitchen has the requested one.'),
+  }).optional().describe('Only present without matches. Says why.'),
   // Read-only facts remain distinct from orderable matches, even after closing.
   catalog: z.strictObject({
     local_time: z.string(),
     kitchens: z.array(z.strictObject({
       restaurant_id: id, restaurant_name: id, open_hours: id, enabled: z.boolean(), is_open: z.boolean(),
     })),
-    labels: z.array(z.strictObject({ dish_name: id, allergens: z.array(id), price_inr: inr, restaurant_id: id })),
+    labels: z.array(z.strictObject({ dish_name: id, allergens: z.array(id), veg_type: vegType, jain_friendly: z.boolean(), spice_level: spice, price_inr: inr, restaurant_id: id })),
   }).optional(),
 });
 export type SearchOutput = z.infer<typeof searchOutput>;
@@ -91,7 +102,7 @@ const receipt = cart.extend({
 const orderId = z.strictObject({ order_id: z.uuid() });
 export const tools = {
   search_restaurants: {
-    description: 'Search open restaurants by matching dish, including profile restrictions. Results are per meal, sorted by rating, ETA and total. Follow next_offset for more.',
+    description: 'Search open restaurants by matching dish, including profile restrictions. Results are per meal, sorted by rating, ETA and total. Follow next_offset for more. Without matches, nothing_fits says which limit is in the way.',
     inputSchema: searchInput, outputSchema: searchOutput,
   },
   get_menu: {

@@ -87,6 +87,9 @@ test("Genie's words never show a raw id, a made-up budget or the wrong number of
   assert.equal(plain('Review ₹544 · 27 min. ₹2,14,74,292.47 left. Reply yes to place this order.', []),
     'Review ₹544 · 27 min. Reply yes to place this order.');
   assert.equal(plain('Review ₹544 · 27 min. ₹56 left. Reply yes to place this order.', []), 'Review ₹544 · 27 min. ₹56 left. Reply yes to place this order.');
+  // Genie still calls that card by its old name.
+  assert.equal(plain('Only Preferences can change your saved allergy.', []), 'Only My limits can change your saved allergy.');
+  assert.equal(plain('Search preferences reset.', []), 'Search preferences reset.');
   const answer = { says: 'Here are 3 options. Which would you like?', orders, sets: [], failure: null, table: {} } as unknown as Answer;
   const six = [1, 2, 3, 4, 5, 6].map(n => dishFrom(plate('D' + n, { price: n * 100 })));
   assert.equal(saidBy(answer, six, NONE), 'Here are 6 options. Which would you like?');

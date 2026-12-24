@@ -146,7 +146,8 @@ export function plain(words: string, orders: Pick<Receipt, 'id' | 'city'>[]): st
       const order = orders.find((o) => o.id.startsWith(head));
       return order ? codeOf(order) : 'an earlier one';
     })
-    .replace(/ ₹[\d,]{11,}(?:\.\d+)? left\./, '');
+    .replace(/ ₹[\d,]{11,}(?:\.\d+)? left\./, '')
+    .replace(/\bPreferences\b/g, 'My limits');
 }
 
 export const FAILED = {

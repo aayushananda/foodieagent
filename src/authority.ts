@@ -7,7 +7,7 @@ import { Problem } from './errors.ts';
 export const digest = (token: string) => createHash('sha256').update(token).digest();
 export type Bound = { cart_id: string; revision: number; profile_revision: number };
 export type Guard = {
-  exclusions?: string[]; catalog?: boolean;
+  eggOnly?: boolean; exclusions?: string[]; catalog?: boolean;
   diagnoseEmpty?: boolean; explainAllergens?: boolean; dishQuery?: boolean;
   bound?: Bound; constraints?: Constraints; recover?: boolean;
   min_spice?: number; max_spice?: number;
@@ -19,7 +19,7 @@ export async function consumeGrant(db: PoolClient, owner: string, grant: string,
                                    tool: ToolName, args: unknown): Promise<Guard> {
   const key = Buffer.from(grant, 'hex');
   const { rows: [row] } = await db.query(`
-    SELECT g.policy, c.state->'writing' AS writing, c.state->'approved' AS approved,
+    SELECT g.policy, c.state->'writing' AS writing, c.state->'approved' AS approved, c.state->'eggOnly' AS egg_only,
       c.state #> '{filters,exclude_allergens}' AS exclusions, p.cart_id, p.cart_revision, p.profile_revision
     FROM genie_grants g JOIN sessions s ON g.parent=s.token_digest AND s.principal_id=g.owner
     JOIN conversations c ON c.owner=g.owner AND c.version=g.version
@@ -30,7 +30,7 @@ export async function consumeGrant(db: PoolClient, owner: string, grant: string,
   if (!row) throw new Problem('NOT_AUTHORIZED', 'This turn is no longer authorized.', 403);
   // Always obtain active chat exclusions from the locked conversation. An omitted
   // or weaker planner constraint must not erase the user's restriction.
-  const policy: Guard = { ...row.policy, exclusions: row.exclusions ?? [] };
+  const policy: Guard = { ...row.policy, eggOnly: row.egg_only === true, exclusions: row.exclusions ?? [] };
   if (['place_order', 'cancel_order', 'add_to_cart'].includes(tool) &&
       (row.writing?.name !== tool || !isDeepStrictEqual(row.writing.args, args))) {
     throw new Problem('NOT_AUTHORIZED', 'No matching action for this turn.', 403);

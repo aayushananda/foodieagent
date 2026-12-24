@@ -29,9 +29,12 @@ export class Commerce {
     const outcome = await transaction(this.db, async db => {
       const profile = await lockProfile(db, owner);
       const guard = grant ? await consumeGrant(db, owner, grant, name, input) : {};
-      const user = guard.exclusions?.length ? { ...profile,
+      // A Genie turn may narrow a nonveg profile to veg + egg. It cannot
+      // override a vegetarian/Jain profile or the saved allergen policy.
+      const base = guard.eggOnly && profile.diet === 'nonveg' ? { ...profile, diet: 'eggetarian' as const } : profile;
+      const user = guard.exclusions?.length ? { ...base,
         allergens: normalizeAllergens([...profile.allergens, ...guard.exclusions]),
-      } : profile;
+      } : base;
       const run = async () => {
         switch (name) {
           case 'search_restaurants':

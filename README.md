@@ -44,10 +44,10 @@ When `PORT` is set, Express binds to `0.0.0.0` on that port. `RENDER_EXTERNAL_UR
 
 The main service at [127.0.0.1:3100](http://127.0.0.1:3100) serves the production build and uses the real clock. With inference disabled, only Genie's answers in words are missing. Looking around, kitchen menus, the bill, ordering and tracking are buttons, and a button never calls a model. Direct MCP and REST remain available.
 
-For an offline walkthrough, open a second terminal and run `npm run demo`. Open [127.0.0.1:3101](http://127.0.0.1:3101) and create an account using made-up details. This process uses a clearly labeled **test provider**, the official catalog in `twiggy_test`, real time and the same controller and HTTP MCP transport. Use separate browser profiles for the two ports because loopback cookies share a host.
+For an offline walkthrough, open a second terminal and run `npm run demo`. Open [127.0.0.1:3101](http://127.0.0.1:3101) and create an account using made-up details. This process uses a clearly labeled **test provider**, the official catalog in `twiggy_test`, real time and the same controller and HTTP MCP transport. Use separate browser profiles for the two ports because loopback cookies share a host. `GENIE_MODE=model npm run demo` shows the other way Genie can plan, with the [offline planner](scripts/offline-planner.ts) in the model's place.
 
 1. During opening hours, ask for “something spicy under 300 in 30 minutes”. The page asks you to sign in and goes on by itself afterwards. Every limit in the sentence at the top can be changed by pressing it.
-2. Under My limits, set a budget, a diet and what you avoid. A dish that breaks a limit keeps its lid on, with the reason painted on it. One with an allergen you avoid can't be added from any screen.
+2. Under My limits, set a budget, a diet and what you avoid. A dish that breaks a limit keeps its lid on, with the reason painted on it. One with an allergen you avoid can't be added from any screen. If it is on the bill already, the bill offers “Take it off” instead of “Place order”.
 3. Open a dish, add it and check the bill. Nothing is bought until you press Place order. Above ₹2,000 a second yes is needed, and a price check runs out after five minutes.
 4. Follow the order. It moves by itself and is still there after a reload. It can be cancelled until the kitchen starts cooking.
 
@@ -58,7 +58,7 @@ npm run chat
 node scripts/chat.ts "Find a spicy veg meal under ₹300 in 30 minutes, no peanuts" "The second one" "Yes, but make it two"
 ```
 
-Two more checks look at the production build in an installed Google Chrome. Each starts its own local server with the offline test provider and a clock that is always in the evening, so they run at any hour. `npm run browser` takes a laptop and a phone through whole orders and leaves pictures in `.local/browser`. `npm run speed` measures the page on a slow phone and fails when a number is over its limit.
+Two more checks look at the production build in an installed Google Chrome. Each starts its own local server with an offline provider and a clock that is always in the evening, so they run at any hour. `npm run browser` takes a laptop and a phone through whole orders in both modes of Genie and leaves pictures in `.local/browser`. `GENIE_MODE=rules` or `GENIE_MODE=model` runs only that one. `npm run speed` measures the page on a slow phone and fails when a number is over its limit.
 
 ```sh
 npm run build
@@ -74,7 +74,7 @@ No environment variables are needed for offline commands. Read the [Run 1 report
 
 The [server loader](src/genie/config.ts) reads `LLM_PROVIDER`, `GROQ_MODEL` or `GEMINI_MODEL`, and the matching key from the environment first, then the ignored root `.env` for missing settings. Use `LLM_PROVIDER=groq npm start` for openai/gpt-oss-120b or `LLM_PROVIDER=gemini npm start` for gemini-3.8-flash. Credentials are `GROQ_API_KEY` and `GEMINI_API_KEY`. The selection and matching key are sufficient. Never put credentials in browser variables. Plain `npm start` with no selected provider keeps inference off.
 
-The [live qualification report](docs/live-qualification.md) records usage and limitations. Set `GENIE_DAILY_LIMIT` to a nonnegative integer for the daily attempt cap per model. The default is 20. Failures and retries count. The count resets at midnight UTC and provider cooldowns still apply. The private ledger survives restarts on the same filesystem. Replacing an ephemeral filesystem resets its counts, and separate instances do not share a ledger. No automatic provider switching. `bash scripts/run1-frozen.sh` defaults to the offline adapter. Explicit live routes run only outstanding cases. A single named follow-up on an incomplete case is supported.
+The [live qualification report](docs/live-qualification.md) records usage and limitations. With Groq, `GENIE_MODE=model` lets the model read every message itself. Without it, Genie follows its fixed rules. The [defaults](src/genie/settings.json) are 20 attempts a day for Gemini and 100 for Groq, which also has limits per minute and for tokens. `GROQ_RPD`, `GROQ_RPM`, `GROQ_TPM` and `GROQ_TPD` change those. Set `GENIE_DAILY_LIMIT` to a nonnegative integer for the daily attempt cap per model. For Groq it can only lower the cap. Failures and retries count. The count resets at midnight UTC and provider cooldowns still apply. The private ledger survives restarts on the same filesystem. Replacing an ephemeral filesystem resets its counts, and separate instances do not share a ledger. No automatic provider switching. `bash scripts/run1-frozen.sh` defaults to the offline adapter. Explicit live routes run only outstanding cases. A single named follow-up on an incomplete case is supported.
 
 ## Get a test token
 

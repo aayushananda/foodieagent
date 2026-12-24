@@ -194,3 +194,40 @@ test('a matching kitchen on a dish check is harmless and a fallback can name a d
   assert.match(result.message!,/Palak Bowl.*₹240/);
   assert.equal(result.cart.total,0);
 });
+
+test('diet and allergen information come together for a diet classification',async t=>{
+  const {say}=await setup(t);
+  await say('What can I eat tonight?');
+  const answer=await say('Tell me what the top item is labelled',dish('diet',{label:'S1'}));
+  assert.match(answer.message!,/veg.*dairy/);
+  assert.equal(answer.cart.total,0);
+});
+test('unsupported quantities are ignored and explicit quantities are respected',async t=>{
+  const {say}=await setup(t);
+  const meal=await say('Find lunch under 275 within 25 minutes',search({quantity:3,price:275,max_eta_minutes:25}));
+  assert.deepEqual(meal.choices.map(c=>c.total),[240,270]);
+  const two=await say('Show two portions of palak',search({quantity:2,words:['palak']}));
+  assert.ok(!two.choices.length);
+  assert.equal(two.cart.total,0);
+});
+test('dish rating wins before pagination and when merging two searches',async t=>{
+  const {say,db}=await setup(t);
+  await db.query("INSERT INTO dishes SELECT 'x'||i,restaurant_id,'Snack '||i,veg_type,jain_friendly,spice_level,allergens,9900,prep_minutes,4.1 FROM dishes CROSS JOIN generate_series(1,8) i WHERE id='A'");
+  await db.query("UPDATE dishes SET rating=4.9 WHERE id='A'");
+  const page=await say('Pick something nice for dinner');
+  assert.equal(page.choices.length,6);
+  assert.equal(page.choices[0]?.name,'Steamed Idli');
+  const joined=await say('A light snack please',search({words:['snack','idli']}));
+  assert.equal(joined.choices[0]?.name,'Steamed Idli');
+  assert.equal(joined.cart.total,0);
+});
+test('a citywide search clears a previous menu even if the planner repeats the kitchen',async t=>{
+  const {say,db}=await setup(t);
+  await db.query("INSERT INTO restaurants SELECT 'other','Other Kitchen',city,cuisine,lat,lng,rating,open_hours,is_open,price_band FROM restaurants WHERE id='unit'");
+  await db.query("INSERT INTO dishes SELECT 'D','other','Soup',veg_type,jain_friendly,spice_level,allergens,12000,prep_minutes,4.9 FROM dishes WHERE id='A'");
+  const menu=await say('Browse Kitchen',{name:'get_menu',args:{restaurant:'Kitchen'}});
+  assert.equal(menu.choices.length,2);
+  const all=await say('Suggestions from any kitchen please',search({restaurant:'Kitchen'}));
+  assert.equal(all.choices.length,3);
+  assert.equal(all.choices[0]?.name,'Soup');
+});

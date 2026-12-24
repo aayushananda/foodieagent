@@ -196,6 +196,22 @@ export async function execute(call: Call, f: Facts, next: State, api: Gateway, o
     }
     case 'search_restaurants': {
       const { lang, restaurant, words, diet, ...args } = call.args;
+      // Counts describe portions. Neither the request's price nor its ETA
+      // authorizes multiplying each dish, even if a planner copies a digit.
+      if (f.labelled) {
+        const count = parseIntent(text,{}).filters.quantity;
+        if (count !== undefined) args.quantity=count;
+        else if (args.quantity && args.quantity>1) {
+          const words = ['','one','two','three','four','five','six','seven','eight','nine','ten'];
+          const hindi = ['','ek','do','teen','chaar','paanch','chhe','saat','aath','nau','das'];
+          const clean=text.toLowerCase().replace(/(?:₹|rs\.?|inr)\s*\d+(?:[.,]\d+)*/g,'')
+            .replace(/\b\d+(?:\.\d+)?\s*(?:min\w*|hours?|rupees?|rs|rupaye|tak|se kam)\b/g,'');
+          const units=clean.split(/[^\p{L}\p{N}]+/u);
+          const n=args.quantity;
+          if (!units.includes(String(n)) && !(words[n] && units.includes(words[n]!)) &&
+              !(hindi[n] && clean.includes(hindi[n]+' '))) delete args.quantity;
+        }
+      }
       const proposed = searchInput.parse(args);
       if(proposed.cuisine){
         proposed.cuisine=cuisines.find(c=>norm(c)===norm(proposed.cuisine!) && (' '+norm(text)+' ').includes(' '+norm(c)+' '));
@@ -268,12 +284,15 @@ export async function execute(call: Call, f: Facts, next: State, api: Gateway, o
         return ops.find({ ...filters, restaurant_id: kitchen.restaurant_id });
       }
       if(quantity>99 || (line&&option))invalid('CHECK_QUANTITY');
-      const ordinal = position(text, choices.length);
+      // Read-only label questions can refer to the top of the displayed list.
+      // This does not grant any permission to edit or order.
+      const reference = text.replace(/\btop(?=\s+(?:item|dish|option|choice|one)\b)/gi, 'first');
+      const ordinal = position(reference, choices.length);
       const focus=f.openIndex && /\b(it|this|that|ye|ise|isko)\b/i.test(text)?f.openIndex:undefined;
       const visible = [...new Map([...choices, ...cart.lines].map(row => [row.dish_id, row])).values()];
       const named = mentioned(visible,text,row => [row.dish_name]);
       const selected = line?dishReference(cart.lines,line,text):
-        (option || ordinal || focus) ? dishReference(choices, option??focus, text, f.openIndex) :
+        (option || ordinal || focus) ? dishReference(choices, option??focus, reference, f.openIndex) :
         named.length === 1 ? named[0] : !dish && visible.length === 1 ? visible[0] : undefined;
       if (dish && !selected && !(' ' + norm(text) + ' ').includes(' ' + norm(dish) + ' ')) invalid('WRONG_DISH');
       if (selected && dish && !norm(selected.dish_name).includes(norm(dish))) invalid('WRONG_DISH');
@@ -307,8 +326,12 @@ export async function execute(call: Call, f: Facts, next: State, api: Gateway, o
         }
         if(item.spice_level===undefined||!item.veg_type)invalid('WHICH_DISH');
         if(topic==='spice')return pick(item.dish_name+' has spice level '+item.spice_level+'/5.',item.dish_name+' ka spice level '+item.spice_level+'/5 hai.');
-        return pick(item.dish_name+' is labelled '+item.veg_type+(item.jain_friendly?' and Jain-friendly.':'.'),
-          item.dish_name+' ka label '+item.veg_type+(item.jain_friendly?' aur Jain-friendly hai.':' hai.'));
+        // A diet tag alone is not the complete food label. Include the
+        // recorded allergens even when a label request is classified as diet.
+        const allergens=item.allergens.join(', ') || pick('none recorded','koi listed nahi');
+        const diet=item.veg_type+(item.jain_friendly?pick(' and Jain-friendly',' aur Jain-friendly'):'');
+        return pick(item.dish_name+' is labelled '+diet+'. Allergens on the label — '+allergens+'.',
+          item.dish_name+' ka label '+diet+' hai. Label par allergens — '+allergens+'.');
       }
       note({ kind: 'allergy' });
       const labels = matches[0]!.allergens;

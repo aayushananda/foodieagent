@@ -44,10 +44,10 @@ function available(f:Facts) {
     words:{type:'array',items:str,maxItems:3}, cuisine:one(...cuisines), restaurant:str,
     price:num, comparison:one('under','up to'), max_eta_minutes:int, quantity:int,
     diet:one('veg','jain','eggetarian'), min_spice:int,max_spice:int,
-  },[],'Use 0–3 dish words. Only named cuisines. Categories veg, egg, nonveg and Jain. Explicit limits only. Any kitchen omits restaurant.');
+  },[],'Use 0–3 dish words. Only named cuisines. Categories veg, egg, nonveg and Jain. Only supply quantity for an explicit portion count. Omit restaurant for any kitchen.');
   offer('get_menu',{restaurant:str},['restaurant'],'Browse a named kitchen.');
   offer('check_dish',{restaurant:str,...(S.length+B.length && {label:one(...S,...B)}),dish:str,
-    question:one('price','allergy','spice','diet'),quantity:int,allergen:str},['question'],'Use label or named dish. Read even excluded dishes.');
+    question:one('price','allergy','spice','diet'),quantity:int,allergen:str},['question'],'Use label or named dish. For a general label choose allergy. Diet means vegetarian or Jain status. Read even excluded dishes.');
   offer('opening_hours',{restaurant:str,day:one('today','tomorrow')},['day'],'Omit restaurant for citywide hours.');
   const edits = [...(S.length?['add']:[]),...(B.length?['set','remove']:[]),...(S.length&&B.length?['replace']:[])];
   if (edits.length) offer('add_to_cart',{operation:one(...edits),...(S.length&&{option:one(...S)}),

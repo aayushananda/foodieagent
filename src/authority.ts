@@ -8,7 +8,7 @@ export const digest = (token: string) => createHash('sha256').update(token).dige
 export type Bound = { cart_id: string; revision: number; profile_revision: number };
 export type Guard = {
   eggOnly?: boolean; exclusions?: string[]; catalog?: boolean;
-  diagnoseEmpty?: boolean; explainAllergens?: boolean; dishQuery?: boolean;
+  rankByDish?: boolean; diagnoseEmpty?: boolean; explainAllergens?: boolean; dishQuery?: boolean;
   bound?: Bound; constraints?: Constraints; recover?: boolean;
   min_spice?: number; max_spice?: number;
 };

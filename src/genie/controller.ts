@@ -259,10 +259,12 @@ export class Controller {
       if(words?.length) {
         const hits=new Map<string,Choice>();
         for(const query of new Set(words.map(w=>w.toLowerCase().trim()))){
-          const result=await api.call('search_restaurants',{...args,query},{dishQuery:true,bound:binding(cart)});
+          const result=await api.call('search_restaurants',{...args,query},{rankByDish:true,dishQuery:true,bound:binding(cart)});
           for(const d of result.matches)hits.set(d.dish_id,d);
         }
-        next.choices=[...hits.values()].sort((a,b)=>b.rating-a.rating||a.eta_minutes-b.eta_minutes||a.total_inr-b.total_inr).slice(0,pageSize);
+        next.choices=[...hits.values()].sort((a,b)=>
+          b.dish_rating-a.dish_rating || b.rating-a.rating || a.eta_minutes-b.eta_minutes ||
+          a.total_inr-b.total_inr || a.dish_id.localeCompare(b.dish_id,'en')).slice(0,pageSize);
         next.nextOffset=null;
         if(next.choices.length)return pick('I found '+next.choices.length+' matching options. Which would you like?',
           next.choices.length+' options mile. Kaunsa chahiye?');
@@ -286,18 +288,18 @@ export class Controller {
           notice += 'You can still browse and order from the menu. ';
         }
       }
-      const result = await suggestions(api, cart, proposed, next.parts, (user.budget_paise ?? Infinity) / 100, rupees);
+      const result = await suggestions(api, cart, proposed, next.parts, (user.budget_paise ?? Infinity) / 100, rupees, labelled, hi);
       const end = combinationOffset + pageSize;
       next.choices = result.choices.slice(combinationOffset, end);
       next.nextOffset = next.parts ? (end < result.choices.length ? end : null) : result.nextOffset;
       if (!next.choices.length) {
         note({ result: 'no_matches' });
-        if (result.limited) return 'The recorded labels cannot verify your restrictions.';
+        if (result.limited) return pick('The recorded labels cannot verify your restrictions.','Labels se aapki restrictions verify nahi hui.');
         if (result.alternative) return result.alternative;
-        if (search.restaurant_id) return 'No matching meal at that restaurant. Say “new search” to consider other restaurants.';
-        return 'No matching open kitchen right now. Which limit would you like to change?';
+        if (search.restaurant_id) return pick('No matching meal at that restaurant. Say “new search” to consider other restaurants.','Yahan match nahi mila. Doosre kitchens ke liye “new search” bolein.');
+        return pick('No matching open kitchen right now. Which limit would you like to change?','Abhi matching kitchen nahi mila. Kaunsi limit badlein?');
       }
-      if(hi)return next.choices.length+' options mile. Kaunsa chahiye?';
+      if(hi)return next.choices.length===1?'Ek option mila. Total dekhne ke liye ise select karein.':next.choices.length+' options mile. Kaunsa chahiye?';
       return next.choices.length === 1 ? 'I found one option. Select it to review the total.' :
         'Here are ' + next.choices.length + ' options. Which would you like?';
     };
@@ -334,7 +336,7 @@ export class Controller {
     const applyEdit = async (edit: Edit) => {
       note({ kind: edit.operation === 'set' ? 'quantity' : edit.operation ?? 'add' });
       requested = edit.quantity ?? 1;
-      if (requested > 99 || requested < 1) return 'Choose between 1 and 99 portions.';
+      if (requested > 99 || requested < 1) return pick('Choose between 1 and 99 portions.','1 se 99 ke beech quantity chunein.');
       if (model && edit.dish_id) {
         const selected = choices.find(d => d.dish_id === edit.dish_id);
         if (!selected) throw new Problem('STALE_CART', 'Check the basket.');
@@ -374,7 +376,7 @@ export class Controller {
       const t = intent.text;
       if (pending?.kind === 'lift' && !planned && /^(yes|haan|han)$/.test(t)) {
         note({ kind: 'allergy' });
-        if (pending.labels.some(label => user.allergens.includes(label))) return 'Change saved allergies in Preferences.';
+        if (pending.labels.some(label => user.allergens.includes(label))) return pick('Change saved allergies in Preferences.','Saved allergies Preferences mein badlein.');
         filters.exclude_allergens = rules.avoid.filter(label => !pending.labels.includes(label));
         next.choices = choices;
         return hi ? 'Chat ka restriction hata diya.' : 'Removed the chat exclusion for ' + pending.labels.join(', ') + '.';
@@ -514,7 +516,7 @@ export class Controller {
       if (rules.affirmative && !intent.edit) {
         requestLabel = 'Yes';
         note({ kind: 'confirm' });
-        if (!pending) return 'No active approval. Ask for a preview to review your basket.';
+        if (!pending) return pick('No active approval. Ask for a preview to review your basket.','Abhi koi approval pending nahi hai. Basket review ke liye preview maangein.');
         if (rules.cheaper && pending.kind === 'cheaper') {
           requestLabel = 'Find cheaper portions';
           filters.quantity = pending.quantity;
@@ -527,7 +529,7 @@ export class Controller {
           note({ result: cancelled.status === 'CANCELLED' ? 'cancelled' : 'blocked' });
           return cancelled.status === 'CANCELLED' ? pick('Your order was cancelled.','Aapka order cancel ho gaya.') : pick('Check the current order status.','Order ka status check karein.');
         }
-        if (!('quote' in pending) || rules.approved?.name !== 'place_order') return 'What would you like to do next?';
+        if (!('quote' in pending) || rules.approved?.name !== 'place_order') return pick('Would you like to review the basket?','Basket review karna hai?');
         return place(pending);
       }
       if (intent.cancel) {
@@ -550,10 +552,10 @@ export class Controller {
       if (/^(no|dismiss|never mind|stop)$/.test(t)) {
         if (pending?.kind === 'save') {
           next.choices = choices;
-          return 'Kept the exclusion in this chat. Your profile is unchanged.';
+          return pick('Kept the exclusion in this chat. Your profile is unchanged.','Chat mein restriction rahega. Profile nahi badli.');
         }
         requestLabel = 'Dismiss';
-        return 'Dismissed. No basket or order changes.';
+        return pick('Dismissed. No basket or order changes.','Theek hai. Basket ya order nahi badla.');
       }
       if (filters.exclude_allergens?.includes(unverified) && !/\bremove\b/.test(t)) {
         return 'The catalog cannot verify one of those exclusions. If it was a mistake, say “reset chat exclusions” and specify them again. Profile restrictions always apply.';

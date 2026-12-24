@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { testProvider } from '../scripts/test-provider.ts';
 import { WebClient } from '../scripts/web-client.ts';
 import { allergen, type Dish } from '../src/catalog.ts';
+import { Commerce } from '../src/commerce.ts';
 import type { Provider } from '../src/genie/provider.ts';
 import { mealFacts, policy } from '../src/policy.ts';
 import type { Principal } from '../src/profile.ts';
@@ -158,9 +159,7 @@ test('an allergen they avoid cannot be added or ordered, whoever was told about 
   assert.equal((await app.order(dairy.id, 1, { avoid: ['dairy'] })).lines[0]!.quantity, 1);
   assert.deepEqual((await app.order(dairy.id, 0, { avoid: ['dairy'] })).lines, []);
   // Saved to the account, it holds without the page saying anything.
-  const saved = await fetch(web.origin + '/api/profile', { method: 'PATCH', body: JSON.stringify({ allergens: ['dairy'] }),
-    headers: { 'Content-Type': 'application/json', 'X-Twiggy-Web': '1', Origin: web.origin, Cookie: web.cookie } });
-  assert.equal(saved.status, 200);
+  await save(web, { allergens: ['dairy'] });
   assert.equal((await app.order(dairy.id, 1)).refused.code, 'ALLERGEN_CONFLICT');
 });
 
@@ -213,6 +212,116 @@ test('this ask can only be stricter than the account, also for a diet', async t 
   assert.ok((await app.review()).review);
 });
 
+/** Saves something to the account, as "Save my limits" does. */
+async function save(web: WebClient, changes: object) {
+  const saved = await fetch(web.origin + '/api/profile', { method: 'PATCH', body: JSON.stringify(changes),
+    headers: { 'Content-Type': 'application/json', 'X-Twiggy-Web': '1', Origin: web.origin, Cookie: web.cookie } });
+  assert.equal(saved.status, 200);
+}
+
+test('a diet that was saved after the review stops the order', async t => {
+  const { app, web } = await open(t);
+  const { dishes } = await app.search();
+  const meat = dishes.find(d => d.mark === 'nonveg')!;
+  await app.order(meat.id, 1);
+  const { review } = await app.review();
+  await save(web, { diet: 'veg' });
+  assert.equal((await app.place(review)).refused.code, 'STALE_PREVIEW');
+  assert.equal((await app.review()).refused.code, 'DIET_CONFLICT');
+  assert.equal((await app.order(meat.id, 2)).refused.code, 'DIET_CONFLICT');
+  assert.deepEqual(await app.call('orders'), []);
+});
+
+test('nothing goes over the cap of the account: not the order, not its review, and not an older review', async t => {
+  const { app, web } = await open(t, { profile: { budget: 2500 } });
+  const { dishes } = await app.search();
+  const dish = dishes.reduce((a, b) => a.price > b.price ? a : b);
+  const most = Math.floor(2500 / dish.price);
+  assert.equal((await app.order(dish.id, most + 1)).refused.code, 'BUDGET_EXCEEDED');
+  assert.deepEqual((await app.call<Tray>('cart')).lines, []);
+  await app.order(dish.id, most);
+  assert.equal((await app.order(dish.id, most + 1)).refused.code, 'BUDGET_EXCEEDED');
+  assert.equal((await app.call<Tray>('cart')).lines[0]!.quantity, most);
+  const { review, total } = await app.review();
+  const { again } = await app.place(review);
+  assert.equal(again!.total, total);
+  // Two yeses for the exact amount don't help once the cap is lower.
+  await save(web, { budget: total - 1 });
+  assert.equal((await app.place(review, again)).refused.code, 'STALE_PREVIEW');
+  // A higher limit for this ask doesn't lift the one of the account.
+  assert.equal((await app.review({ price: 5000 })).refused.code, 'BUDGET_EXCEEDED');
+  assert.deepEqual(await app.call('orders'), []);
+});
+
+test('a kitchen that closes in between takes no dish, no review and no order', async t => {
+  let now = Date.parse('2026-12-21T22:58:00+05:30');
+  const { app } = await open(t, { clock: () => new Date(now) });
+  const { dishes: [dish] } = await app.search();
+  await app.order(dish!.id, 1);
+  const { review } = await app.review();
+  now += 120_000;
+  assert.equal((await app.place(review)).refused.code, 'RESTAURANT_CLOSED');
+  assert.equal((await app.review()).refused.code, 'RESTAURANT_CLOSED');
+  assert.equal((await app.order(dish!.id, 2)).refused.code, 'RESTAURANT_CLOSED');
+  assert.deepEqual(await app.call('orders'), []);
+});
+
+test("nobody can reach someone else's bill", async t => {
+  const { app, web, db } = await open(t);
+  const { dishes: [dish] } = await app.search();
+  await app.order(dish!.id, 2);
+  const mine = await app.call<Tray>('cart');
+  const { review } = await app.review();
+  const other = new WebClient(Number(new URL(web.origin).port));
+  await other.signup({ diet: 'nonveg', allergens: [], budget: 21_474_836.47 });
+  const them = page(other);
+  await them.start();
+  assert.deepEqual((await them.call<Tray>('cart')).lines, []);
+  // The same dish from them goes on their own bill, and comes off that one only.
+  assert.notEqual((await them.order(dish!.id, 5)).number, mine.number);
+  assert.deepEqual((await them.order(dish!.id, 0)).lines, []);
+  assert.equal((await them.place(review)).refused.code, 'INVALID_CONFIRMATION');
+  // No button has a word for whose bill it is, so naming one is refused.
+  const { rows: [{ cart_id }] } = await db.query('SELECT terms->>$1 AS cart_id FROM quotes WHERE confirmation_id=$2', ['cart_id', review]);
+  const change = { dish: dish!.id, quantity: 0, swap: false, diet: 'any', avoid: [], seen: 0 };
+  assert.equal((await other.request('table/cart', change)).status, 200);
+  for (const whose of [{ cart_id }, { owner: web.cookie.split('=')[1] }]) {
+    assert.equal((await other.request('table/cart', { ...change, ...whose })).status, 400);
+    assert.equal((await other.request('table/review', { limits: nothing, seen: 0, ...whose })).status, 400);
+  }
+  const { at: _then, ...before } = mine;
+  const { at: _now, ...after } = await app.call<Tray>('cart');
+  assert.deepEqual(after, before);
+  assert.equal((await app.place(review)).orders.length, 1);
+});
+
+test('every button that changes something goes through the same service as the MCP tools', async t => {
+  const { app } = await open(t);
+  const service = t.mock.method(Commerce.prototype, 'execute');
+  /** The functions of the service that this used, in order. */
+  async function used(work: Promise<unknown>) {
+    await work;
+    const names = service.mock.calls.map(call => call.arguments[0]);
+    service.mock.resetCalls();
+    return names;
+  }
+  const { dishes: [dish] } = await app.search();
+  // These only look.
+  for (const path of ['start', 'cart', 'orders', 'menu/' + dish!.kitchen_id]) assert.deepEqual(await used(app.call(path)), [], path);
+  assert.deepEqual(await used(app.search({ price: 300 })), []);
+  assert.deepEqual(await used(app.call('stop', {})), []);
+  for (const quantity of [1, 3, 0, 1]) assert.deepEqual(await used(app.order(dish!.id, quantity)), ['view_cart', 'add_to_cart']);
+  const { review } = await app.review();
+  assert.deepEqual(await used(Promise.resolve()), ['preview_order']);
+  const { order } = await app.place(review);
+  assert.deepEqual(await used(Promise.resolve()), ['place_order']);
+  assert.deepEqual(await used(app.call('cancel', { order })), ['cancel_order']);
+  // In words, Genie's own tool calls end up there too. It also looks a few things up.
+  const said = async (text: string) => (await used(app.ask(text, { shown: [dish!.id] }))).filter(name => !/^(?:view|track)_/.test(name));
+  assert.deepEqual(await said('add the first one'), ['add_to_cart', 'preview_order']);
+  assert.deepEqual(await said('yes'), ['place_order']);
+});
+
 test('a review belongs to one version of the order, runs out, and places at most one order', async t => {
   let now = evening;
   const { app, web, db } = await open(t, { clock: () => new Date(now) });
@@ -255,7 +364,9 @@ test('more than two thousand rupees needs a second yes for that exact amount', a
   assert.deepEqual([first.order, first.again?.total], [undefined, total]);
   assert.deepEqual(await app.call('orders'), []);
   assert.equal((await app.place(review, { ...first.again!, total: total - 1 })).refused.code, 'INVALID_ACKNOWLEDGEMENT');
-  assert.equal((await app.place(review, first.again)).orders.length, 1);
+  // Pressing the second yes twice is still one order.
+  const yes = await Promise.all([1, 2].map(() => app.place(review, first.again)));
+  assert.deepEqual(yes.map(y => [y.order, y.orders.length]), [[yes[0]!.order, 1], [yes[0]!.order, 1]]);
 });
 
 test('a whole order made with buttons never asks the model', async t => {

@@ -74,7 +74,7 @@ export async function sets(api: Gateway, cart: Cart, args: SearchInput, parts: R
   async function every(limits: SearchInput) {
     const rows: Match[] = [];
     for (let offset: number | null = 0; offset !== null;) {
-      const page: SearchOutput = await api.call('search_restaurants', { ...limits, limit: 50, ...(offset && { offset }) }, { bound: binding(cart), names, hi });
+      const page: SearchOutput = await api.call('search_restaurants', { ...limits, with_any: names, limit: 50, ...(offset && { offset }) }, { bound: binding(cart), hi });
       rows.push(...page.matches);
       if (page.next_offset !== null && (!page.matches.length || page.next_offset !== rows.length)) throw new Error('Incomplete catalog scan');
       offset = page.next_offset;

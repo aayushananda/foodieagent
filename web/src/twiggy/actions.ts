@@ -7,7 +7,7 @@ import { cityOf } from '../table/data/cities.ts';
 import { TOOLS, type Tool } from '../table/data/tools.ts';
 import { NONE, whyNot } from '../table/lib/limits.ts';
 import { clamp } from '../table/lib/words.ts';
-import { createApi, Refusal, SignedOut, Silent, Unreachable, type Laid, type Placed, type Profile, type Tray } from './api.ts';
+import { createApi, Refusal, SignedOut, Silent, Unreachable, type Laid, type Placed, type Profile, type Topic, type Tray } from './api.ts';
 import { cityNamed, limitsTo, NO_CAP, refusal, savedTo, UNLISTED, type TableDish } from './convert.ts';
 import { recall, remember, rememberFor } from './kept.ts';
 import { liveOrders } from './orders.ts';
@@ -108,12 +108,12 @@ export function createTwiggy() {
     if (!(error instanceof Refusal)) return;
     const { code, details } = error;
     const dishes = shownLines(state).map((l) => l.dish);
-    if (code === 'MISSING_ALLERGEN_EVIDENCE') return { label: 'That was a mistake', act: { do: 'forget', name: UNLISTED } };
+    if (code === 'MISSING_ALLERGEN_EVIDENCE' && force(state).avoid.includes(UNLISTED)) return { label: 'That was a mistake', act: { do: 'forget', name: UNLISTED } };
     if (code === 'ETA_EXCEEDED') {
       const to = Math.ceil(Math.max(...dishes.map((d) => d.minutes)) / 5) * 5;
       return { label: `Allow ${to} minutes`, act: { do: 'loosen', kind: 'minutes', to } };
     }
-    if (code !== 'ALLERGEN_CONFLICT' && code !== 'DIET_CONFLICT') return;
+    if (code !== 'ALLERGEN_CONFLICT' && code !== 'DIET_CONFLICT' && code !== 'MISSING_ALLERGEN_EVIDENCE') return;
     const { diet, avoid } = force(state);
     const bad = dishes.filter((d) => whyNot(d, { ...NONE, diet, avoid: [...avoid, ...(details.conflicting_allergens ?? [])] }));
     if (bad.length) return { label: bad.length > 1 ? 'Take them off' : 'Take it off', act: { do: 'take off', dishes: bad.map((d) => d.id) } };
@@ -497,7 +497,7 @@ export function createTwiggy() {
     if (run === turn) send({ type: 'more', dishes, more: left, page: 0 });
   }
   /** Any dish will do again. The limits stay. */
-  const anyDish = () => void look({ limits: state.limits, topic: {}, kitchen: state.found?.kitchen ?? null });
+  const wishFor = (topic: Topic) => void look({ limits: state.limits, topic, kitchen: state.found?.kitchen ?? null });
 
   // ---- one dish
   const thrifty = () => !!(globalThis.navigator as { connection?: { saveData?: boolean } } | undefined)?.connection?.saveData;
@@ -700,6 +700,7 @@ export function createTwiggy() {
       case 'avoid': return saveMine({ ...state.mine, avoid: [...new Set([...state.mine.avoid, ...a.names])] });
       case 'forget': return setLimit({ avoid: state.limits.avoid.filter((name) => name !== a.name) });
       case 'open': return openDish(a.dish);
+      case 'say': return void ask(a.text);
       case 'take off': return a.dishes.forEach((dish) => setQty(dish, 0));
       case 'move': return chooseCity(a.city, true);
       case 'reorder': return a.lines.forEach(({ dish, qty }) => send({ type: 'wish', dish, qty, due: Date.now(), at: serverTime(), open: true }));
@@ -749,7 +750,7 @@ export function createTwiggy() {
     },
     start,
     does: {
-      go, ask: (words: string) => void ask(words), setLimit, saveMine, loosen, openKitchen, anyDish, more, restart, openDish, nextDish, add, setQty, place, cancel, act,
+      go, ask: (words: string) => void ask(words), setLimit, saveMine, loosen, openKitchen, look: wishFor, more, restart, openDish, nextDish, add, setQty, place, cancel, act,
       submit, signOut, saveAddress, chooseCity: (city: CityId) => chooseCity(city),
       recheck() {
         send({ type: 'recheck' });

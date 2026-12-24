@@ -1,14 +1,14 @@
 import { createHash } from 'node:crypto';
 import type { PoolClient } from 'pg';
 import { z } from 'zod';
-import { spice } from '../catalog.ts';
 import { evaluate, readBasket } from '../cart.ts';
-import { states, type Cart, type SearchInput, type SearchOutput } from '../contract.ts';
+import { searchInput, states, type Cart, type SearchOutput } from '../contract.ts';
 import type { State } from '../genie/store.ts';
 import { lockProfile } from '../identity.ts';
 import { receipt } from '../orders.ts';
 import { listedAllergens, type Clock } from '../policy.ts';
 import { id, inr, publicProfile, restrictions, type Ask, type Principal } from '../profile.ts';
+import { onScreen, type Limits, type Topic } from '../wants.ts';
 
 // What the web app sends and receives. Only the fields its screens use, and never the whole catalogue.
 
@@ -17,16 +17,11 @@ export const limits = z.strictObject({
   taste: z.enum(['spicy', 'sweet']).nullable(),
   diet: z.enum(['any', 'eggetarian', 'vegetarian', 'jain']), avoid: restrictions,
 });
-export type Limits = z.infer<typeof limits>;
-// The part of Genie's last search that has no place of its own on the screen, such as "paneer" or "mild".
-export const topic = z.strictObject({
-  /** Any of these will do, such as "paneer or mushrooms". */
-  any: z.array(id).min(1).max(3).optional(),
-  query: id.optional(), cuisine: id.optional(), min_spice: spice.optional(), max_spice: spice.optional(),
-  quantity: z.int().min(1).max(99).optional(),
-  parts: z.array(z.strictObject({ name: id, quantity: z.int().min(1).max(99) })).min(1).max(3).optional(),
-});
-export type Topic = z.infer<typeof topic>;
+export type { Limits, Topic };
+// The part of a search that has no control of its own on the screen, such as "paneer" or "cheapest first".
+export const topic = searchInput.pick({
+  query: true, cuisine: true, quantity: true, with: true, with_any: true, without: true, ranges: true, open_at: true, sort_by: true, sort_order: true,
+}).extend({ parts: z.array(z.strictObject({ name: id, quantity: z.int().min(1).max(99) })).min(1).max(3).optional() });
 
 type Meal = Omit<SearchOutput['matches'][number], 'price_band' | 'open_hours' | 'is_open' | 'distance_km' | 'rating' | 'city' | 'prep_minutes'>;
 export type Plate = ReturnType<typeof plate>;
@@ -38,32 +33,10 @@ export const plate = (d: Meal) => ({
 
 const diets = { any: 'nonveg', eggetarian: 'eggetarian', vegetarian: 'veg', jain: 'jain' } as const;
 export const asked = (l: Pick<Limits, 'diet' | 'avoid'>): Ask => ({ diet: diets[l.diet], allergens: l.avoid });
-export const sweets = 'Desserts';
-export const spicy = 3;
-const present = <T extends object>(fields: T) => Object.fromEntries(
-  Object.entries(fields).filter(([, value]) => value !== undefined && value !== false && !(Array.isArray(value) && !value.length))) as Partial<T>;
-
-/** The table's limits as arguments for search_restaurants. */
-export const searchArgs = (l: Limits, t: Topic = {}, kitchen?: string): SearchInput => present({
-  exclude_allergens: l.avoid, veg_only: l.diet === 'vegetarian', jain_only: l.diet === 'jain',
-  max_price_inr: l.price ?? undefined, max_eta_minutes: l.minutes ?? undefined,
-  min_spice: t.min_spice ?? (l.taste === 'spicy' ? spicy : undefined), max_spice: t.max_spice,
-  cuisine: l.taste === 'sweet' ? sweets : t.cuisine, query: t.query, quantity: t.quantity, restaurant_id: kitchen,
-});
-/** The other way round, for what Genie has in mind after its last search. */
+/** What Genie has in mind after its last search. */
 export function fromState({ filters = {}, parts, any, eggOnly }: Pick<State, 'filters' | 'parts' | 'any' | 'eggOnly'>): { limits: Limits; topic: Topic } {
-  const { min_spice, max_spice, cuisine, query, quantity, under_inr } = filters;
-  const hot = min_spice !== undefined && min_spice >= spicy;
-  return {
-    limits: {
-      // Prices are in whole rupees, so "under 300" is the same as "up to 299".
-      price: filters.max_price_inr ?? (under_inr === undefined ? null : Math.max(0, Math.ceil(under_inr) - 1)), minutes: filters.max_eta_minutes ?? null,
-      taste: hot ? 'spicy' : cuisine === sweets ? 'sweet' : null,
-      diet: filters.jain_only ? 'jain' : filters.veg_only ? 'vegetarian' : eggOnly ? 'eggetarian' : 'any', avoid: filters.exclude_allergens ?? [],
-    },
-    topic: present({ any: parts ? undefined : topic.shape.any.safeParse(any).data, query, quantity, max_spice, min_spice: min_spice === spicy ? undefined : min_spice,
-      cuisine: cuisine === sweets && !hot ? undefined : cuisine, parts: topic.shape.parts.safeParse(parts).data }),
-  };
+  const { limits, topic: { with_any, ...rest } } = onScreen({ ...filters, ...(any && { with_any: any }) }, eggOnly);
+  return { limits, topic: parts ? { ...rest, parts } : { ...rest, ...(with_any && { with_any }) } };
 }
 
 export const tail = (value: string) => value.slice(-4).toUpperCase();

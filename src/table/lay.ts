@@ -4,7 +4,8 @@ import type { SearchOutput } from '../contract.ts';
 import { isOpen, kitchenFacts, mealFacts, nextOpening, type Clock } from '../policy.ts';
 import { stricter, type Principal } from '../profile.ts';
 import type { Why } from '../why.ts';
-import { asked, plate, searchArgs, type Limits, type Plate, type Topic } from './shapes.ts';
+import { inOrder, searchArgs, sortOf } from '../wants.ts';
+import { asked, plate, type Limits, type Plate, type Topic } from './shapes.ts';
 
 type Match = SearchOutput['matches'][number];
 const seats = 6;
@@ -54,7 +55,7 @@ export type Reason = {
 
 /**
  * Chooses the dishes for the table with the same rules as search_restaurants. Every one of them is what they asked for. Those
- * that fit every limit come first, quickest first. When these don't fill a table, others that only cost or take a little more
+ * that fit every limit come first, quickest first or in the order they asked for. When these don't fill a table, others that only cost or take a little more
  * take the empty places. When nothing fits at all, up to six show what stands in the way, the nearest first.
  */
 export async function lay(db: PoolClient, clock: Clock, user: Principal, want: Want) {
@@ -79,16 +80,18 @@ export async function lay(db: PoolClient, clock: Clock, user: Principal, want: W
   const at = opens ?? now;
   const shopper = stricter(user, asked(limits));
   const input = searchArgs(limits, topic);
-  const names = topic.parts?.map(part => part.name) ?? topic.any;
-  const { found: all, rules } = sift(rows, shopper, input, at, { names });
+  const { found: all, rules } = sift(rows, shopper, input, at);
   // Nobody can tell which dishes are safe when no label mentions the allergy, so none of them is worth showing.
   const found = rules.unknown ? [] : all;
 
-  const fits = found.filter(({ issues }) => !issues.length).map(({ meal }) => meal).sort(quickest);
+  const sort = sortOf(topic);
+  const ordered = inOrder(sort);
+  const fits = found.filter(({ issues }) => !issues.length).map(({ meal }) => meal).sort((a, b) => ordered(a, b) || quickest(a, b));
   const leading = first.flatMap(id => found.filter(({ meal }) => meal.dish_id === id && !skip.includes(id)).map(({ meal }) => meal));
   const used = new Set([...leading.map(d => d.dish_id), ...skip]);
   const queue = fits.filter(d => !used.has(d.dish_id));
-  let chosen = seat(queue, most, leading);
+  // "The cheapest six" are the cheapest six, even when they are alike.
+  let chosen = sort ? [...leading, ...queue].slice(0, most) : seat(queue, most, leading);
   const more = chosen.length < leading.length + queue.length;
   if (!more && (chosen.length % seats || !chosen.length)) {
     const taken = new Set([...skip, ...chosen.map(d => d.dish_id)]);
@@ -98,7 +101,7 @@ export async function lay(db: PoolClient, clock: Clock, user: Principal, want: W
     const others = !fits.length && near[0] !== soft[0] ? near : soft;
     chosen = seat(others.map(({ meal }) => meal), chosen.length + seats - chosen.length % seats, chosen);
   }
-  const nothing = nothingFits(rows, shopper, input, at, { names }, { later: closed, hi });
+  const nothing = nothingFits(rows, shopper, input, at, {}, { later: closed, hi });
   return {
     // `fixed` is how many dishes at the front already stand where they should.
     dishes: chosen.map(plate), fixed: chosen.length, kitchen: null, topic, checked: rows.length, more,

@@ -228,7 +228,7 @@ test('a bill over the limit of this ask is saved, but not looked at until someth
 
 const found = 'Sweet Lassi gets to you first.';
 const reply = (page: Page, more: Partial<Answer>): Answer => ({
-  ...page.me(), says: found, away: null, sets: [], steps: [{ tool: 'search_restaurants', ok: true }], failure: null, lead: 'results',
+  ...page.me(), says: found, asks: [], away: null, sets: [], steps: [{ tool: 'search_restaurants', ok: true }], failure: null, lead: 'results',
   order: null, limits: { price: null, minutes: null, taste: null, diet: 'any', avoid: [] }, topic: {}, kitchen: null,
   table: page.laid(menu.slice(0, 6)), ...more, talk: { version: 1, avoid: [], words: [], ...more.talk },
 });

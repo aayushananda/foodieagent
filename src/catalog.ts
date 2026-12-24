@@ -26,7 +26,8 @@ export const restaurant = coordinates.extend({
 export const dish = z.strictObject({
   id: z.string().regex(/^D\d{4}$/), restaurant_id: restaurant.shape.id, name: label,
   veg_type: vegType, jain_friendly: z.boolean(), spice_level: spice,
-  allergens: z.array(allergen), price_paise: z.int().nonnegative(),
+  /** Null when nobody filled in the label. An empty list only means that nothing is listed. */
+  allergens: z.array(allergen).nullable().default(null), price_paise: z.int().nonnegative(),
   prep_minutes: z.int().nonnegative(), rating,
 });
 export type Restaurant = z.infer<typeof restaurant>;

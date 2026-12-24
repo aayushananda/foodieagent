@@ -2,11 +2,12 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import {
-  allergensFrom, arrange, arrives, basketFrom, changed, dishFrom, FAILED, headingOf, isAsked, limitsFrom, limitsTo, NO_CAP, orderFrom, refusal,
+  allergensFrom, arrange, arrives, basketFrom, changed, dishFrom, FAILED, isAsked, limitsFrom, limitsTo, NO_CAP, orderFrom, refusal,
   saidBy, savedFrom, savedTo, searchSteps, turnFrom, UNLISTED, type TableDish,
 } from '../web/src/twiggy/convert.ts';
 import type { Answer, Laid, Receipt, Topic, Tray } from '../web/src/twiggy/api.ts';
 import { mustGo, NONE } from '../web/src/table/lib/limits.ts';
+import { heading, pieces } from '../web/src/table/lib/words.ts';
 import type { Limits } from '../web/src/table/types.ts';
 
 type Plate = Laid['dishes'][number];
@@ -82,15 +83,17 @@ test('the best fit stands first at each table, and a whole menu is put in order 
 test('a menu only shows what they asked for, and the heading says what that is', () => {
   const dosa = dishFrom(plate('D1', { name: 'Masala Dosa (Regular)', cuisine: 'South Indian', spice: 2 }));
   const jamun = dishFrom(plate('D2', { name: 'Gulab Jamun', cuisine: 'Desserts', spice: 0 }));
-  const kept = (topic: Topic, taste: Limits['taste'] = null) => [dosa, jamun].filter(d => isAsked(d, topic, taste)).map(d => d.id).join();
-  assert.deepEqual([kept({}), kept({ query: 'dosa' }), kept({ any: ['idli', 'gulab jamun'] }), kept({ cuisine: 'Desserts' }), kept({}, 'sweet'), kept({}, 'spicy')],
+  const kept = (topic: Topic, taste: Limits['taste'] = null) => [dosa, jamun].filter(isAsked(topic, taste)).map(d => d.id).join();
+  assert.deepEqual([kept({}), kept({ query: 'dosa' }), kept({ with_any: ['idli', 'gulab jamun'] }), kept({ cuisine: 'Desserts' }), kept({}, 'sweet'), kept({}, 'spicy')],
     ['D1,D2', 'D1', 'D2', 'D2', 'D2', '']);
-  assert.deepEqual([kept({ min_spice: 2 }), kept({ max_spice: 1 }), kept({ parts: [{ name: 'dosa', quantity: 2 }, { name: 'idli', quantity: 1 }] })], ['D1', 'D2', 'D1']);
-  assert.deepEqual([headingOf({}), headingOf({ query: 'biryani' }), headingOf({ cuisine: 'Street Food', max_spice: 2 })],
-    [{ wish: null, mild: false }, { wish: 'biryani', mild: false }, { wish: 'street food', mild: true }]);
-  assert.equal(headingOf({ parts: [{ name: 'dosa', quantity: 2 }, { name: 'gulab jamun', quantity: 1 }] }).wish, '2 dosa and gulab jamun');
+  assert.deepEqual([kept({ ranges: { spice_level: { at_least: 2 } } }), kept({ ranges: { spice_level: { under: 2 } } }), kept({ parts: [{ name: 'dosa', quantity: 2 }, { name: 'idli', quantity: 1 }] })],
+    ['D1', 'D2', 'D1']);
+  const says = (topic: Topic) => pieces(heading(NONE, topic)).join(' ');
+  assert.deepEqual([says({}), says({ query: 'biryani' }), says({ cuisine: 'Street Food', ranges: { spice_level: { at_most: 2 } } })],
+    ['Something of any taste', 'Biryani of any taste', 'Mild street food']);
+  assert.equal(says({ parts: [{ name: 'dosa', quantity: 2 }, { name: 'gulab jamun', quantity: 1 }] }), '2 dosa and gulab jamun of any taste');
   // A name that wouldn't fit on one line of a phone is cut short.
-  assert.equal(headingOf({ any: ['hyderabadi chicken biryani', 'mutton biryani'] }).wish, 'hyderabadi chicken biryan…');
+  assert.equal(pieces(heading(NONE, { with_any: ['hyderabadi chicken biryani', 'mutton biryani'] }))[0], 'Hyderabadi chicken biryani or m…');
 });
 
 test("Genie's own apology gives way to the words of the screens", () => {
@@ -112,7 +115,7 @@ test('each tool becomes one line in plain words, and a look that was repeated is
   const six = [dishFrom(plate('D1')), dishFrom(plate('D2', { price: 500 }))];
   const limits = { ...NONE, price: 300, taste: 'spicy' as const, avoid: ['tree nut', 'soy'] };
   assert.deepEqual(searchSteps({ city: 'Bengaluru', limits: { ...limits, avoid: [] }, topic: { query: 'paneer' }, checked: 500, six }).map(s => [s.title, s.detail]), [
-    ['Looked for dishes', 'search_restaurants: Bengaluru, paneer, spicy, up to ₹300'],
+    ['Looked for dishes', 'search_restaurants: Bengaluru, Spicy paneer, up to ₹300'],
     ['Checked 500 dishes', '1 of the 2 on your table fits. A dish that breaks a limit keeps its lid on.'],
   ]);
   const before = basketFrom(tray([]));

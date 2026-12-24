@@ -12,6 +12,8 @@ const families = [
   'dal chole makhani rajma chana curry sabzi kadhi', 'paneer tofu cheese', 'chicken mutton lamb kebab kebabs kabab tikka tandoori wings keema butter rogan josh korma meat',
   'egg omelette omelet bhurji', 'crab prawn shellfish',
 ].map(words => new Set(words.split(' ')));
+/** Whether people know this as a dish or a kind of dish, sold here or not. */
+export const isDish = (words: string) => plainWords(words).split(' ').some(word => families.some(family => family.has(word)));
 /** Every word here that is food, with more that people ask for and nobody sells. */
 const foods = new Set([...families.flatMap(family => [...family]), ...`mushroom mushrooms corn palak spinach gobi cauliflower matar peas bhindi okra baingan toast tea coffee chai lassi juice water coke cola pepsi milkshake shake smoothies beer wine
   thali hyderabadi dum coastal lemon rava medu millet peanut grilled vegetable veggies papad raita pickle achar platter sushi tiramisu cheesecake macaron croissant bagel falafel hummus kimchi bibimbap pho curries steak bbq barbecue ribs bacon ham pork beef turkey duck

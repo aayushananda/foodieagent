@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { city, rating, spice, vegType } from './catalog.ts';
 import { id, inr, restrictions, tokenRequest, tokenResponse } from './profile.ts';
+import { fields } from './wants.ts';
 export { tokenRequest, tokenResponse };
 
 const count = z.int().nonnegative();
@@ -16,7 +17,20 @@ const additional = {
 };
 export const constraints = z.strictObject(additional);
 export type Constraints = z.infer<typeof constraints>;
+const words = z.array(id).min(1).max(12);
+const n = z.number().min(0).max(1_000_000).optional();
+const range = z.strictObject({ at_least: n, at_most: n, over: n, under: n }).optional();
 export const searchInput = constraints.extend({
+  with: words.optional().describe('Plain words that must all be true of a dish: an allergen, a cuisine, a category such as "spicy", "mild", "sweet", "egg" or "large", a restaurant, or part of a dish name.'),
+  with_any: words.optional().describe('The same kind of words. At least one must be true.'),
+  without: words.optional().describe('The same kind of words. None may be true. When the menu cannot tell, nothing matches and nothing_fits says so.'),
+  ranges: z.strictObject({
+    total_inr: range, eta_minutes: range, spice_level: range.describe('From 0 to 5.'), dish_rating: range, rating: range.describe('The restaurant rating.'),
+    distance_km: range, price_band: range.describe('Of the restaurant, from 1 to 4.'), prep_minutes: range,
+  }).optional().describe('Bounds for any number in a match, such as {"total_inr":{"over":200,"at_most":300}}.'),
+  open_at: z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/).optional().describe('HH:MM in India. Only restaurants whose hours include this time as well.'),
+  sort_by: z.enum(fields).optional().describe('Defaults to restaurant rating, ETA and total.'),
+  sort_order: z.enum(['asc', 'desc']).optional().describe('Defaults to the better end first: the cheapest, the quickest, the best rated, the spiciest.'),
   city: id.optional().describe('Defaults to the profile city.'),
   cuisine: id.optional(), restaurant_id: id.optional(),
   query: id.optional().describe('Part of a dish name, such as "paneer". If no dish goes by it, the name of a restaurant.'),
@@ -35,15 +49,17 @@ const kitchen = {
 const meal = {
   dish_id: id, dish_name: id, dish_rating: rating,
   veg_type: vegType, jain_friendly: z.boolean(), spice_level: spice,
-  allergens: z.array(id), price_inr: inr, prep_minutes: count,
+  allergens: z.array(id).describe('What the label lists. An empty list means that nothing is listed, never that a dish is safe. "not_listed" means that nobody filled in the label.'),
+  price_inr: inr, prep_minutes: count,
 };
 const item = z.strictObject({ ...meal, quantity, total_inr: inr, eta_minutes: minutes });
 const match = item.extend(kitchen);
 export const searchOutput = z.strictObject({
-  currency, coverage: z.enum(['complete', 'partial', 'limited_evidence']),
+  currency, understood: z.string().describe('How this request was read, in one sentence. The limits in the profile count as well.'),
+  coverage: z.enum(['complete', 'partial', 'limited_evidence']),
   total_matches: count, next_offset: count.nullable(), matches: z.array(match),
   nothing_fits: z.strictObject({
-    code: id.describe('The limit in the way. SEVERAL_LIMITS when no single change is enough. NOT_AVAILABLE when no open kitchen has it.'),
+    code: id.describe('The limit in the way. SEVERAL_LIMITS when no single change is enough. NOT_AVAILABLE when no open kitchen has it. MENU_DOES_NOT_SAY when the menu has no such fact.'),
     message: z.string().describe('The reason in plain words, for the customer.'),
     limits: z.array(id).describe('The search arguments and profile fields in the way of the closest dish.'),
     conflicting_allergens: z.array(id).optional(),
@@ -102,7 +118,7 @@ const receipt = cart.extend({
 const orderId = z.strictObject({ order_id: z.uuid() });
 export const tools = {
   search_restaurants: {
-    description: 'Search open restaurants by matching dish, including profile restrictions. Results are per meal, sorted by rating, ETA and total. Follow next_offset for more. Without matches, nothing_fits says which limit is in the way.',
+    description: 'Search open restaurants by matching dish, including profile restrictions. Say what dishes must have, may have and must not have in plain words, and bound or sort by any number. Results are per meal, sorted by rating, ETA and total unless sort_by is given. Follow next_offset for more. Without matches, nothing_fits says which limit is in the way.',
     inputSchema: searchInput, outputSchema: searchOutput,
   },
   get_menu: {

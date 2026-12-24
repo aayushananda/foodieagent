@@ -14,6 +14,8 @@ export interface Case {
   minutes: number;
   /** The allergens on its label that they avoid. */
   has: string[];
+  /** Nobody filled in its label, so nobody can tell. */
+  unlisted?: boolean;
   breaks: Kind[];
 }
 /** The limits, for the words. */
@@ -35,6 +37,8 @@ export interface Wish {
   any: string;
   /** "Noodles have", but "biryani has". */
   many?: boolean;
+  /** Allergens that they asked for by name. */
+  labels?: string[];
 }
 /** Where they are looking. */
 export interface Where {
@@ -64,31 +68,6 @@ export const join = (words: string[], and = 'and') =>
 /** The catalogue adds "(Regular)" to most names. Nobody says that. */
 export const short = (name: string) => name.replace(/\s*\(regular\)\s*$/i, '');
 
-const cuisineWords: Record<string, [string, string]> = {
-  desserts: ['sweet', 'anything sweet'], biryani: ['biryani', 'biryani'], 'street food': ['street food dish', 'street food'],
-  seafood: ['seafood dish', 'seafood'], healthy: ['healthy dish', 'healthy food'],
-};
-/** The words for what they asked for. A dish's name says more than its cuisine or its taste. */
-export function wishFor(o: { names?: string[]; cuisine?: string | null; taste?: 'spicy' | 'sweet' | 'mild' | null; rated?: number }, hi = false): Wish {
-  if (o.rated) {
-    const { one, any, many } = wishFor({ ...o, rated: undefined }, hi);
-    const well = hi ? ` (rating ${o.rated} ya zyada)` : ` rated ${o.rated} or higher`;
-    return { one: one + well, any: any + well, many };
-  }
-  const { names = [], cuisine, taste } = o;
-  const sweet = taste === 'sweet' || cuisine?.toLowerCase() === 'desserts';
-  if (sweet && !names.length && taste === 'spicy') return { one: 'spicy sweet', any: hi ? 'kuch meetha aur teekha' : 'anything both sweet and spicy' };
-  if (names.length) {
-    const name = join(names, hi ? 'ya' : 'or');
-    const like = taste && taste !== 'sweet' ? taste + ' ' : '';
-    return { one: like + name, any: like + name, many: names.length === 1 && /[^s]s$/.test(name) };
-  }
-  if (sweet) return { one: 'sweet', any: hi ? 'kuch meetha' : 'anything sweet' };
-  const [one, any] = cuisine ? cuisineWords[cuisine.toLowerCase()] ?? [cuisine + ' dish', cuisine + ' food'] : ['dish', ''];
-  if (taste) return { one: taste + ' ' + one, any: any ? taste + ' ' + any : hi ? 'kuch ' + taste : 'anything ' + taste };
-  return { one, any: any || (hi ? 'kuch' : 'anything') };
-}
-
 const step = (value: number, limit: number | null) => (limit === null ? 0 : Math.max(0, value - limit) / Math.max(1, limit));
 const hard = (all: Kind[]) => Number(all.includes('avoid') || all.includes('diet'));
 /**
@@ -99,8 +78,9 @@ export const nearer = (w: Pick<Within, 'price' | 'minutes'>) => (a: Case, b: Cas
   a.breaks.length - b.breaks.length || hard(a.breaks) - hard(b.breaks) ||
   step(a.price, w.price) + step(a.minutes, w.minutes) - step(b.price, w.price) - step(b.minutes, w.minutes);
 
-/** The fewest allergens that explain every one of these dishes. */
-function explaining(cases: Case[]) {
+/** The fewest allergens that explain every one of these dishes. One without a label explains nothing. */
+function explaining(all: Case[]) {
+  const cases = all.filter(c => c.has.length);
   const labels = [...new Set(cases.flatMap(c => c.has))];
   for (let size = 1; size < labels.length; size++) {
     for (let bits = 1; bits < 1 << labels.length; bits++) {
@@ -119,13 +99,14 @@ export function why(cases: Case[], w: Within, wish: Wish, where: Where, hi = fal
   if (!first?.breaks.length) return null;
   const because = first.breaks;
   if (because.length > 1) return { because, says: closest(first, w, wish, hi), change: null, labels: first.has };
+  if (first.unlisted) return { because, says: closest(first, w, wish, hi), change: { kind: 'avoid' }, labels: [] };
 
   const kind = because[0]!;
   const labels = kind === 'avoid' ? explaining(cases.filter(c => c.breaks.every(k => k === 'avoid'))).sort((a, b) => w.avoid.indexOf(a) - w.avoid.indexOf(b)) : [];
   const value = first[kind === 'minutes' ? 'minutes' : 'price'];
   /** Whether the sentence is true for all dishes that keep to these other limits. */
   const holds = (others: Kind[]) => cases.filter(c => !c.breaks.some(k => others.includes(k))).every(c =>
-    kind === 'avoid' ? c.has.some(label => labels.includes(label)) : kind === 'diet' ? c.breaks.includes('diet') : c[kind] >= value);
+    kind === 'avoid' ? c.unlisted || c.has.some(label => labels.includes(label)) : kind === 'diet' ? c.breaks.includes('diet') : c[kind] >= value);
   // The other limits are only worth a word when the sentence wouldn't be true without them.
   let rest: Kind[] = (['minutes', 'price', 'diet', 'avoid'] as const).filter(k => k !== kind);
   for (const k of rest) if (holds(rest.filter(other => other !== k))) rest = rest.filter(other => other !== k);
@@ -156,6 +137,7 @@ function english({ kind, value, labels, rest, only, w, wish, where }: Told) {
     case 'minutes':
       return `The ${only ? 'only' : 'quickest'} ${what} ${many ? 'take' : 'takes'} ${value} minutes, and your limit is ${w.minutes}.`;
     case 'avoid':
+      if (labels.every(label => wish.labels?.includes(label.replaceAll(' ', '_')))) return `You asked for ${join(labels, 'or')}, and you avoid ${labels.length === 1 ? 'it' : 'both'}.`;
       return `${every}${what} ${has} ${join(labels, 'or')}, and you avoid ${labels.length === 1 ? labels[0] : labels.length === 2 ? 'both' : 'all of them'}.`;
     case 'diet':
       return w.diet === 'eggetarian' ? `${every}${what} ${has} meat or fish, and you don't eat that.`
@@ -176,6 +158,7 @@ function hinglish({ kind, value, labels, rest, w, wish, where }: Told) {
     case 'minutes':
       return `${place}${what} mein kam se kam ${value} minute lagenge, aur aapki limit ${w.minutes} minute hai.`;
     case 'avoid':
+      if (labels.every(label => wish.labels?.includes(label.replaceAll(' ', '_')))) return `Aapne ${join(labels, 'ya')} maanga, lekin aapko ${labels.length === 1 ? labels[0] : 'dono'} nahi chahiye.`;
       return `${place}har ${what} mein ${join(labels, 'ya')} hai, aur aapko ${labels.length === 1 ? labels[0] : labels.length === 2 ? 'dono' : 'yeh sab'} nahi chahiye.`;
     case 'diet':
       return w.diet === 'eggetarian' ? `${place}har ${what} mein meat ya fish hai, aur aapko woh nahi chahiye.`
@@ -188,7 +171,9 @@ export function against(c: Case, w: Pick<Within, 'price' | 'under' | 'minutes' |
   const over = c.price - asSaid(w.price ?? 0, w.under).price;
   const all = (['avoid', 'diet', 'price', 'minutes'] as const).filter(kind => c.breaks.includes(kind)).map(kind => {
     switch (kind) {
-      case 'avoid': return hi ? 'ismein ' + join(c.has, 'aur') + ' hai' : 'has ' + join(c.has);
+      case 'avoid':
+        if (!c.has.length) return hi ? 'iske allergens kahin likhe nahi hain' : "doesn't say which allergens it has";
+        return hi ? 'ismein ' + join(c.has, 'aur') + ' hai' : 'has ' + join(c.has);
       case 'diet':
         if (w.diet === 'eggetarian') return hi ? 'ismein meat ya fish hai' : 'has meat or fish';
         return hi ? `yeh ${w.diet === 'jain' ? 'Jain' : 'vegetarian'} nahi hai` : `isn't ${w.diet === 'jain' ? 'marked Jain' : 'vegetarian'}`;

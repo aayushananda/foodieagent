@@ -1,7 +1,7 @@
 import type { Dish, TwiggyApp } from '../types.ts';
 import { TABLE } from '../data/pictures.ts';
 import type { Layout } from '../lib/layout.ts';
-import { fixLabel, together, verdict, whyNot } from '../lib/limits.ts';
+import { BLANK, fixLabel, together, verdict, whyNot } from '../lib/limits.ts';
 import { list, minutes, px, rupees } from '../lib/words.ts';
 import { DietMark } from './Dabba.tsx';
 
@@ -21,7 +21,8 @@ export function nameLines(title: string, max = 3): string[] {
   return l;
 }
 
-const labelOf = (d: Dish) => (d.allergens.length ? `The label lists ${list(d.allergens)}` : 'The label lists no allergens');
+const labelOf = (d: Dish) =>
+  d.allergens.includes(BLANK) ? "The kitchen hasn't listed its allergens" : d.allergens.length ? `The label lists ${list(d.allergens)}` : 'The label lists no allergens';
 /** How many extra lines a long kitchen name and a long label will take. */
 export const longLines = (d: Dish, phone: boolean) => {
   const fits = phone ? 44 : 54;

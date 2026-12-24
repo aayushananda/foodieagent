@@ -13,7 +13,7 @@ import { SHEET_FIRST, useCovered } from './lib/useCovered.ts';
 import { EXAMPLES, useExample } from './lib/useExample.ts';
 import { useLast } from './lib/useLast.ts';
 import { useSlots, type Wanted } from './lib/useSlots.ts';
-import { sentence, shortName } from './lib/words.ts';
+import { heading, pieces, shortName } from './lib/words.ts';
 import { Beside } from './parts/Beside.tsx';
 import { BillPaper } from './parts/BillPaper.tsx';
 import { AccountCard, accountCardHeight, LimitsCard, limitsCardHeight, onlyNow } from './parts/Cards.tsx';
@@ -222,7 +222,7 @@ export function TwiggyTable({ app: live, back = true }: Props) {
     w: stage.w,
     h: stage.h,
     scene,
-    words: sentence(inForce, app, app.kitchen),
+    words: pieces(heading(inForce, app.wish, app.kitchen)),
     addLink: edit.canAdd,
     chips: edit.slider ? [] : edit.choices.map((c) => c.label),
     shut: onGrid.map((_, n) => lids[slots.findIndex((s) => s.role.at === 'grid' && s.role.n === n)] ?? true),

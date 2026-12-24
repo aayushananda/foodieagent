@@ -4,10 +4,10 @@ import { CITIES, cityOf } from '../table/data/cities.ts';
 import { pictureFor } from '../table/data/pictures.ts';
 import { stepFor, TOOLS, type Tool } from '../table/data/tools.ts';
 import { rank } from '../table/lib/answers.ts';
-import { whyNot } from '../table/lib/limits.ts';
-import { clockTime, dietWord, list, rupees, upTo } from '../table/lib/words.ts';
+import { BLANK, whyNot } from '../table/lib/limits.ts';
+import { clockTime, heading, list, rupees } from '../table/lib/words.ts';
 import { goesBy } from '../../../src/names.ts';
-import { join, wishFor, type Wish } from '../../../src/why.ts';
+import { searchArgs, settled, wanted, type Sort } from '../../../src/wants.ts';
 import type { Answer, Asked, Laid, Person, Receipt, Topic, Tray } from './api.ts';
 
 /** The screens know a kitchen by its name. Two kitchens are only the same when their ids are. */
@@ -79,35 +79,25 @@ export const savedTo = (l: Limits) => ({
 
 export const cityNamed = (name: string) => (CITIES.find((c) => c.name === name) ?? CITIES[0]!).id;
 
-/** The dishes they asked for by name. Any of these will do. */
-export const namesIn = (t: Topic) => t.parts?.map((part) => part.name) ?? t.any ?? (t.query ? [t.query] : []);
-const isMild = (t: Topic) => t.max_spice !== undefined && t.max_spice < spicy;
-/** What they asked for, for a sentence about it. */
-export const wishIn = (t: Topic, taste: Limits['taste']): Wish =>
-  wishFor({ names: namesIn(t), cuisine: t.cuisine, taste: taste ?? (isMild(t) ? 'mild' : (t.min_spice ?? 0) >= spicy ? 'spicy' : null) });
-/** The same for the heading. A long list is cut short, because it has to fit on one line of a phone. */
-export function headingOf(t: Topic): { wish: string | null; mild: boolean } {
-  const parts = t.parts?.map((part) => (part.quantity > 1 ? `${part.quantity} ` : '') + part.name);
-  const names = parts ? join(parts) : join(namesIn(t), 'or');
-  // Sweets are a taste on this table. They are only here when the food has to be spicy as well.
-  const wish = names || (t.cuisine === 'Desserts' ? 'sweets' : t.cuisine ? wishFor({ cuisine: t.cuisine }).any : '');
-  return { wish: wish ? (wish.length > 26 ? `${wish.slice(0, 25).trimEnd()}…` : wish) : null, mild: isMild(t) };
-}
 /** Whether a dish is what they asked for. The server checks this for a search, and the browser for a menu, which comes whole. */
-export function isAsked(d: TableDish, t: Topic, taste: Limits['taste']): boolean {
-  const names = namesIn(t);
-  return (!names.length || names.some((name) => goesBy(d.name, name))) && (!t.cuisine || d.cuisine === t.cuisine) &&
-    (!taste || d.taste.includes(taste)) && d.spice >= (t.min_spice ?? 0) && d.spice <= (t.max_spice ?? 5);
+export function isAsked(topic: Topic, taste: Limits['taste']): (d: TableDish) => boolean {
+  const fits = wanted(settled(searchArgs({ price: null, minutes: null, taste, diet: 'any', avoid: [] }, topic)));
+  return (d) =>
+    (!topic.query || goesBy(d.name, topic.query)) &&
+    fits({
+      dish_name: d.name, restaurant_name: d.kitchen, cuisine: d.cuisine, veg_type: d.mark, jain_friendly: d.jain, allergens: d.allergens.map(unlabelled),
+      total_inr: d.price * (topic.quantity ?? 1), eta_minutes: d.minutes, spice_level: d.spice, dish_rating: d.rating ?? 0,
+    });
 }
 
 /**
  * The dishes in the order they should be shown, six at a time. The server decides who shares a table. Inside a table the best
  * fit stands first. A whole menu is put in order here.
  */
-export function arrange(dishes: TableDish[], limits: Limits, whole: boolean): TableDish[] {
-  if (whole) return rank(dishes, limits);
+export function arrange(dishes: TableDish[], limits: Limits, whole: boolean, sort: Sort | null = null): TableDish[] {
+  if (whole) return rank(dishes, limits, sort);
   const tables: TableDish[] = [];
-  for (let at = 0; at < dishes.length; at += 6) tables.push(...rank(dishes.slice(at, at + 6), limits));
+  for (let at = 0; at < dishes.length; at += 6) tables.push(...rank(dishes.slice(at, at + 6), limits, sort));
   return tables;
 }
 
@@ -184,22 +174,15 @@ export function saidBy({ says, failure, table, away, sets }: Answer): string {
   return `${words} ${each.join(' ')}`;
 }
 
-const inWords = (l: Limits) =>
-  [
-    dietWord(l),
-    l.taste,
-    l.price != null && upTo(l.price).join(' '),
-    l.minutes != null && `within ${l.minutes} minutes`,
-    l.avoid.length > 0 && `no ${list(l.avoid, 'or')}`,
-  ].filter((s): s is string => !!s);
+/** The parts of a search. "Something of any taste" says nothing here. */
+const inWords = (l: Limits, t: Topic = {}) =>
+  heading(l, t).map((group) => group.filter((p) => p.text !== 'Something' && p.text !== 'of any taste').map((p) => p.text).join(' ')).filter(Boolean);
 
 /** The two lines that explain a search: what was asked for, and how many of the dishes on the table fit. */
 export function searchSteps(o: { city: string; limits: Limits; topic?: Topic; kitchen?: string | null; checked: number; six: Dish[] }): Step[] {
   const fit = o.six.filter((d) => !whyNot(d, o.limits)).length;
-  const { wish, mild } = headingOf(o.topic ?? {});
-  const about = [wish, mild && 'mild'].filter((s): s is string => !!s);
   return [
-    o.kitchen ? stepFor('get_menu', o.kitchen) : stepFor('search_restaurants', [o.city, ...about, ...inWords(o.limits)].join(', ')),
+    o.kitchen ? stepFor('get_menu', o.kitchen) : stepFor('search_restaurants', [o.city, ...inWords(o.limits, o.topic)].join(', ')),
     {
       icon: 'check',
       title: `Checked ${o.checked} dishes`,
@@ -268,8 +251,11 @@ export function refusal(code: string, o: { labels?: string[]; kitchen?: string; 
       return labels.length
         ? `${who(o.basket ?? { lines: [] }, labels)} lists ${list(labels)}, and you avoid that. It can't be ordered.`
         : "It lists something you avoid, so it can't be ordered.";
-    case 'MISSING_ALLERGEN_EVIDENCE':
+    case 'MISSING_ALLERGEN_EVIDENCE': {
+      const blank = o.basket?.lines.find((l) => l.dish.allergens.includes(BLANK));
+      if (blank) return `${blank.dish.name} doesn't say which allergens it has, and you avoid some. It can't be ordered.`;
       return "The labels can't rule out an allergy you told Genie about, so nothing can be ordered.";
+    }
     case 'DIET_CONFLICT':
       return "That doesn't match what you eat, so it can't be ordered.";
     case 'BUDGET_EXCEEDED':

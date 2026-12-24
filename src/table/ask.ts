@@ -20,7 +20,8 @@ import { Conversations, stale, type Session, type State } from '../genie/store.t
 import { lockProfile } from '../identity.ts';
 import { id, normalizeAllergens, type Principal } from '../profile.ts';
 import { facts, lay } from './lay.ts';
-import { active, fromState, limits, orders, searchArgs, standing, talk, topic, type Limits, type Topic } from './shapes.ts';
+import { searchArgs } from '../wants.ts';
+import { active, fromState, limits, orders, standing, talk, topic, type Limits, type Topic } from './shapes.ts';
 
 /** Words that someone typed, and what is on their table while they say them. */
 export const question = z.strictObject({
@@ -73,7 +74,7 @@ function onTheTable(state: State, version: number, input: Question, cart: Cart, 
   const next: State = {
     history: state.history, orders: live, bound: binding(cart), busy: false, language: state.language, eggOnly: limits.diet === 'eggetarian',
     ...(!fresh && { dialogue: state.dialogue, lastKitchen: kitchen ?? state.lastKitchen, focus: state.focus }),
-    filters: searchArgs({ ...limits, avoid }, topic, kitchen ?? undefined), parts: topic.parts, any: topic.any,
+    filters: searchArgs({ ...limits, avoid }, topic, kitchen ?? undefined), parts: topic.parts,
     choices: sets ? state.choices : screenDishIds.flatMap(dish => rows.filter(({ d }) => d.id === dish).map(row => facts(row, user, now, topic.quantity))),
     ...(same && { pending: state.pending, nextOffset: state.nextOffset }),
   };
@@ -265,7 +266,7 @@ export class Table {
       const order = state.pending?.kind === 'cancel' ? state.pending.order
         : (now.orders.find(order => !known.includes(order.id)) ?? (named.length === 1 ? named[0] : live[0]))?.id;
       return {
-        ...now, talk: talk(state, version), says: words, away: state.away ?? null, sets: sets(state), steps, failure, lead,
+        ...now, talk: talk(state, version), says: words, asks: [] as string[], away: state.away ?? null, sets: sets(state), steps, failure, lead,
         order: lead === 'tracking' ? order ?? null : null, limits, topic: asked.topic, kitchen: asked.kitchen,
         table: lead === 'results' ? await this.table(db, user, input, state, limits, asked.topic, meant.more) : null,
       };

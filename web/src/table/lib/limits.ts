@@ -25,12 +25,16 @@ export interface Reason {
   needs: number | null;
 }
 
+/** On a dish whose label nobody filled in. It is never free of anything. */
+export const BLANK = 'not listed';
+
 /** Everything that stands between a dish and these limits. The first reason weighs the most. */
 export function reasons(d: Dish, l: Limits): Reason[] {
   const all: Reason[] = [];
   const add = (kind: Reason['kind'], short: string, text: string, needs: number | null = null) => void all.push({ kind, short, text, needs });
   const bad = d.allergens.filter((a) => l.avoid.includes(a));
   if (bad.length) add('avoid', `Has ${bad[0]!}`, `It has ${list(bad)} on its label`);
+  else if (l.avoid.length && d.allergens.includes(BLANK)) add('avoid', 'Allergens not listed', `It doesn't say which allergens it has, and you avoid ${list(l.avoid)}`);
   if (l.diet === 'jain' && (!d.jain || d.mark !== 'veg')) add('diet', 'Not Jain', "It isn't marked Jain");
   if (l.diet === 'vegetarian' && (d.mark !== 'veg' || d.allergens.includes('egg'))) add('diet', 'Not veg', "It isn't vegetarian");
   if (l.diet === 'eggetarian' && d.mark === 'nonveg') add('diet', 'Has meat', 'It has meat or fish');
@@ -59,7 +63,7 @@ export function lidOf(all: Reason[]): [string, string] {
 
 /** The same dish for the module that finds the words. Taste is no limit, so it isn't there. */
 export const caseOf = (d: Dish, l: Limits): Case => ({
-  name: d.name, price: d.price, minutes: d.minutes, has: d.allergens.filter((a) => l.avoid.includes(a)),
+  name: d.name, price: d.price, minutes: d.minutes, has: d.allergens.filter((a) => l.avoid.includes(a)), ...(d.allergens.includes(BLANK) && { unlisted: true }),
   breaks: reasons(d, { ...l, taste: null }).map((r) => r.kind as Kind),
 });
 /** Everything that is wrong with one dish, as a sentence for its own page. */

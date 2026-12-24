@@ -13,7 +13,8 @@ import { id, inr, type Principal } from '../profile.ts';
 import { stream } from '../stream.ts';
 import { question, Table } from './ask.ts';
 import { lay } from './lay.ts';
-import { active, asked, limits, orders, searchArgs, standing, talk, topic, tray, type Limits } from './shapes.ts';
+import { searchArgs } from '../wants.ts';
+import { active, asked, limits, orders, standing, talk, topic, tray, type Limits } from './shapes.ts';
 
 const none: Limits = { price: null, minutes: null, taste: null, diet: 'any', avoid: [] };
 /** The newest version of Genie's conversation that the page knows. */

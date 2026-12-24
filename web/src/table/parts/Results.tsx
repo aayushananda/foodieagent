@@ -2,7 +2,7 @@ import { useRef, type FormEvent, type KeyboardEvent, type PointerEvent, type Rea
 import type { LimitsEdit } from './useLimitsEdit.ts';
 import type { TwiggyApp } from '../types.ts';
 import type { Layout } from '../lib/layout.ts';
-import { begins, clamp, dietWord, px, rupees, upTo } from '../lib/words.ts';
+import { clamp, cut, heading, px, rupees } from '../lib/words.ts';
 import { filled } from './Ink.tsx';
 
 interface Props {
@@ -22,64 +22,26 @@ interface Props {
 /** The ask is one sentence. Every limit in it is a word you can press, and the sums can be dragged. */
 export function Results({ className, app, at, w, edit, text, onType, onAsk, onGenie, onLimits, onEverything }: Props) {
   const { results: r, phone } = at;
-  const { limits: l } = edit;
-  const parts: ReactNode[] = [
-    <span key="taste">
-      {begins(l, app).map(({ word, is }, i) => (
-        <span key={word}>
+  const parts = heading(edit.limits, app.wish, app.kitchen).map((group) => (
+    <span key={group[0]!.is === 'extra' ? group[0]!.text : (group.at(-1)!.is ?? 'start')}>
+      {group.map(({ is, text }, i) => (
+        <span key={i}>
           {i > 0 && ' '}
-          {is ? (
-            <Word on={edit.on === is} onPress={() => edit.open(is)}>
-              {word}
-            </Word>
+          {!is ? (
+            text
+          ) : is === 'price' || is === 'minutes' ? (
+            <Sum kind={is} edit={edit}>
+              {text}
+            </Sum>
           ) : (
-            word
+            <Word on={edit.on === (is === 'extra' ? text : is)} onPress={() => edit.open(is === 'extra' ? text : is)}>
+              {cut(text)}
+            </Word>
           )}
         </span>
       ))}
-      {app.kitchen && (
-        <>
-          {' from '}
-          <Word on={edit.on === 'kitchen'} onPress={() => edit.open('kitchen')}>
-            {app.kitchen}
-          </Word>
-        </>
-      )}
-    </span>,
-  ];
-  if (l.diet !== 'any')
-    parts.push(
-      <Word key="diet" on={edit.on === 'diet'} onPress={() => edit.open('diet')}>
-        {dietWord(l)}
-      </Word>,
-    );
-  if (l.price != null)
-    parts.push(
-      <span key="price">
-        {upTo(l.price)[0]}{' '}
-        <Sum kind="price" edit={edit}>
-          {upTo(l.price)[1]}
-        </Sum>
-      </span>,
-    );
-  if (l.minutes != null)
-    parts.push(
-      <span key="minutes">
-        within{' '}
-        <Sum kind="minutes" edit={edit}>
-          {l.minutes} min
-        </Sum>
-      </span>,
-    );
-  if (l.avoid.length)
-    parts.push(
-      <span key="avoid">
-        no{' '}
-        <Word on={edit.on === 'avoid'} onPress={() => edit.open('avoid')}>
-          {l.avoid.join(' or ')}
-        </Word>
-      </span>,
-    );
+    </span>
+  ));
 
   const submit = (e: FormEvent) => {
     e.preventDefault();
@@ -87,8 +49,10 @@ export function Results({ className, app, at, w, edit, text, onType, onAsk, onGe
   };
   const { busy, looking } = app.genie;
   const offer = busy ? null : app.genie.offer;
-  const more = busy ? null : app.more;
-  const restart = busy ? null : app.restart;
+  const asks = busy ? [] : app.genie.asks;
+  // a question has to be answered first
+  const more = busy || asks.length ? null : app.more;
+  const restart = busy || asks.length ? null : app.restart;
   // an answer in words only, such as a question back, stands where the food would
   const alone = !looking && !app.dishes.length;
   const long = !busy && !alone && app.genie.says.length > (phone ? 105 : 160);
@@ -134,6 +98,11 @@ export function Results({ className, app, at, w, edit, text, onType, onAsk, onGe
               {offer.label}
             </button>
           )}
+          {asks.map((a) => (
+            <button key={a.label} type="button" className="tw-ln" onClick={a.run}>
+              {a.label}
+            </button>
+          ))}
           {more && (
             <button type="button" className="tw-ln" onClick={more}>
               More dishes
@@ -150,7 +119,7 @@ export function Results({ className, app, at, w, edit, text, onType, onAsk, onGe
             </button>
           ) : (
             <button type="button" className="tw-ln" onClick={onGenie}>
-              {phone && offer && more ? 'Steps' : long ? 'Read it all' : 'How Genie checked'}
+              {phone && ((offer && more) || asks.length) ? 'Steps' : long ? 'Read it all' : 'How Genie checked'}
             </button>
           )}
         </div>

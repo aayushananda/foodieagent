@@ -20,7 +20,7 @@ export function onlyNow(asked: Limits, mine: Limits): Now[] {
   const now: Now[] = asked.avoid
     .filter((a) => !mine.avoid.includes(a))
     .map((a) => ({ label: `No ${a}`, without: { avoid: asked.avoid.filter((other) => other !== a) } }));
-  if (STRICT[asked.diet] > STRICT[mine.diet]) now.push({ label: capital(dietWord(asked)), without: { diet: 'any' } });
+  if (STRICT[asked.diet] > STRICT[mine.diet]) now.push({ label: capital(dietWord(asked.diet)), without: { diet: 'any' } });
   if (asked.price != null && asked.price < (mine.price ?? Infinity)) now.push({ label: capital(upTo(asked.price).join(' ')), without: { price: null } });
   if (asked.minutes != null && asked.minutes < (mine.minutes ?? Infinity)) now.push({ label: `Within ${asked.minutes} min`, without: { minutes: null } });
   return now;

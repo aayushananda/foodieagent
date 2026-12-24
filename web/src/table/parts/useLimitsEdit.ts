@@ -1,7 +1,8 @@
 import { useState } from 'react';
 import type { Diet, LimitsKey, TwiggyApp } from '../types.ts';
 import { together } from '../lib/limits.ts';
-import { clamp } from '../lib/words.ts';
+import { heat } from '../../../../src/wording.ts';
+import { capital, clamp, cut, heading } from '../lib/words.ts';
 
 export type Editing = LimitsKey | 'kitchen' | 'wish' | 'add';
 export interface Choice {
@@ -18,11 +19,15 @@ export const DIETS: [string, Diet][] = [
 
 /** Which limit is being changed on the results page, and how. The standing limits can never be exceeded from here. */
 export function useLimitsEdit(app: TwiggyApp, zoom: number, openCard: () => void) {
-  const [chosen, open] = useState<Editing>('price');
+  /** One of the limits, or the text of any other piece of the heading. */
+  const [chosen, open] = useState<Editing | (string & {})>('price');
   const { mine, limits: ask } = app;
   const limits = together(mine, ask);
-  const chips =
-    (chosen === 'kitchen' && !!app.kitchen) || (chosen === 'wish' && !!app.wish) || chosen === 'taste' || chosen === 'diet' || chosen === 'avoid' || chosen === 'add';
+  const pieces = heading(limits, app.wish).flat();
+  const wish = chosen === 'wish' && pieces.find((p) => p.is === 'wish');
+  const extra = pieces.find((p) => p.is === 'extra' && p.text === chosen);
+  const mild = limits.taste ? null : heat(app.wish.ranges?.spice_level);
+  const chips = (chosen === 'kitchen' && !!app.kitchen) || !!wish || !!extra || chosen === 'taste' || chosen === 'diet' || chosen === 'avoid' || chosen === 'add';
   const slider: 'price' | 'minutes' | null = chips
     ? null
     : chosen === 'minutes' && limits.minutes != null
@@ -45,17 +50,22 @@ export function useLimitsEdit(app: TwiggyApp, zoom: number, openCard: () => void
       { label: `Only ${app.kitchen}`, on: true, pick: () => undefined },
       { label: 'Every kitchen', on: false, pick: () => (app.openKitchen(null), open('price')) },
     );
-  if (chosen === 'wish' && app.wish)
+  if (wish)
     choices.push(
-      { label: `Only ${app.wish}`, on: true, pick: () => undefined },
-      { label: 'Any dish', on: false, pick: () => (app.anyDish(), open('price')) },
+      { label: cut(`Only ${wish.text.slice(0, 1).toLowerCase()}${wish.text.slice(1)}`), on: true, pick: () => undefined },
+      { label: 'Any dish', on: false, pick: () => (app.look(wish.left!), open('price')) },
+    );
+  if (extra)
+    choices.push(
+      { label: cut(capital(extra.text)), on: true, pick: () => undefined },
+      { label: 'Remove this', on: false, pick: () => (app.look(extra.left!), open('price')) },
     );
   if (chosen === 'taste')
     choices.push(
       { label: 'Spicy', on: limits.taste === 'spicy', pick: () => app.setLimit({ taste: 'spicy' }) },
       { label: 'Sweet', on: limits.taste === 'sweet', pick: () => app.setLimit({ taste: 'sweet' }) },
-      ...(app.mild && !limits.taste ? [{ label: 'Mild', on: true, pick: () => undefined }] : []),
-      { label: 'Any taste', on: !limits.taste && !app.mild, pick: () => app.setLimit({ taste: null }) },
+      ...(mild ? [{ label: capital(mild), on: true, pick: () => undefined }] : []),
+      { label: 'Any taste', on: !limits.taste && !mild, pick: () => app.setLimit({ taste: null }) },
     );
   if (chosen === 'diet')
     for (const [label, diet] of DIETS)

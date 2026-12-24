@@ -2,8 +2,7 @@ import { useEffect, useMemo, useState, useSyncExternalStore } from 'react';
 import type { Field, Note, TwiggyApp } from './table/types.ts';
 import { guess } from './table/lib/guess.ts';
 import { createTwiggy } from './twiggy/actions.ts';
-import { headingOf } from './twiggy/convert.ts';
-import { besideOf, billOf, clashOf, dishesOf, orderOf, phaseOf, SLEEPY, speech } from './twiggy/state.ts';
+import { besideOf, billOf, clashOf, dishesOf, orderOf, phaseOf, SLEEPY, speech, type Button } from './twiggy/state.ts';
 
 const EMAIL: Field = { name: 'email', label: 'Email', type: 'email', autoComplete: 'email' };
 const FIELDS: Record<'in' | 'up', Field[]> = {
@@ -28,11 +27,11 @@ export function useTwiggy(): TwiggyApp {
   const opening = s.scene === 'opening';
   const waiting = !found && !!s.busy;
   const dishes = useMemo(() => dishesOf(s), [opening, waiting, city, found]);
-  const { says, offer } = useMemo(() => {
-    const { says, offer } = speech(s, dishes);
-    return { says, offer: offer && { label: offer.label, run: () => act(offer.act), ...(offer.act.do === 'limits' && { opens: 'limits' as const }) } };
+  const said = useMemo(() => {
+    const { says, offer, asks } = speech(s, dishes);
+    const button = ({ label, act: what }: Button) => ({ label, run: () => act(what), ...(what.do === 'limits' && { opens: 'limits' as const }) });
+    return { says, offer: offer && button(offer), asks: asks.map(button) };
   }, [dishes, found, limits, topic, mine, city, act]);
-  const heading = useMemo(() => headingOf(topic), [topic]);
   const left = !!found && (found.more || found.dishes.length > (found.page + 1) * 6);
   const phase = phaseOf(s);
   const bill = useMemo(() => billOf(s, phase), [phase, basket, wishes, placed]);
@@ -51,10 +50,10 @@ export function useTwiggy(): TwiggyApp {
     ...does,
     scene: s.scene, person, account, city, dishes, limits, mine, bill, goesWith, note,
     allergens: s.allergens,
-    genie: { busy: s.busy, looking: s.looking, says, offer, turns: s.turns },
+    genie: { busy: s.busy, looking: s.looking, ...said, turns: s.turns },
     guess: (text) => guess(text, s.allergens),
     kitchen: found?.kitchen?.name ?? null,
-    ...heading,
+    wish: topic,
     more: left ? more : null,
     restart: found?.page && !left ? restart : null,
     dish: s.dish,

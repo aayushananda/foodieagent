@@ -9,8 +9,6 @@ export type Bound = { cart_id: string; revision: number; profile_revision: numbe
 export type Guard = {
   eggOnly?: boolean; exclusions?: string[]; catalog?: boolean;
   rankByDish?: boolean;
-  /** Genie looks for any of these dishes at once. The words it uses for them are the customer's own. */
-  names?: string[];
   /** The query is the name of a kitchen, because no dish goes by it. */
   kitchens?: boolean;
   /** Say in Hinglish why nothing fits. */

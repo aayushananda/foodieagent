@@ -29,9 +29,12 @@ export function plainWords(text: string) {
 /** The dish without its size: "Rasmalai (Large)" is Rasmalai. */
 export const kindOf = (name: string) => name.replace(/(\s*\([^)]*\))+\s*$/, '');
 
+const dishes = new Map<string, string>();
 /** Whether a dish goes by these words. "Veg biryani" is a Veg Dum Biryani as well, and "dosas" are dosas. */
 export function goesBy(name: string, asked: string) {
-  const dish = plainWords(name);
+  // The catalogue has few names, and every search goes through all of them.
+  const dish = dishes.get(name) ?? plainWords(name);
+  dishes.set(name, dish);
   const words = plainWords(asked);
   if (!words || dish.includes(words)) return !!words;
   const parts = dish.split(' ');

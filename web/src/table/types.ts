@@ -4,6 +4,7 @@
  * <TwiggyTable app={...} /> takes one object of this shape. `demo/useDemo.ts` fills it with sample data.
  * To go live, write one hook that fills it from the real server. The screens themselves shouldn't change.
  */
+import type { Topic } from '../../../src/wants.ts';
 import type { Picture } from './data/pictures.ts';
 
 export type Scene = 'opening' | 'results' | 'dish' | 'bill' | 'tracking';
@@ -145,9 +146,10 @@ export interface TwiggyApp {
 
   /**
    * `busy` is the step Genie is on, in plain words. `looking` is true while a search or a menu is loading, and every lid stays
-   * shut until it is false. A question that only gets words back never sets it. `turns` has the newest first.
+   * shut until it is false. A question that only gets words back never sets it. `asks` are the answers to a question of Genie's
+   * own, such as "With dairy" and "Without dairy". `turns` has the newest first.
    */
-  genie: { busy: string | null; looking: boolean; says: string; offer: Offer | null; turns: Turn[] };
+  genie: { busy: string | null; looking: boolean; says: string; offer: Offer | null; asks: Offer[]; turns: Turn[] };
   ask: (text: string) => void;
   /** A quick guess at the limits in half-typed text. Only moves lids on the opening. Never used to order. */
   guess: (text: string) => Partial<Limits>;
@@ -164,12 +166,10 @@ export interface TwiggyApp {
   kitchen: string | null;
   /** Opens a kitchen's whole menu on the results page (get_menu), or goes back to every kitchen with null. */
   openKitchen: (name: string | null) => void;
-  /** What they asked for by name, such as "biryani" or "Chinese food". Every dish on the table is one, or it isn't there. */
-  wish: string | null;
-  /** They asked for something mild. */
-  mild: boolean;
-  /** Any dish will do again. Their limits stay. */
-  anyDish: () => void;
+  /** What they asked for that is no limit, such as "biryani", "with dairy" or "cheapest first". Every dish on the table is that, or it isn't there. */
+  wish: Topic;
+  /** Looks again for something else. Their limits stay. */
+  look: (wish: Topic) => void;
   /** Swaps in the next six, or null when there are no more. */
   more: (() => void) | null;
   /** Goes back to the first six. Null until there are no more. */

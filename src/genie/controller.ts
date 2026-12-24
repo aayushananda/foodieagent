@@ -230,7 +230,7 @@ export class Controller {
         return pick('These come from one kitchen each. Which set would you like?', 'Har set ek hi kitchen se hai. Kaunsa chahiye?');
       }
       const { query, ...rest } = search;
-      const args: SearchInput = { ...(any ? rest : search), limit: pageSize, ...(offset && { offset }) };
+      const args: SearchInput = { ...(any ? { ...rest, with_any: any } : search), limit: pageSize, ...(offset && { offset }) };
       let proposed = args;
       // A repeat page or an accepted cheaper search already has verified parameters.
       // On outages, the same read-only filters still go through the commerce guard.
@@ -243,7 +243,7 @@ export class Controller {
           notice = away(error.code);
         }
       }
-      const result = await api.call('search_restaurants', proposed, { bound: binding(cart), rankByDish: labelled || !!any, ...(any && { names: any }), ...(hi && { hi }) });
+      const result = await api.call('search_restaurants', proposed, { bound: binding(cart), rankByDish: labelled || !!any, ...(hi && { hi }) });
       next.choices = result.matches;
       next.nextOffset = result.next_offset;
       if (result.nothing_fits) {

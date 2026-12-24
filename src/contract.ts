@@ -42,6 +42,14 @@ const match = item.extend(kitchen);
 export const searchOutput = z.strictObject({
   currency, coverage: z.enum(['complete', 'partial', 'limited_evidence']),
   total_matches: count, next_offset: count.nullable(), matches: z.array(match),
+  // Read-only facts remain distinct from orderable matches, even after closing.
+  catalog: z.strictObject({
+    local_time: z.string(),
+    kitchens: z.array(z.strictObject({
+      restaurant_id: id, restaurant_name: id, open_hours: id, enabled: z.boolean(), is_open: z.boolean(),
+    })),
+    labels: z.array(z.strictObject({ dish_name: id, allergens: z.array(id), price_inr: inr, restaurant_id: id })),
+  }).optional(),
 });
 export type SearchOutput = z.infer<typeof searchOutput>;
 const menuOutput = z.strictObject({

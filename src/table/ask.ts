@@ -10,7 +10,6 @@ import type { Cart, ToolName } from '../contract.ts';
 import { transaction } from '../db.ts';
 import { Problem } from '../errors.ts';
 import { actionPolicy } from '../genie/actions.ts';
-import { attempts } from '../genie/allowance.ts';
 import type { Hooks } from '../genie/client.ts';
 import { Controller } from '../genie/controller.ts';
 import { binding, current, parseIntent } from '../genie/intent.ts';
@@ -109,12 +108,8 @@ export class Table {
 
   private why(error: unknown): Failure {
     if (this.provider === disabled) return 'off';
-    if (!(error instanceof Problem && error.message === 'Pilot allowance unavailable.')) return 'silent';
-    try {
-      return attempts().some(entry => (entry.retryAt ?? 0) > Date.now()) ? 'paused' : 'used-up';
-    } catch {
-      return 'used-up';
-    }
+    const code = error instanceof Problem ? error.code : '';
+    return code === 'GENIE_DAILY' ? 'used-up' : code === 'GENIE_BUSY' ? 'paused' : 'silent';
   }
 
   async ask(session: Session, user: Principal, port: number, input: Question, send: Send, closed: AbortSignal) {

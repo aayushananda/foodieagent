@@ -129,14 +129,25 @@ test('without Genie, or when Genie has said enough today, only words are missing
   let error: Error = new Error('timeout');
   const broken: Provider = { label: 'Broken', async propose() { throw error; } };
   const { app } = await open(t, { provider: broken });
-  const { limits, ...said } = (await app.ask('something spicy under 300 without dairy', { fresh: true })).answer;
-  // Nothing was searched, so only the allergy is kept.
-  assert.deepEqual([said.failure, said.lead, said.table, limits], ['silent', null, null, { ...nothing, avoid: ['dairy'] }]);
-  error = new Problem('PROVIDER_UNAVAILABLE', 'Pilot allowance unavailable.');
-  assert.equal((await app.ask('dosa')).answer.failure, 'used-up');
+  // Genie looks for dishes by itself when its model is away. The limits and the allergy still hold.
+  const found = (await app.ask('something spicy under 300 without dairy', { fresh: true })).answer;
+  assert.deepEqual([found.lead, found.limits], ['results', { ...nothing, price: 300, taste: 'spicy', avoid: ['dairy'] }]);
+  const spicy = six(found.table!);
+  assert.ok(spicy.length === 6 && spicy.every(d => d.price <= 300 && d.spice >= 3 && !d.allergens.includes('dairy')));
+  // Anything that would change the order needs the model, and doesn't happen without it.
+  const add = async () => {
+    const { answer } = await app.ask('add the first one', { limits: found.limits, topic: found.topic, shown: spicy.map(d => d.id) });
+    assert.deepEqual([answer.lead, answer.table, answer.limits, answer.cart.lines], [null, null, found.limits, []]);
+    return answer.failure;
+  };
+  assert.equal(await add(), 'silent');
+  error = new Problem('GENIE_BUSY', 'Genie is busy right now.', 429);
+  assert.equal(await add(), 'paused');
+  error = new Problem('GENIE_DAILY', 'Genie has reached its limit for today.', 429);
+  assert.equal(await add(), 'used-up');
 
   const off = await open(t, { provider: disabled });
-  assert.equal((await off.app.ask('dosa')).answer.failure, 'off');
+  assert.equal((await off.app.ask('dosa')).answer.lead, 'results');
   const { dishes } = await off.app.search();
   await off.app.order(dishes[0]!.id, 1);
   const placed = await off.app.place((await off.app.review()).review);

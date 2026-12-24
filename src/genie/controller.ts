@@ -3,12 +3,15 @@ import { allergen } from '../catalog.ts';
 import { Problem } from '../errors.ts';
 import type { Principal } from '../profile.ts';
 import { Gateway, type Progress, type Hooks } from './client.ts';
-import { actionPolicy, unverified } from './actions.ts';
+import { note } from './metrics.ts';
+import { command, decide, redact, turnAllowance, type Facts } from './planner.ts';
+import { clarify, execute, hinglish } from './model-actions.ts';
+import { approval, actionPolicy, unverified } from './actions.ts';
 import { answerLabels, blocked } from './labels.ts';
 import { binding, cap, current, limits, parseIntent } from './intent.ts';
 import { proposal, type Provider } from './provider.ts';
 import { resolveRestaurant, suggestions } from './baskets.ts';
-import { Conversations, stale, type Session, type State, type Write, type Result } from './store.ts';
+import { Conversations, stale, type Session, type State, type Pending, type Write, type Result } from './store.ts';
 
 type Event = { version: number; id: string; text: string };
 const rupees = (amount: number) => '₹' + Number(amount.toFixed(2)).toLocaleString('en-IN');
@@ -151,16 +154,28 @@ export class Controller {
     if (thread.version !== event.version) throw stale();
     const previous = thread.state;
     const rules = actionPolicy(event.text, previous);
-    const intent = parseIntent(event.text, previous);
-    const inspect = rules.labelQuestion || intent.track;
+    const model = this.provider.mode === 'model';
+    const claim = model ? turnAllowance(this.provider) : undefined;
+    const planned = model && !command(event.text);
+    // Natural-language messages bypass the sentence parser entirely in model mode.
+    const intent = parseIntent(planned ? '' : event.text, previous);
+    const inspect = planned || rules.labelQuestion || intent.track;
     const filters = inspect ? { ...previous.filters } : intent.filters;
+    if (planned && rules.clear) rules.avoid = previous.filters?.exclude_allergens ?? [];
+    if (planned) {
+      delete filters.restaurant_id;
+      if (/\b(?:veg|vegetarian|no meat)\b/i.test(event.text) && !/non[ -]?veg/i.test(event.text)) filters.veg_only = true;
+      if (/\bjain\b/i.test(event.text)) filters.jain_only = true;
+    }
     if (rules.avoid.length) filters.exclude_allergens = rules.avoid;
     else delete filters.exclude_allergens;
     const changed = rules.changed || intent.changed;
     // Persist retirement before planning, even on denial, transport failure or model timeout.
     const next: State = { history: previous.history, orders: previous.orders, filters,
-      parts: inspect ? previous.parts : intent.parts, busy: true, approved: rules.approved, saveLabels: rules.saveLabels };
-    if (!intent.fresh && (previous.unresolvedRestaurant || (!inspect && intent.restaurants.length))) {
+      parts: inspect ? previous.parts : intent.parts, busy: true,
+      lastKitchen: previous.lastKitchen, dialogue: previous.dialogue,
+      approved: planned ? undefined : rules.approved, saveLabels: planned ? undefined : rules.saveLabels };
+    if (!model && !intent.fresh && (previous.unresolvedRestaurant || (!inspect && intent.restaurants.length))) {
       next.unresolvedRestaurant = true;
       delete filters.restaurant_id;
     }
@@ -172,6 +187,7 @@ export class Controller {
     let edited = false;
     let requestLabel = 'Check my meal options';
     let requested = 1;
+    let notice = '';
 
     async function mutate<N extends Write['name']>(name: N, args: Record<string, unknown>): Promise<Result<N>> {
       next.writing = { name, args };
@@ -197,27 +213,43 @@ export class Controller {
     }
 
     const review = async (direct = false) => {
+      if (direct) note({ kind: 'review' });
       const args = limits(filters);
-      const proposed = direct ? args : await proposal(api, this.provider, owner, 'preview_order', args);
+      const proposed = direct || model ? args : await proposal(api, this.provider, owner, 'preview_order', args);
       const quote = await api.call('preview_order', proposed, { bound: binding(cart),
         min_spice: filters.min_spice, max_spice: filters.max_spice });
+      note({ result: 'review' });
       next.pending = { kind: 'approve', quote };
       next.bound = binding(quote);
       return 'Review ' + terms(quote) + '. ' + rupees(effectiveCap - quote.total_inr) + ' left. Reply yes to place this order.';
     };
     const unavailableKitchen = 'I couldn’t verify one eligible open restaurant with that name. Which exact kitchen should I check? Say “new search” to consider other restaurants.';
     const find = async (search: SearchInput, combinationOffset = 0) => {
+      note({ kind: 'search' });
       if (next.unresolvedRestaurant) return unavailableKitchen;
       if (next.parts && (next.parts.length > 3 || next.parts.some(p => p.quantity < 1 || p.quantity > 99))) {
         return 'Which one to three dishes and quantities between 1 and 99 should I check?';
       }
       const args = { ...search, limit: next.parts ? 50 : 3 };
-      const proposed = await proposal(api, this.provider, owner, 'search_restaurants', args);
+      let proposed: SearchInput = args;
+      // A repeat page or an accepted cheaper search already has verified parameters.
+      // On outages, the same read-only filters still go through the commerce guard.
+      if (!model && !intent.more && !rules.cheaper) {
+        try {
+          proposed = await proposal(api, this.provider, owner, 'search_restaurants', args);
+        } catch (error) {
+          if (!(error instanceof Problem) || !['GENIE_BUSY','GENIE_DAILY','PROVIDER_UNAVAILABLE'].includes(error.code)) throw error;
+          note({ fallback: error.code === 'GENIE_DAILY' ? 'daily' : error.code === 'GENIE_BUSY' ? 'busy' : 'unavailable' });
+          notice = error.code === 'GENIE_DAILY' ? 'Genie has reached its limit for today. ' : 'Genie is busy right now. ';
+          notice += 'You can still browse and order from the menu. ';
+        }
+      }
       const result = await suggestions(api, cart, proposed, next.parts, (user.budget_paise ?? Infinity) / 100, rupees);
       const end = combinationOffset + 3;
       next.choices = result.choices.slice(combinationOffset, end);
       next.nextOffset = next.parts ? (end < result.choices.length ? end : null) : result.nextOffset;
       if (!next.choices.length) {
+        note({ result: 'no_matches' });
         if (result.limited) return 'The recorded labels cannot verify your restrictions.';
         if (result.alternative) return result.alternative;
         if (search.restaurant_id) return 'No matching meal at that restaurant. Say “new search” to consider other restaurants.';
@@ -225,6 +257,63 @@ export class Controller {
       }
       return next.choices.length === 1 ? 'I found one option. Select it to review the total.' :
         'Here are ' + next.choices.length + ' options. Which would you like?';
+    };
+
+    const place = async (pending: Extract<Pending, { quote: unknown }>) => {
+      note({ kind: 'confirm' });
+      next.approved = approval(pending);
+      const { quote } = pending;
+      requestLabel = pending.kind === 'extra' ? 'Reconfirm ' + rupees(quote.total_inr) : 'Place this order';
+      try {
+        const ids = model ? previous.orders ?? [] : (await receipts(api, previous.orders)).filter(active).map(o => o.id);
+        const receipt = await mutate('place_order', next.approved.args);
+        note({ result: 'placed' });
+        next.orders = [...ids, receipt.order_id];
+        if (model) {
+          // Price limits apply to this purchase. Chat allergies survive it.
+          delete filters.max_price_inr;
+          delete filters.under_inr;
+        }
+        return 'Order placed for ' + rupees(receipt.total_inr) + '. Your receipt is ready.';
+      } catch (error) {
+        if (error instanceof Problem && error.code === 'EXTRA_CONFIRMATION_REQUIRED' &&
+            typeof error.details.challenge_id === 'string' && error.details.total_inr === quote.total_inr) {
+          note({ result: 'review' });
+          next.pending = { kind: 'extra', quote, challenge: error.details.challenge_id };
+          return 'No purchase yet. Confirm the exact total of ' + rupees(quote.total_inr) + ' again?';
+        }
+        throw error;
+      }
+    };
+
+    const applyEdit = async (edit: Edit) => {
+      note({ kind: edit.operation === 'set' ? 'quantity' : edit.operation ?? 'add' });
+      requested = edit.quantity ?? 1;
+      if (requested > 99 || requested < 1) return 'Choose between 1 and 99 portions.';
+      if (model && edit.dish_id) {
+        const selected = previous.choices?.find(d => d.dish_id === edit.dish_id);
+        if (!selected) throw new Problem('STALE_CART', 'Check the basket.');
+        const menu = await api.call('get_menu', { restaurant_id: selected.restaurant_id }, { bound: binding(cart) });
+        const currentMeal = menu.dishes.find(d => d.dish_id === selected.dish_id);
+        if (!currentMeal || currentMeal.price_inr !== selected.price_inr || currentMeal.dish_name !== selected.dish_name) {
+          delete next.choices;
+          throw new Problem('TERMS_CHANGED', 'Refresh the menu.');
+        }
+      }
+      const { line_id, ...safe } = edit;
+      const proposed = model ? safe : await proposal(api, this.provider, owner, 'add_to_cart', safe);
+      const before = cart.total_inr;
+      cart = await mutate('add_to_cart', { ...proposed, ...(line_id && { line_id }),
+        cart_id: cart.cart_id, expected_revision: cart.revision, operation_id: event.id });
+      edited = true;
+      delete next.choices;
+      next.bound = binding(cart);
+      await save();
+      stream.basket(visible(cart));
+      if (!cart.lines.length) return 'Removed. Your basket is empty.';
+      const delta = cart.total_inr - before;
+      const diff = before && delta ? difference(delta) + '. ' : '';
+      return diff + await review();
     };
 
     const run = async () => {
@@ -236,13 +325,66 @@ export class Controller {
       const line = intent.lineIndex !== undefined ? cart.lines[intent.lineIndex] :
         cart.lines.length === 1 ? cart.lines[0] : undefined;
       const t = intent.text;
+      if (pending?.kind === 'lift' && !planned && /^(yes|haan|han)$/.test(t)) {
+        note({ kind: 'allergy' });
+        if (pending.labels.some(label => user.allergens.includes(label))) return 'Change saved allergies in Preferences.';
+        filters.exclude_allergens = rules.avoid.filter(label => !pending.labels.includes(label));
+        next.choices = choices;
+        return hinglish(t) ? 'Chat ka restriction hata diya.' : 'Removed the chat exclusion for ' + pending.labels.join(', ') + '.';
+      }
+      if (planned && claim) {
+        const hi = hinglish(event.text);
+        const { catalog } = await api.call('search_restaurants', { limit: 1 }, { catalog: true, bound: binding(cart) });
+        if (!catalog) throw new Problem('MISSING_CATALOG', 'Missing catalog evidence.');
+        const orders: Facts['orders'] = [];
+        for (const order_id of previous.orders ?? []) orders.push(await api.call('track_order', { order_id }));
+        const facts = { user, previous, cart, filters, choices, orders, pending, catalog, text: event.text };
+        next.choices = choices;
+        let reason: string | undefined;
+        for (let attempt = 0; attempt < 2; attempt++) {
+          try {
+            const call = await decide(this.provider, facts, claim, reason);
+            requestLabel = 'Check my request';
+            return await execute(call, facts, next, api, {
+              find, review: () => review(true), edit: applyEdit, place,
+            });
+          } catch (error) {
+            // Replanning is forbidden after a commit or when a write may have landed.
+            if (edited || next.writing || (error instanceof Problem &&
+                ['STALE_TURN','STALE_CART','STALE_PREVIEW','EXPIRED_CONFIRMATION','TERMS_CHANGED'].includes(error.code))) throw error;
+            reason = error instanceof Problem ? error.code : 'INVALID_CALL';
+            delete next.approved;
+            if (['GENIE_DAILY','GENIE_BUSY','PROVIDER_UNAVAILABLE'].includes(reason)) {
+              note({ fallback: reason === 'GENIE_DAILY' ? 'daily' : reason === 'GENIE_BUSY' ? 'busy' : 'unavailable' });
+              notice = reason === 'GENIE_DAILY' ? 'Genie has reached its limit for today. ' : 'Genie is busy right now. ';
+              const fallback = parseIntent(event.text, previous);
+              if (fallback.search && !fallback.edit && !rules.labelQuestion) {
+                const { restaurant_id, exclude_allergens, ...search } = fallback.filters;
+                Object.assign(filters, search);
+                return find(filters);
+              }
+              return hi ? 'Menu aur basket abhi bhi available hain.' : 'You can still use the menu and basket.';
+            }
+            if (reason === 'CONTEXT_LIMIT' || reason === 'REQUEST_LIMIT') break;
+          }
+        }
+        note({ result: 'blocked' });
+        if (reason === 'WHICH_DISH' || reason === 'AMBIGUOUS_TARGET' || reason === 'WRONG_DISH') {
+          return hi ? 'Kaunsi dish chahiye?' : 'Which dish do you mean?';
+        }
+        if (reason === 'WHICH_ORDER' || reason === 'WRONG_ORDER') return hi ? 'Kaunsa order?' : 'Which order do you mean?';
+        if (reason === 'WHICH_KITCHEN') return hi ? 'Kaunsa kitchen?' : 'Which kitchen do you mean?';
+        return clarify(hi);
+      }
       if (rules.labelQuestion) {
         requestLabel = 'Check the recorded allergens';
+        note({ kind: 'allergy' });
         next.choices = choices;
         return answerLabels(api, cart, choices, rules.labels, t, intent.name, intent.index);
       }
       if (valid && pending?.kind === 'save' && rules.saveLabels) {
         requestLabel = 'Save these allergies to my profile';
+        note({ kind: 'allergy' });
         const saved = await this.store.saveAllergens(session, version, previous.bound!);
         cart = await api.call('view_cart');
         next.bound = binding(cart);
@@ -257,6 +399,7 @@ export class Controller {
       if (intent.fresh) return 'Search preferences reset. Your profile and allergen exclusions still apply.';
       if (intent.track && !intent.cancel) {
         requestLabel = 'Track my orders';
+        note({ kind: 'track' });
         next.choices = choices;
         const orders = await receipts(api, previous.orders);
         next.orders = orders.filter((o, i) => active(o) || i === orders.length - 1).map(o => o.id);
@@ -268,6 +411,7 @@ export class Controller {
       }
       if (intent.restaurants.length) {
         requestLabel = 'Check the requested restaurant';
+        note({ kind: 'search' });
         if (intent.restaurants.length !== 1) return 'Which single restaurant should I check?';
         const id = await resolveRestaurant(api, cart, intent.restaurants[0]!, filters);
         if (!id) return unavailableKitchen;
@@ -311,6 +455,7 @@ export class Controller {
       }
       if (rules.affirmative && !intent.edit) {
         requestLabel = 'Yes';
+        note({ kind: 'confirm' });
         if (!pending) return 'No active approval. Ask for a preview to review your basket.';
         if (rules.cheaper && pending.kind === 'cheaper') {
           requestLabel = 'Find cheaper portions';
@@ -319,28 +464,17 @@ export class Controller {
         }
         if (pending.kind === 'cancel' && rules.approved?.name === 'cancel_order') {
           requestLabel = 'Confirm cancellation';
+          note({ kind: 'cancel' });
           const cancelled = await mutate('cancel_order', rules.approved.args);
+          note({ result: cancelled.status === 'CANCELLED' ? 'cancelled' : 'blocked' });
           return cancelled.status === 'CANCELLED' ? 'Your order was cancelled.' : 'Check the current order status.';
         }
         if (!('quote' in pending) || rules.approved?.name !== 'place_order') return 'What would you like to do next?';
-        const { quote } = pending;
-        requestLabel = pending.kind === 'extra' ? 'Reconfirm ' + rupees(quote.total_inr) : 'Place this order';
-        try {
-          const live = (await receipts(api, previous.orders)).filter(active);
-          const receipt = await mutate('place_order', rules.approved.args);
-          next.orders = [...live.map(o => o.id), receipt.order_id];
-          return 'Order placed for ' + rupees(receipt.total_inr) + '. Your receipt is ready.';
-        } catch (error) {
-          if (error instanceof Problem && error.code === 'EXTRA_CONFIRMATION_REQUIRED' &&
-              typeof error.details.challenge_id === 'string' && error.details.total_inr === quote.total_inr) {
-            next.pending = { kind: 'extra', quote, challenge: error.details.challenge_id };
-            return 'No purchase yet. Confirm the exact total of ' + rupees(quote.total_inr) + ' again?';
-          }
-          throw error;
-        }
+        return place(pending);
       }
       if (intent.cancel) {
         requestLabel = 'Check cancellation';
+        note({ kind: 'cancel' });
         const selected = previous.orders?.find(id => t === 'cancel order ' + id);
         if (!selected && !/^cancel (?:my |the |this |last |my last )?order$/.test(t)) {
           return 'Do you mean dismiss the preview or cancel a placed order?';
@@ -392,6 +526,7 @@ export class Controller {
       const replace = /swap|replace|switch/.test(t) || !!clarified?.replace;
       const remove = /remove/.test(t);
       const set = !replace && !remove && /make |double|set |change/.test(t);
+      note({ kind: set ? 'quantity' : remove ? 'remove' : replace ? 'replace' : 'add' });
       const edit: Edit = {};
       if (set || remove || replace) {
         if (!line) return 'Which single basket item do you mean?';
@@ -437,21 +572,7 @@ export class Controller {
         }
         requestLabel = (replace ? 'Swap for ' : 'Add ') + (selected.items ? '' : edit.quantity + ' × ') + selected.dish_name;
       }
-      requested = edit.quantity ?? 1;
-      if (requested > 99 || requested < 1) return 'Choose between 1 and 99 portions.';
-      const { line_id, ...safe } = edit;
-      const proposed = await proposal(api, this.provider, owner, 'add_to_cart', safe);
-      const before = cart.total_inr;
-      cart = await mutate('add_to_cart', { ...proposed, ...(line_id && { line_id }),
-        cart_id: cart.cart_id, expected_revision: cart.revision, operation_id: event.id });
-      edited = true;
-      next.bound = binding(cart);
-      await save();
-      stream.basket(visible(cart));
-      if (!cart.lines.length) return 'Removed. Your basket is empty.';
-      const delta = cart.total_inr - before;
-      const diff = before && delta ? difference(delta) + '. ' : '';
-      return diff + await review();
+      return applyEdit(edit);
     };
 
     try {
@@ -461,6 +582,7 @@ export class Controller {
       }
     } catch (error) {
       if (error instanceof Problem && error.code === 'STALE_TURN') throw error;
+      note({ result: next.writing ? 'uncertain' : 'blocked' });
       if (next.writing) {
         next.message = 'The result is uncertain. Refresh to reconcile before making another change.';
       } else if (error instanceof Problem && error.code === 'ALLERGEN_CONFLICT') {
@@ -479,7 +601,27 @@ export class Controller {
           (error instanceof Problem && issues[error.code] || 'I could not complete that request. Check your basket.');
       }
     }
-    if (rules.declared && !next.writing) {
+    next.message = notice + next.message;
+    if (model && rules.declared && !next.writing && !next.pending && !rules.avoid.includes(unverified)) {
+      const labels = rules.avoid.filter(a => rules.labels.includes(a) && !user.allergens.includes(a));
+      if (labels.length) {
+        next.pending = { kind: 'save', labels };
+        const hi = hinglish(event.text);
+        const [first, question] = next.message.split(/(?<=[.?!]) /);
+        const avoid = labels.join(', ');
+        if (question?.endsWith('?') || first?.endsWith('?')) {
+          const fact = question ? first!.slice(0,-1) + '. ' : '';
+          const ask = question ?? first!;
+          next.message = fact + (hi ? avoid + ' avoid karenge (profile ke liye “save it to my profile”), ' :
+            'I’ll exclude ' + avoid + ' here (say “save it to my profile” to save), ') +
+            ask[0]!.toLowerCase() + ask.slice(1);
+        } else {
+          next.message = first + (hi ? ' ' + avoid + ' avoid karenge, profile mein save karein?' :
+            ' I’ll exclude ' + avoid + ' here, would you like to save that to your profile?');
+        }
+      }
+    }
+    if (!model && rules.declared && !next.writing) {
       const labels = rules.avoid.filter(a => rules.labels.includes(a) && !user.allergens.includes(a));
       if (rules.avoid.includes(unverified)) {
         next.message += ' The catalog cannot verify one of your exclusions. Checkout is blocked.';
@@ -495,6 +637,9 @@ export class Controller {
     delete next.approved;
     delete next.saveLabels;
     next.busy = false;
+    if (model) {
+      next.dialogue = [...(previous.dialogue ?? []).slice(-5), [redact(event.text, user), next.message]];
+    }
     addHistory(next, 'user', requestLabel);
     addHistory(next, 'genie', next.message);
     await save();

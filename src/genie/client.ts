@@ -1,5 +1,6 @@
 import { Client, StreamableHTTPClientTransport } from '@modelcontextprotocol/client';
 import { tools, type ToolName, type SearchInput } from '../contract.ts';
+import { toolCalled } from './metrics.ts';
 import { Problem } from '../errors.ts';
 import type { Guard } from '../authority.ts';
 import type { Conversations, Result, Session } from './store.ts';
@@ -46,6 +47,7 @@ export class Gateway {
       }
       this.hooks?.onCall?.(name, !!guard.recover);
       if (name === 'search_restaurants') this.hooks?.onSearch?.(parsed as SearchInput);
+      toolCalled(name);
       const result = await client.callTool({ name, arguments: parsed }, { timeout: 10_000 });
       const data = result.structuredContent;
       if (result.isError) {

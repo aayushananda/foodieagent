@@ -5,15 +5,16 @@ import type { Principal } from '../profile.ts';
 import { Gateway, type Progress, type Hooks } from './client.ts';
 import { note } from './metrics.ts';
 import { command, decide, redact, turnAllowance, type Facts } from './planner.ts';
-import { clarify, execute, hinglish } from './model-actions.ts';
+import { screen, type Event } from './screen.ts';
+import { language } from './language.ts';
+import { followUp, execute, hinglish } from './model-actions.ts';
 import { approval, actionPolicy, unverified } from './actions.ts';
 import { answerLabels, blocked } from './labels.ts';
 import { binding, cap, current, limits, parseIntent } from './intent.ts';
 import { proposal, type Provider } from './provider.ts';
 import { resolveRestaurant, suggestions } from './baskets.ts';
-import { Conversations, stale, type Session, type State, type Pending, type Write, type Result } from './store.ts';
+import { Conversations, stale, type Choice, type Session, type State, type Pending, type Write, type Result } from './store.ts';
 
-type Event = { version: number; id: string; text: string };
 const rupees = (amount: number) => '₹' + Number(amount.toFixed(2)).toLocaleString('en-IN');
 const difference = (amount: number) => rupees(Math.abs(amount)) + (amount > 0 ? ' more' : ' less');
 const terms = (cart: Cart) => rupees(cart.total_inr) + ' · ' + cart.eta_minutes + ' min';
@@ -30,6 +31,22 @@ const issues: Record<string, string> = {
   PROVIDER_UNAVAILABLE: 'The model did not respond safely. Check your basket before continuing.',
   NOT_AUTHORIZED: 'That action is no longer authorized.', INVALID_EDIT: 'Choose a quantity between 1 and 99.',
 };
+
+const hindiIssues: Record<string,string> = {
+  DIET_CONFLICT:'Yeh aapki diet se match nahi karta.',ALLERGEN_CONFLICT:'Ismein excluded allergen hai.',
+  MISSING_ALLERGEN_EVIDENCE:'Is restriction ko catalogue se verify nahi kar saka.',
+  RESTAURANT_CLOSED:'Kitchen band hai.',OUTSIDE_DELIVERY_CITY:'Yeh kitchen aapki city mein nahi hai.',
+  ETA_EXCEEDED:'Delivery aapki time limit se baad mein hogi.',MULTIPLE_RESTAURANTS:'Basket mein ek hi kitchen ki dishes rakh sakte hain.',
+  STALE_CART:'Basket ya profile badal gayi hai. Dobara check karein.',STALE_PREVIEW:'Review purana hai.',
+  EXPIRED_CONFIRMATION:'Review expire ho gaya hai. Naya review maangein.',TERMS_CHANGED:'Details badal gayi hain. Dobara review karein.',
+  SPICE_CONFLICT:'Spice level match nahi karta.',EMPTY_CART:'Basket khaali hai.',
+  TOO_LATE_TO_CANCEL:'Taiyaari shuru ho gayi hai. Ab cancel nahi kar sakte.',
+  UNWANTED_ACTION:'Suggestion aapki request se match nahi karta tha, isliye rok diya.',
+  PROVIDER_UNAVAILABLE:'Genie ka jawab verify nahi hua. Basket check karein.',
+  NOT_AUTHORIZED:'Is action ki permission nahi hai.',INVALID_EDIT:'1 se 99 ke beech quantity chunein.',
+  INVALID_SCREEN:'Dishes ko refresh karein.',
+};
+issues.INVALID_SCREEN='Please refresh the dishes on screen.';
 
 function addHistory(state: State, role: 'user' | 'genie', text: string) {
   state.history = [...(state.history ?? []), { role, text }].slice(-16);
@@ -134,13 +151,14 @@ export class Controller {
     const orders = await receipts(api, state.orders);
     const avoid = [...new Set([...user.allergens, ...(state.filters?.exclude_allergens ?? [])])];
     return {
+      diet:state.filters?.jain_only?'jain':state.filters?.veg_only?'veg':state.eggOnly&&user.diet==='nonveg'?'eggetarian':user.diet,
       version, provider: this.provider.label, message: state.message, history: state.history ?? [],
       busy: !!state.busy, uncertain: !!state.writing, cart: visible(cart),
       cap: cap((user.budget_paise ?? Infinity) / 100, state.filters ?? {}), etaLimit: state.filters?.max_eta_minutes,
       avoid, blocked: blocked(cart.lines, avoid),
       pending: pending?.kind, quote: quote && { ...visible(quote), expires: quote.expires_at },
       choices: valid ? (state.choices ?? []).map(d => ({
-        name: d.dish_name, restaurant: d.restaurant_name, quantity: d.quantity, total: d.total_inr,
+        dishId:d.dish_id, name: d.dish_name, restaurant: d.restaurant_name, quantity: d.quantity, total: d.total_inr,
         eta: d.eta_minutes, spice: d.spice_level, diet: d.veg_type, jain: d.jain_friendly,
         allergens: d.allergens, blocked: blocked(d.items ?? [d], avoid), rating: d.dish_rating, cuisine: d.cuisine,
       })) : [],
@@ -155,6 +173,11 @@ export class Controller {
     const previous = thread.state;
     const rules = actionPolicy(event.text, previous);
     const model = this.provider.mode === 'model';
+    const labelled=model && this.provider.protocol==='labels';
+    const lang=language(event.text,previous.language);
+    const hi=lang==='hinglish';
+    const pick=(en:string,hindi:string)=>hi?hindi:en;
+    const pageSize=labelled?6:3;
     const claim = model ? turnAllowance(this.provider) : undefined;
     const planned = model && !command(event.text);
     // Natural-language messages bypass the sentence parser entirely in model mode.
@@ -173,7 +196,7 @@ export class Controller {
     // Persist retirement before planning, even on denial, transport failure or model timeout.
     const next: State = { history: previous.history, orders: previous.orders, filters,
       parts: inspect ? previous.parts : intent.parts, busy: true,
-      lastKitchen: previous.lastKitchen, dialogue: previous.dialogue,
+      language:lang,eggOnly:previous.eggOnly,lastKitchen: previous.lastKitchen, dialogue: previous.dialogue,
       approved: planned ? undefined : rules.approved, saveLabels: planned ? undefined : rules.saveLabels };
     if (!model && !intent.fresh && (previous.unresolvedRestaurant || (!inspect && intent.restaurants.length))) {
       next.unresolvedRestaurant = true;
@@ -184,6 +207,7 @@ export class Controller {
     const save = () => this.store.save(owner, version, next);
     const effectiveCap = cap((user.budget_paise ?? Infinity) / 100, filters);
     let cart!: Cart;
+    let choices:Choice[]=[];
     let edited = false;
     let requestLabel = 'Check my meal options';
     let requested = 1;
@@ -221,16 +245,34 @@ export class Controller {
       note({ result: 'review' });
       next.pending = { kind: 'approve', quote };
       next.bound = binding(quote);
+      if(hi) return 'Review '+terms(quote)+'. '+rupees(effectiveCap-quote.total_inr)+' bache hain. Order ke liye reply yes ya haan karein.';
       return 'Review ' + terms(quote) + '. ' + rupees(effectiveCap - quote.total_inr) + ' left. Reply yes to place this order.';
     };
     const unavailableKitchen = 'I couldn’t verify one eligible open restaurant with that name. Which exact kitchen should I check? Say “new search” to consider other restaurants.';
-    const find = async (search: SearchInput, combinationOffset = 0) => {
+    const find = async (search: SearchInput, combinationOffset = 0, words?:string[]) => {
       note({ kind: 'search' });
       if (next.unresolvedRestaurant) return unavailableKitchen;
       if (next.parts && (next.parts.length > 3 || next.parts.some(p => p.quantity < 1 || p.quantity > 99))) {
         return 'Which one to three dishes and quantities between 1 and 99 should I check?';
       }
-      const args = { ...search, limit: next.parts ? 50 : 3 };
+      const args = { ...search, limit: next.parts ? 50 : pageSize };
+      if(words?.length) {
+        const hits=new Map<string,Choice>();
+        for(const query of new Set(words.map(w=>w.toLowerCase().trim()))){
+          const result=await api.call('search_restaurants',{...args,query},{dishQuery:true,bound:binding(cart)});
+          for(const d of result.matches)hits.set(d.dish_id,d);
+        }
+        next.choices=[...hits.values()].sort((a,b)=>b.rating-a.rating||a.eta_minutes-b.eta_minutes||a.total_inr-b.total_inr).slice(0,pageSize);
+        next.nextOffset=null;
+        if(next.choices.length)return pick('I found '+next.choices.length+' matching options. Which would you like?',
+          next.choices.length+' options mile. Kaunsa chahiye?');
+        // When suggestions were generated from a mood instead of explicitly
+        // named by the customer, broaden only the keywords, never the limits.
+        if (!words.some(word=>event.text.toLowerCase().includes(word.toLowerCase()))) return find(search);
+        note({result:'no_matches'});
+        return pick('No matching dishes fit your limits. Shall I search more broadly?',
+          'Aapki limits mein matching dish nahi mili. Doosre options dikhaun?');
+      }
       let proposed: SearchInput = args;
       // A repeat page or an accepted cheaper search already has verified parameters.
       // On outages, the same read-only filters still go through the commerce guard.
@@ -245,7 +287,7 @@ export class Controller {
         }
       }
       const result = await suggestions(api, cart, proposed, next.parts, (user.budget_paise ?? Infinity) / 100, rupees);
-      const end = combinationOffset + 3;
+      const end = combinationOffset + pageSize;
       next.choices = result.choices.slice(combinationOffset, end);
       next.nextOffset = next.parts ? (end < result.choices.length ? end : null) : result.nextOffset;
       if (!next.choices.length) {
@@ -255,6 +297,7 @@ export class Controller {
         if (search.restaurant_id) return 'No matching meal at that restaurant. Say “new search” to consider other restaurants.';
         return 'No matching open kitchen right now. Which limit would you like to change?';
       }
+      if(hi)return next.choices.length+' options mile. Kaunsa chahiye?';
       return next.choices.length === 1 ? 'I found one option. Select it to review the total.' :
         'Here are ' + next.choices.length + ' options. Which would you like?';
     };
@@ -274,12 +317,14 @@ export class Controller {
           delete filters.max_price_inr;
           delete filters.under_inr;
         }
+        if(hi)return rupees(receipt.total_inr)+' ka order place ho gaya. Receipt taiyaar hai.';
         return 'Order placed for ' + rupees(receipt.total_inr) + '. Your receipt is ready.';
       } catch (error) {
         if (error instanceof Problem && error.code === 'EXTRA_CONFIRMATION_REQUIRED' &&
             typeof error.details.challenge_id === 'string' && error.details.total_inr === quote.total_inr) {
           note({ result: 'review' });
           next.pending = { kind: 'extra', quote, challenge: error.details.challenge_id };
+          if(hi)return 'Abhi order nahi hua. '+rupees(quote.total_inr)+' dobara confirm karein?';
           return 'No purchase yet. Confirm the exact total of ' + rupees(quote.total_inr) + ' again?';
         }
         throw error;
@@ -291,7 +336,7 @@ export class Controller {
       requested = edit.quantity ?? 1;
       if (requested > 99 || requested < 1) return 'Choose between 1 and 99 portions.';
       if (model && edit.dish_id) {
-        const selected = previous.choices?.find(d => d.dish_id === edit.dish_id);
+        const selected = choices.find(d => d.dish_id === edit.dish_id);
         if (!selected) throw new Problem('STALE_CART', 'Check the basket.');
         const menu = await api.call('get_menu', { restaurant_id: selected.restaurant_id }, { bound: binding(cart) });
         const currentMeal = menu.dishes.find(d => d.dish_id === selected.dish_id);
@@ -310,9 +355,9 @@ export class Controller {
       next.bound = binding(cart);
       await save();
       stream.basket(visible(cart));
-      if (!cart.lines.length) return 'Removed. Your basket is empty.';
+      if (!cart.lines.length) return pick('Removed. Your basket is empty.','Hata diya. Basket ab khaali hai.');
       const delta = cart.total_inr - before;
-      const diff = before && delta ? difference(delta) + '. ' : '';
+      const diff = before && delta ? (hi?rupees(Math.abs(delta))+(delta>0?' zyada':' kam'):difference(delta)) + '. ' : '';
       return diff + await review();
     };
 
@@ -321,7 +366,9 @@ export class Controller {
       next.bound = binding(cart);
       const valid = current(previous, cart);
       const pending = valid ? previous.pending : undefined;
-      const choices = valid ? previous.choices ?? [] : [];
+      const supplied=event.screenDishIds!==undefined||!!event.openDishId;
+      choices = supplied ? await screen(event,this.store,api,cart,user.city) : valid ? previous.choices ?? [] : [];
+      const openIndex=event.openDishId?choices.findIndex(d=>d.dish_id===event.openDishId)+1:undefined;
       const line = intent.lineIndex !== undefined ? cart.lines[intent.lineIndex] :
         cart.lines.length === 1 ? cart.lines[0] : undefined;
       const t = intent.text;
@@ -330,15 +377,14 @@ export class Controller {
         if (pending.labels.some(label => user.allergens.includes(label))) return 'Change saved allergies in Preferences.';
         filters.exclude_allergens = rules.avoid.filter(label => !pending.labels.includes(label));
         next.choices = choices;
-        return hinglish(t) ? 'Chat ka restriction hata diya.' : 'Removed the chat exclusion for ' + pending.labels.join(', ') + '.';
+        return hi ? 'Chat ka restriction hata diya.' : 'Removed the chat exclusion for ' + pending.labels.join(', ') + '.';
       }
       if (planned && claim) {
-        const hi = hinglish(event.text);
         const { catalog } = await api.call('search_restaurants', { limit: 1 }, { catalog: true, bound: binding(cart) });
         if (!catalog) throw new Problem('MISSING_CATALOG', 'Missing catalog evidence.');
         const orders: Facts['orders'] = [];
         for (const order_id of previous.orders ?? []) orders.push(await api.call('track_order', { order_id }));
-        const facts = { user, previous, cart, filters, choices, orders, pending, catalog, text: event.text };
+        const facts: Facts = { user, previous, cart, filters, choices, orders, pending, catalog, text: event.text, openIndex, labelled, hi };
         next.choices = choices;
         let reason: string | undefined;
         for (let attempt = 0; attempt < 2; attempt++) {
@@ -346,7 +392,7 @@ export class Controller {
             const call = await decide(this.provider, facts, claim, reason);
             requestLabel = 'Check my request';
             return await execute(call, facts, next, api, {
-              find, review: () => review(true), edit: applyEdit, place,
+              find:(search,words)=>find(search,0,words), save, review: () => review(true), edit: applyEdit, place,
             });
           } catch (error) {
             // Replanning is forbidden after a commit or when a write may have landed.
@@ -356,7 +402,8 @@ export class Controller {
             delete next.approved;
             if (['GENIE_DAILY','GENIE_BUSY','PROVIDER_UNAVAILABLE'].includes(reason)) {
               note({ fallback: reason === 'GENIE_DAILY' ? 'daily' : reason === 'GENIE_BUSY' ? 'busy' : 'unavailable' });
-              notice = reason === 'GENIE_DAILY' ? 'Genie has reached its limit for today. ' : 'Genie is busy right now. ';
+              notice = reason === 'GENIE_DAILY' ? pick('Genie has reached its limit for today. ','Aaj ki Genie limit khatam ho gayi. ') :
+                pick('Genie is busy right now. ','Genie abhi busy hai. ');
               const fallback = parseIntent(event.text, previous);
               if (fallback.search && !fallback.edit && !rules.labelQuestion) {
                 const { restaurant_id, exclude_allergens, ...search } = fallback.filters;
@@ -374,7 +421,7 @@ export class Controller {
         }
         if (reason === 'WHICH_ORDER' || reason === 'WRONG_ORDER') return hi ? 'Kaunsa order?' : 'Which order do you mean?';
         if (reason === 'WHICH_KITCHEN') return hi ? 'Kaunsa kitchen?' : 'Which kitchen do you mean?';
-        return clarify(hi);
+        return followUp(facts);
       }
       if (rules.labelQuestion) {
         requestLabel = 'Check the recorded allergens';
@@ -389,14 +436,20 @@ export class Controller {
         cart = await api.call('view_cart');
         next.bound = binding(cart);
         next.choices = choices;
-        return 'Saved ' + saved.join(', ') + ' to your profile.';
+        return pick('Saved ' + saved.join(', ') + ' to your profile.', 'Saved '+saved.join(', ')+'. Profile update ho gayi.');
+      }
+      if (!model && /\b(?:eggetarian|eggs? (?:is |are )?(?:ok|fine|allowed)|anda chalega)\b/i.test(t)){
+        if(user.diet==='veg'||user.diet==='jain'||filters.jain_only)return pick('Change your diet in Preferences first.','Pehle Preferences mein diet badlein.');
+        next.eggOnly=true;
+        delete filters.veg_only;
+        return pick('I’ll show vegetarian meals and eggs within your limits.','Aapki limits mein veg aur anda dikhaunga.');
       }
       if (intent.deny || /\b(or|maybe)\b/.test(t)) {
         if (!changed) next.choices = choices;
         return intent.choice ? 'Which one displayed option do you mean?' : 'Which single action would you like me to take?';
       }
       if (rules.clear) return 'Chat exclusions cleared. Your profile restrictions still apply.';
-      if (intent.fresh) return 'Search preferences reset. Your profile and allergen exclusions still apply.';
+      if (intent.fresh) return pick('Search preferences reset. Your profile and allergen exclusions still apply.','Search reset ho gayi. Profile aur allergy limits abhi bhi laagu hain.');
       if (intent.track && !intent.cancel) {
         requestLabel = 'Track my orders';
         note({ kind: 'track' });
@@ -408,6 +461,11 @@ export class Controller {
       if (intent.review && !intent.edit && !intent.cancel && !intent.hypothetical && !rules.approved) {
         requestLabel = 'Review my basket';
         return review(true);
+      }
+      if (/\b(any|all|kisi bhi|sabhi)\s+(kitchens?|restaurants?)\b/i.test(t)){
+        delete filters.restaurant_id;
+        delete next.unresolvedRestaurant;
+        return find(filters);
       }
       if (intent.restaurants.length) {
         requestLabel = 'Check the requested restaurant';
@@ -467,7 +525,7 @@ export class Controller {
           note({ kind: 'cancel' });
           const cancelled = await mutate('cancel_order', rules.approved.args);
           note({ result: cancelled.status === 'CANCELLED' ? 'cancelled' : 'blocked' });
-          return cancelled.status === 'CANCELLED' ? 'Your order was cancelled.' : 'Check the current order status.';
+          return cancelled.status === 'CANCELLED' ? pick('Your order was cancelled.','Aapka order cancel ho gaya.') : pick('Check the current order status.','Order ka status check karein.');
         }
         if (!('quote' in pending) || rules.approved?.name !== 'place_order') return 'What would you like to do next?';
         return place(pending);
@@ -521,7 +579,7 @@ export class Controller {
       if (!cart.lines.length && !choices.length && (valid || !previous.bound)) {
         return 'Your basket is empty. What dish should I look for?';
       }
-      if (!valid) return 'The basket changed. Please review it before editing.';
+      if (!valid && !(supplied && !previous.bound)) return 'The basket changed. Please review it before editing.';
       const clarified = pending?.kind === 'clarify' && intent.choice && !intent.edit ? pending : undefined;
       const replace = /swap|replace|switch/.test(t) || !!clarified?.replace;
       const remove = /remove/.test(t);
@@ -541,7 +599,7 @@ export class Controller {
       } else if (remove) {
         requestLabel = 'Remove this item';
       } else {
-        const target = intent.index ?? (choices.length === 1 && intent.choice ? 0 : undefined);
+        const target = intent.index ?? (openIndex && /\b(it|this|that)\b/.test(t)?openIndex-1:undefined) ?? (choices.length === 1 && intent.choice ? 0 : undefined);
         if (target === undefined || !choices[target]) {
           next.choices = choices;
           if (choices.length) next.pending = { kind: 'clarify', replace, quantity: intent.quantity };
@@ -587,18 +645,20 @@ export class Controller {
         next.message = 'The result is uncertain. Refresh to reconcile before making another change.';
       } else if (error instanceof Problem && error.code === 'ALLERGEN_CONFLICT') {
         const labels = allergen.array().nonempty().safeParse(error.details.conflicting_allergens);
-        next.message = labels.success ?
+        next.message = hi ? (labels.success?'Label par '+labels.data.join(', ')+' hai. ':'Ismein excluded allergen hai. ')+
+          (edited?'Basket review karein. ':'Basket nahi badla. ')+'Order place nahi hua.' : labels.success ?
           'The catalog lists an excluded allergen (' + labels.data.join(', ') + '). ' +
             (edited ? 'Review the updated basket.' : 'Basket unchanged.') + ' No order placed.' :
           issues.ALLERGEN_CONFLICT!;
       } else if (error instanceof Problem && error.code === 'BUDGET_EXCEEDED') {
         const total = Number(error.details.total_inr);
         next.pending = { kind: 'cheaper', quantity: requested };
-        next.message = rupees(total) + ' is ' + rupees(total - effectiveCap) +
+        next.message = hi ? rupees(total)+' aapke budget se '+rupees(total-effectiveCap)+' zyada hai. Basket nahi badla. Saste options dikhaun?' :
+          rupees(total) + ' is ' + rupees(total - effectiveCap) +
           ' over your limit. Basket unchanged. Search for ' + requested + ' cheaper portions?';
       } else {
-        next.message = (edited ? 'Basket updated. No order placed. ' : '') +
-          (error instanceof Problem && issues[error.code] || 'I could not complete that request. Check your basket.');
+        next.message = (edited ? pick('Basket updated. No order placed. ','Basket badla hai. Order place nahi hua. ') : '') +
+          (error instanceof Problem && (hi?hindiIssues:issues)[error.code] || pick('I could not complete that request. Check your basket.','Request poori nahi hui. Basket check karein.'));
       }
     }
     next.message = notice + next.message;
@@ -606,7 +666,6 @@ export class Controller {
       const labels = rules.avoid.filter(a => rules.labels.includes(a) && !user.allergens.includes(a));
       if (labels.length) {
         next.pending = { kind: 'save', labels };
-        const hi = hinglish(event.text);
         const [first, question] = next.message.split(/(?<=[.?!]) /);
         const avoid = labels.join(', ');
         if (question?.endsWith('?') || first?.endsWith('?')) {

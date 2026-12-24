@@ -26,7 +26,8 @@ export function misfits(matches: Match[], search: SearchInput, user: Principal):
   });
 }
 
-const kitchens = /\b[A-Z]\w*(?: [A-Z]\w*)? (?:Cafe|Co|Corner|Darbar|Express|House|Hub|Junction|Kitchen|Point) \d+\b/g;
+/** One word, one of these, and a number. The word before it can be the end of a dish. */
+const kitchens = /\b[A-Z]\w* (?:Cafe|Co|Corner|Darbar|Express|House|Hub|Junction|Kitchen|Point) \d+\b/g;
 /** Everything that the tools have said in this turn. */
 export class Evidence {
   private numbers = new Set<number>();

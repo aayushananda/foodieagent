@@ -1,6 +1,5 @@
 import type { Cart, SearchInput, SearchOutput } from '../contract.ts';
-import { inName } from '../close.ts';
-import { kindOf } from '../names.ts';
+import { kindOf, plainWords } from '../names.ts';
 import { listedAllergens } from '../policy.ts';
 import type { Principal } from '../profile.ts';
 import { inOrder, meaningOf, onScreen, present, settled, UNLISTED, wanted, type Facts as Meal, type Field, type Sort } from '../wants.ts';
@@ -8,9 +7,9 @@ import { join, short } from '../why.ts';
 import { heading, hour, inOneLine, superlative } from '../wording.ts';
 import type { Gateway } from './client.ts';
 import { binding } from './intent.ts';
-import { about, track, type Receipt } from './orders.ts';
+import { about, active, track, type Receipt } from './orders.ts';
 import { numbers, type About, type Look, type NumberName } from './plan.ts';
-import { dishWords, it, pointedAt, tidy } from './read.ts';
+import { dishName, dishWords, it, pointedAt, tidy } from './read.ts';
 import type { Choice, State } from './store.ts';
 
 // Answers to questions. They come from the menu, the labels, the bill and the orders, and never from a model: it only says what
@@ -95,11 +94,30 @@ export async function look(api: Gateway, q: Inquiry, text: string, at: Asking): 
   const pick = (en: string, hindi: string) => (hi ? hindi : en);
   const says = (en: string, hindi: string): Told => ({ says: pick(en, hindi) });
   const labels = q.at.map(name => name.trim());
+  // "Nuts" are two labels, and the answer names both.
+  api.evidence.learn(labelsOf(q).labels);
   const spots = (letter: string, count: number) => labels.flatMap(label => { const n = Number(new RegExp(`^${letter}(\\d+)$`, 'i').exec(label)?.[1]); return n >= 1 && n <= count ? [n - 1] : []; });
   const has = (...names: string[]) => labels.some(label => names.includes(label.toLowerCase()));
 
   const orders = labels.some(label => /^R\d+$/i.test(label)) || has('orders', 'order', 'my order', 'my orders');
-  if (orders) return { says: aboutOrders(await at.receipts(), q, spots('R', 99), text, hi) };
+  // Nothing on the bill, and an order on its way: then "my order" is that one.
+  if (orders || (has('bill', 'cart', 'basket') && !cart.lines.length && (await at.receipts()).some(active))) {
+    const all = await at.receipts();
+    // What is in a dish stands on its label, whether it is still on the menu or in a box already.
+    if (all.length && (q.test || q.about.some(topic => ['label', 'diet', 'cuisine', 'size'].includes(topic)))) {
+      const live = all.filter(active);
+      const meant = about(all, text.toLowerCase()) ?? (spots('R', all.length).length ? spots('R', all.length).map(i => all[i]!) : live.length ? live : all.slice(-1));
+      const names = [...new Set(meant.flatMap(order => order.lines.map(line => kindOf(line.name))))];
+      const rows: Row[] = [];
+      for (const name of names) {
+        const { catalog } = await api.call('search_restaurants', { query: name, limit: 1 }, { catalog: true, bound: binding(cart) });
+        const same = (catalog?.labels ?? []).filter(label => kindOf(label.dish_name) === name);
+        if (same.length) rows.push(summary(name, same));
+      }
+      if (rows.length === names.length) return { says: answer(q, rows, at) };
+    }
+    return { says: aboutOrders(all, q, spots('R', 99), text, hi) };
+  }
   const named = labels.filter(label => !/^[SBR]\d+$/i.test(label) && !['table', 'bill', 'cart', 'basket', 'kitchens', 'kitchen', 'restaurants', 'these', 'menu'].includes(label.toLowerCase()));
   const dishesOnly = labels.some(label => /^[SB]\d+$/i.test(label)) && !q.about.some(topic => ['hours', 'km', 'kitchen_rating', 'price_band'].includes(topic)) && !q.open_at;
   if ((has('kitchens', 'restaurants', 'kitchen') && !dishesOnly) || (!choices.length && !named.length && (q.about.includes('hours') || q.open_at))) return aboutKitchens(await kitchensOf(api, cart), q, null, at, text);
@@ -119,7 +137,9 @@ export async function look(api: Gateway, q: Inquiry, text: string, at: Asking): 
 
   // Their own words come first. The model may only add to them, such as "compare it with the second one".
   // A dish that they name and that isn't here has to be looked up. What is on the table is no answer to that.
-  const words = (named.map(dishWords).find(Boolean) || dishWords(text)).split(' ').filter(inName).join(' ');
+  // "Which of these has paneer?" asks all of these about paneer, and points at no paneer dish.
+  const tested = has('table', 'these') ? [q.test?.with, q.test?.with_any, q.test?.without].flatMap(list => list ?? []).flatMap(word => plainWords(word).split(' ')) : [];
+  const words = (named.map(dishName).find(Boolean) || dishName(text)).split(' ').filter(word => word && !tested.includes(plainWords(word))).join(' ');
   const elsewhere = !!words && !pointed.dishes.length;
   const hinted: Labelled[] = elsewhere ? [] : [...spots('S', choices.length).map(i => choices[i] as Labelled), ...lines, ...(has('table', 'these') || (!labels.length && (q.sort || q.test) && !pointed.dishes.length && !it.test(tidy(text))) ? choices as Labelled[] : [])];
   const own = pointed.dishes as Labelled[];

@@ -1,0 +1,74 @@
+import { everyFood, inName } from '../close.ts';
+import { plainWords } from '../names.ts';
+import { unsaid } from '../silent.ts';
+import { kitchensIn, listed } from '../wants.ts';
+import { real } from './real-words.ts';
+
+// People type fast. A model reads "smth widout diary" as it was meant, but the code that checks the model has to read it too, and
+// without a model there is only the code. A wrong letter must not hide an allergy. A yes to an order is never read this way.
+
+/** What people write in a chat instead of the whole word. */
+const chat = new Map(`u you|ur your|r are|n and|pls please|plz please|plss please|plzz please|thx thanks|ty thanks|tnx thanks|thnx thanks|diary dairy|pnut peanut|restraunt restaurant|restaraunt restaurant|tommorow tomorrow|wat what|wut what|wht what|wats whats|smth something|sth something|smthin something|smthing something|sumthing something|
+  nething anything|anythin anything|wid with|wth with|widout without|w/o without|btw|rn right now|tmrw tomorrow|tmr tomorrow|gimme give me|fud food|lemme let me|wanna want to|gonna going to|gud good|gd good|b4 before|abt about|bcoz because|coz because|
+  nvm never mind|idc i dont care|dnt dont|dun dont|cnt cant|hav have|hv have|atleast at least|atmost at most|midnite midnight|tonite tonight|lite light|vegie veggie|insted instead|yday yesterday|mins minutes|
+  chaiye chahiye|chahie chahiye|chahye chahiye|chaheye chahiye|chiye chahiye|chaie chahiye|chahiy chahiye|chaahiye chahiye|dikao dikhao|dikhaao dikhao|dikhado dikha do|nhi nahi|nhin nahi|nahee nahi|naa na|kch kuch|kuchbhi kuch bhi|mje mujhe|mjhe mujhe|muje mujhe|
+  btao batao|bta bata|btado bata do|kro karo|krdo kar do|krna karna|konsa kaunsa|konsi kaunsi|sbse sabse|sabsey sabse|jldi jaldi|jaldii jaldi|phle pehle|phla pehla|phli pehli|pehela pehla|dusraa doosra|zada zyada|jada zyada`
+  .split('|').map(line => { const [from, ...to] = line.trim().split(' '); return [from!, to.join(' ')] as const; }));
+
+/** The words that decide what happens to a message. A slip in one of these is put right. */
+const words = [...new Set([...`cancel order orders remove delete replace change double empty another checkout review confirm arrived delivery cheaper cheapest expensive quicker quickest fastest slowest nearest nearby closest
+  spicy spicier spiciest milder mildest vegetarian without except something anything everything nothing allergic allergy allergies allergen allergens intolerant gluten dairy peanut peanuts shellfish lactose
+  ingredients contain contains kitchen kitchens restaurant restaurants rating ratings rated lowest highest compare difference portion portions large special combo combos minutes under below above between price budget
+  matter doesnt chinese south north indian street dessert desserts sweet sweets healthy seafood which should first second third fourth fifth sixth thanks please instead suggest recommend from tonight tomorrow
+  chahiye dikhao batao kaunsa kaunsi kitna kitne sabse sasta teekha jaldi pehla pehle doosra doosre teesra chalega mujhe khana`.split(/\s+/), ...everyFood])];
+const vocabulary = new Set(words);
+const known = (word: string) => vocabulary.has(word) || real.has(word) || inName(word) || !!listed(word) || plainWords(word) !== word || unsaid(word) !== null;
+
+/** How many letters are wrong, missing, too many or swapped with the next one. Anything above `most` doesn't matter. */
+function slips(a: string, b: string, most: number): number {
+  if (Math.abs(a.length - b.length) > most) return most + 1;
+  let [before, row]: [number[], number[]] = [[], Array.from({ length: b.length + 1 }, (_, i) => i)];
+  for (let i = 1; i <= a.length; i++) {
+    const next = [i];
+    for (let j = 1; j <= b.length; j++) {
+      const same = a[i - 1] === b[j - 1];
+      next[j] = Math.min(row[j]! + 1, next[j - 1]! + 1, row[j - 1]! + (same ? 0 : 1), i > 1 && j > 1 && a[i - 1] === b[j - 2] && a[i - 2] === b[j - 1] ? before[j - 2]! + 1 : Infinity);
+    }
+    if (Math.min(...next) > most) return most + 1;
+    [before, row] = [row, next];
+  }
+  return row[b.length]!;
+}
+/** "Whch" and "undr": every letter but the first is there, except for the vowels. */
+const bones = (word: string) => word.slice(0, 1) + word.slice(1).replace(/[aeiou]/g, '');
+const boned = Map.groupBy(words, bones);
+function meant(word: string): string {
+  const own = chat.get(word);
+  if (own !== undefined) return own;
+  if (known(word) || word.length < 3) return word;
+  // "Spicyyy"
+  const long = /(.)\1\1/.test(word) && [word.replace(/(.)\1{2,}/g, '$1$1'), word.replace(/(.)\1{2,}/g, '$1')].find(known);
+  if (long) return long;
+  const short = word === bones(word) ? boned.get(word) ?? [] : [];
+  if (short.length === 1) return short[0]!;
+  // A short word is only put right when it has lost a letter, such as "larg". Too many short words are one letter apart.
+  if (word.length < 4) return word;
+  const most = word.length < 9 ? 1 : 2;
+  let [best, least]: [string[], number] = [[], most + 1];
+  for (const other of words) {
+    if (word.length < 5 ? other.length !== word.length + 1 : other.length < 4) continue;
+    const n = slips(word, other, Math.min(most, least));
+    if (n < least) [best, least] = [[other], n];
+    else if (n === least && n <= most) best.push(other);
+  }
+  // "Peanutt" is as near to one peanut as to many.
+  const [first, ...others] = best.sort((a, b) => a.length - b.length);
+  return first && others.every(other => other === first + 's') ? first : word;
+}
+
+/** A message with its typing mistakes put right. Names of kitchens, numbers and everything that isn't clearly a slip stay as they are. */
+export function mend(raw: string): string {
+  const names = kitchensIn(raw);
+  const parts = names.length ? raw.split(new RegExp(`(${names.map(name => name.replace(/[^\p{L}\p{N}]/gu, '\\$&')).join('|')})`)) : [raw];
+  return parts.map(part => (names.includes(part) ? part : part.replace(/w\/o\b|(?<![\p{L}\p{N}'’])[A-Za-z]{1,}(?![\p{L}\p{N}'’])|\bb4\b/gu, word => { const right = meant(word.toLowerCase()); return right === word.toLowerCase() ? word : right; }))).join('');
+}

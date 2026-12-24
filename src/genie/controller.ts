@@ -25,6 +25,7 @@ import { decide, redact, turnAllowance, type Facts } from './planner.ts';
 import type { Provider } from './provider.ts';
 import { dishWords, tidy } from './read.ts';
 import { screen, type Event } from './screen.ts';
+import { mend } from './spelling.ts';
 import { Conversations, stale, type Choice, type Offer, type Option, type Session, type State, type Pending, type Write, type Result } from './store.ts';
 import { misfits } from './verify.ts';
 import { refusal } from './words.ts';
@@ -124,8 +125,10 @@ export class Controller {
     const thread = await this.store.read(owner);
     if (thread.version !== event.version) throw stale();
     const previous = thread.state;
-    const { text } = event;
-    const rules = actionPolicy(text, previous);
+    // What they typed, and the same with its typing mistakes put right. A yes only counts the way it was typed.
+    const raw = event.text;
+    const text = mend(raw);
+    const rules = actionPolicy(raw, previous, text);
     const { provider } = this;
     // Whatever the words leave no doubt about is settled here. Only the rest is for the model.
     const open = !!event.openDishId;
@@ -345,7 +348,7 @@ export class Controller {
         const talk = (previous.dialogue ?? []).slice(-2).flat().join(' ');
         const close = [...choices, ...[...talk.matchAll(/\b[A-Z]\w*(?: [A-Z]\w*)? \d+\b/g)].map(([restaurant_name]) => ({ restaurant_name }))];
         asked.search = realKitchens(asked.search, text, { last: previous.filters ?? {}, kitchen: kitchenName(), choices: close, bill: cart.restaurant_name });
-        const { question, spare: number, ...checked } = inTheirWords(text, asked, hi);
+        const { question, spare: number, ...checked } = inTheirWords(text, asked, hi, plan.free);
         next.kept = asked.kept;
         if (question) return wonder(question);
         asked = checked;
@@ -605,7 +608,7 @@ export class Controller {
         case 'review': case 'order':
           if (notYet.test(text)) return pick("Okay, I haven't ordered anything. Your dishes are still there.", 'Theek hai, kuch order nahi kiya. Aapki dishes waise hi hain.');
           if (what === 'review') { requestLabel = 'Checkout'; return review(true); }
-          if (pending() && 'quote' in pending()! && consents(text) && !rules.changed) return place(pending() as Extract<Pending, { quote: unknown }>);
+          if (pending() && 'quote' in pending()! && consents(raw) && !rules.changed) return place(pending() as Extract<Pending, { quote: unknown }>);
           return cart.lines.length ? review(true) : whichDish();
         case 'cancel': {
           requestLabel = 'Cancel my order';
@@ -867,6 +870,13 @@ export class Controller {
           return names.length ? pick(`There ${names.length === 1 ? 'is only one kitchen' : `are only ${names.length} kitchens`} on your table: ${join(names)}.`, `Table par sirf ${join(names, 'aur')} ${names.length === 1 ? 'hai' : 'hain'}.`) : whichDish();
         }
         case 'plan': return carryOut(certain.plan, false);
+        case 'name': {
+          const { catalog } = await api.call('search_restaurants', { query: certain.name, limit: 1 }, { catalog: true, bound: binding(cart) });
+          if (catalog?.labels.length) return carryOut({ do: 'find', search: { with: [certain.name] }, free: [] }, false);
+          next.choices = choices;
+          return pick(`Genie can't chat right now, and no kitchen in ${user.city} has a dish called “${certain.name}”. Try another dish name, or use the limits above.`,
+            `Genie abhi chat nahi kar sakta, aur ${user.city} mein kisi kitchen mein “${certain.name}” naam ki dish nahi hai. Koi aur dish ka naam likhein, ya upar ki limits use karein.`);
+        }
       }
     };
     const ask = async (): Promise<string> => {
@@ -876,7 +886,7 @@ export class Controller {
       const kitchen = kitchenName();
       const { exclude_allergens: _all, ...own } = previous.filters ?? {};
       const facts: Facts = {
-        user, text, cart, choices, orders, search: { ...ownPart(own, previous.kept), exclude_allergens: filters.exclude_allergens }, parts: previous.parts, kept: previous.kept, kitchen,
+        user, text: raw, cart, choices, orders, search: { ...ownPart(own, previous.kept), exclude_allergens: filters.exclude_allergens }, parts: previous.parts, kept: previous.kept, kitchen,
         open: spotOf(event.openDishId), focus: spotOf(next.focus), waiting: previous.pending ? previous.message : undefined, dialogue: previous.dialogue,
       };
       let reason: string | undefined;
@@ -933,7 +943,7 @@ export class Controller {
     if (away) next.message = next.away = cannotChat;
     else {
       // Every name, price, time and label in the words has to come from a tool, from the customer or from their limits.
-      const own = [text, JSON.stringify(filters), JSON.stringify(previous.filters ?? {}), Number.isFinite(saved) ? saved : '', user.allergens.join(' '), user.city, JSON.stringify(next.pending ?? {})].join(' ');
+      const own = [raw, text, JSON.stringify(filters), JSON.stringify(previous.filters ?? {}), Number.isFinite(saved) ? saved : '', user.allergens.join(' '), user.city, JSON.stringify(next.pending ?? {})].join(' ');
       const wrong = api.evidence.unproven(next.message, own);
       if (wrong.length) {
         this.hooks?.onDoubt?.(next.message, wrong);
@@ -962,7 +972,7 @@ export class Controller {
     delete next.approved;
     delete next.saveLabels;
     next.busy = false;
-    if (!provider.off) next.dialogue = [...(previous.dialogue ?? []).slice(-5), [redact(text, user), next.message]];
+    if (!provider.off) next.dialogue = [...(previous.dialogue ?? []).slice(-5), [redact(raw, user), next.message]];
     addHistory(next, 'user', requestLabel);
     addHistory(next, 'genie', next.message);
     await save();

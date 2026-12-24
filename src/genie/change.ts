@@ -1,8 +1,7 @@
-import { inName } from '../close.ts';
 import { has, inOrder, type Facts, type Field } from '../wants.ts';
 import { termsIn } from './heard.ts';
 import type { Change } from './plan.ts';
-import { count, dishWords, it, numberIn, pointedAt, tidy } from './read.ts';
+import { count, dishName, it, numberIn, pointedAt, tidy } from './read.ts';
 
 // Reading is open, and changing is guarded. A model may say what kind of change a message asks for, but the customer's own words
 // have to ask for it, say how many, and point at one dish. Whatever they leave open becomes a question, never a change.
@@ -82,7 +81,7 @@ export function which<T extends Row>(raw: string, rows: T[], near: { open?: stri
   const terms = termsIn(text);
   const about = terms.filter(term => !term.sort && term.meaning!.is !== 'name');
   const sort = terms.find(term => term.sort)?.sort;
-  const word = found.by === 'unknown' ? dishWords(text).split(' ').filter(inName).join(' ') : '';
+  const word = found.by === 'unknown' ? dishName(text) : '';
   if (word) return { among: [], word };
   // "The spicy one" describes a dish. "Add it, no onions" doesn't.
   if ((about.length || sort) && !(it.test(text) && found.by === 'it' && !/\b(?:one|wal[aei])\b/.test(text))) {

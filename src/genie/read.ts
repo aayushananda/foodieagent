@@ -2,12 +2,15 @@ import { allergen } from '../catalog.ts';
 import { inName } from '../close.ts';
 import { kindOf, plainWords } from '../names.ts';
 import type { SearchInput } from '../contract.ts';
+import { kitchensIn, listed, oneName } from '../wants.ts';
 import type { Inquiry } from './look.ts';
 import type { About } from './plan.ts';
 
 // What someone means, as far as that is certain from the words alone. Genie asks this first, so that a question about a label is
 // never left to a model. It reads English and Hinglish, and it knows nothing about the catalogue.
 
+/** "Spice Express 89" says nothing about spice, and "Chaat Point 23" nothing about chaat. */
+const apartFromKitchens = (raw: string) => kitchensIn(raw).reduce((left, name) => left.replace(name, ' , '), raw);
 export const tidy = (raw: string) => raw.toLowerCase().normalize('NFKC').replace(/[’‘`´]/g, "'").replace(/[“”"]/g, '').replace(/\s+/g, ' ').trim();
 
 /** Words for allergens on a label, and for food that always counts as one of them. */
@@ -82,15 +85,20 @@ export function portionsIn(text: string) {
 
 /** The question in these words, or null when they aren't a question that the menu answers. */
 export function questionIn(raw: string): Inquiry | null {
-  const text = tidy(raw);
+  const text = tidy(apartFromKitchens(raw));
   const labels = labelsIn(text);
   const pointsAt = placesIn(text, 6).length > 0 || it.test(text) || those.test(text);
-  if (orders.test(text) || (basket.test(text) && !labelWords.test(text) && !made.test(text))) return null;
   const asking = asks.test(text) || nahiToh.test(text);
+  if (orders.test(text) || basket.test(text)) {
+    // What their order costs and where it is has other answers. What is in its dishes is on the labels.
+    if (!placesIn(text, 6).length && ((labels.length && asking && (contains.test(text) || safe.test(text) || nahiToh.test(text))) || labelWords.test(text) || (asking && /\bsafe\b/.test(text))))
+      return { at: [/\b(?:last|latest|previous|pichhl[aei])\b/.test(text) ? 'orders' : 'bill'], about: ['label'], test: labels.length ? { with_any: labels } : null, sort: null, ...(safe.test(text) && { safe: true }) };
+    if (orders.test(text) || (!labelWords.test(text) && !made.test(text))) return null;
+  }
   const quantity = portionsIn(text);
   const about = (topic: About | null, test: SearchInput | null = null, more: Partial<Inquiry> = {}): Inquiry => ({ at: [], about: topic ? [topic] : [], test, sort: null, ...more });
   const money = /\b(?:price|prices|costs?|rate|daam|total|pay|kitne (?:ka|ki|ke|mein|me|rupaye|paise)|kitn[ae] (?:hai|hoga|hoge|lagega|ka|paisa)|how much)\b/.test(text);
-  if ((money && /\b(?:if|agar|suppose|would)\b/.test(text)) || /\bwhat if (?:i|we)\b|^agar\b.*\b(?:dun|doon|karun|loon|lun)\b/.test(text)) {
+  if ((money && /\b(?:if|agar|suppose|would)\b|\b(?:karun|karu|karoon|karein|kar dun|lun|loon|mangaun) toh?\b/.test(text)) || /\bwhat if (?:i|we)\b|^agar\b.*\b(?:dun|doon|karun|loon|lun)\b/.test(text)) {
     const times = /\b(?:doubl\w*|twice)\b/.test(text) ? 2 : /\btripl\w*\b/.test(text) ? 3 : undefined;
     const many = quantity ?? numberIn(text.match(new RegExp(`\\b(?:make|made|had|have|order(?:ed)?|take|took|get|got|add(?:ed)?|kar\\w*|lun|loon|le\\w*) (?:it |that |them |this )?${count}\\b`))?.[1] ?? text.match(new RegExp(`\\b${count} (?:kar\\w*|lun|loon|le\\w*|hote|hoti)\\b`))?.[1] ?? '-');
     if (times || many > 0) return about('price', null, { whatIf: times ? { times } : { count: many } });
@@ -140,13 +148,20 @@ const fillers = new Set((`a an the and or of for to in on at from with without b
   teekha teekhi teekhe tikha tikhi mirch mirchi daam rupaye rupees paisa paise lagega lagta der samay theek accha acha bhai yaar bhaiya ji abhi aaj there's what's it's`).split(/\s+/));
 /** What is left when everything else is taken away. With luck, that is the name of a dish. */
 export function dishWords(raw: string) {
-  let text = tidy(raw).replace(/₹\s*[\d,.]+/g, ' ');
+  let text = tidy(apartFromKitchens(raw)).replace(/₹\s*[\d,.]+/g, ' ');
   // The names of allergens go, except as part of a dish: "egg biryani", "peanut chikki".
   const kept: string[] = [];
   text = text.replace(dishLike, name => { kept.push(name); return ` §${kept.length - 1} `; });
   for (const [word] of allergens) text = text.replace(word, ' ');
   text = text.replace(/§(\d+)/g, (_, i) => kept[Number(i)]!);
   return plainWords(text).split(' ').filter(word => word.length > 1 && !fillers.has(word) && !/^\d+$/.test(word)).join(' ');
+}
+
+/** The part of it that can be the name of a dish. "Chinese" and "sweet" say what kind of dish it is, except in "sweet corn". */
+export function dishName(raw: string) {
+  const words = dishWords(raw);
+  const whole = oneName.exec(words)?.[0].split(' ') ?? [];
+  return words.split(' ').filter(word => whole.includes(word) || (inName(word) && listed(word)?.is !== 'cuisine')).join(' ');
 }
 
 type Named = { dish_name: string; dish_id: string };
@@ -177,7 +192,8 @@ export function pointedAt<T extends Named>(raw: string, { choices, lines, open, 
     const sized = kind.filter(dish => { const size = /\(([^)]+)\)\s*$/.exec(dish.dish_name)?.[1]?.toLowerCase(); return size && phrase.includes(' ' + size + ' '); });
     return { dishes: sized.length ? sized : kind, by: 'name' };
   }
-  const words = dishWords(text).split(' ').filter(word => word.length > 2 && (inName(word) || visible.some(dish => plainWords(dish.dish_name).split(' ').includes(word))));
+  const names = dishName(text).split(' ');
+  const words = dishWords(text).split(' ').filter(word => word.length > 2 && (names.includes(word) || visible.some(dish => plainWords(dish.dish_name).split(' ').includes(word))));
   const partly = visible.filter(dish => { const name = plainWords(dish.dish_name).split(' '); return words.length && words.every(word => name.includes(word)); });
   if (partly.length) return { dishes: partly, by: 'name' };
   if (words.length) return { dishes: [], by: 'unknown' };

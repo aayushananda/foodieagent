@@ -7,10 +7,11 @@ export const unverified = 'unverified_exclusion';
 
 // Derive permission from the customer's original words and the server's last question. A planner can request a review, but it
 // cannot supply an approval or clear an exclusion.
-export function actionPolicy(raw: string, previous: State) {
+/** `raw` is what they typed, and only that can be a yes. `text` is the same with its typing mistakes put right. */
+export function actionPolicy(raw: string, previous: State, says = raw) {
   const original = raw.trim().toLowerCase().replace(/\s+/g, ' ');
   const text = original.replace(/[.!]+$/, '');
-  const found = allergiesIn(raw);
+  const found = allergiesIn(says);
   const { declared } = found;
   const additions = [...found.avoid, ...(found.unknown ? [unverified] : [])];
   const labels = normalizeAllergens([...found.mentioned, ...found.avoid]);

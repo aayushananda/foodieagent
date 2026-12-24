@@ -82,14 +82,14 @@ export function either(one: Asked, two: Asked, hi: boolean): Either | null {
  * Holds a model's search against the customer's own words. What they said clearly is put back in. What could be meant another way
  * comes back as a question, and so does a number that has no place yet.
  */
-export function inTheirWords(text: string, asked: Asked, hi: boolean): Asked & { question?: Either; spare?: number } {
+export function inTheirWords(text: string, asked: Asked, hi: boolean, free: Find['free'] = []): Asked & { question?: Either; spare?: number } {
   let search = theirKitchens(text, exactly(text, asked.search));
-  let doubt: Doubt = doubts(text, search, asked.parts);
+  let doubt: Doubt = doubts(text, search, asked.parts, free);
   if (Object.keys(doubt.bounds).length) search = settled({ ...search, ...doubt.bounds });
   // "Without nuts" is plain enough. Nobody has to ask about it, and leaving it out could hurt somebody. The search itself says it
   // when the menu knows nothing about a word, such as "light".
   for (const term of doubt.missing) if (term.wants !== null || term.sort || term.meaning!.is === 'unsaid') search = plus(search, term);
-  doubt = doubts(text, search, asked.parts);
+  doubt = doubts(text, search, asked.parts, free);
   const now = { ...asked, search };
   const [turned] = doubt.turned;
   if (turned) {

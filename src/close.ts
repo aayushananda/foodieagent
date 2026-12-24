@@ -21,6 +21,8 @@ const foods = new Set([...families.flatMap(family => [...family]), ...`mushroom 
 /** Words that belong to the name of a dish, but don't say enough on their own. */
 const kinds = new Set('aloo gulab jeera kadai mysore pani chettinad fry fried masala cream malai shahi afghani achari hari garlic lemon special'.split(' '));
 export const isFood = (word: string) => foods.has(word) && !vague.has(word);
+/** All of them. Typing mistakes are held against this list. */
+export const everyFood = [...foods, ...kinds];
 export const inName = (word: string) => isFood(word) || kinds.has(word);
 const vague = new Set(['veg', 'masala', 'special', 'regular', 'large', 'combo', 'coastal', 'spicy', 'mild', 'dish', 'food', 'indian', 'south', 'north', 'street', 'fried']);
 

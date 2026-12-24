@@ -1,0 +1,89 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { ask, wrong, type Asked } from '../scripts/ask-all.ts';
+import { readMenu, type Dish, type Person } from '../scripts/audit-answers.ts';
+import { boxes, requests, type Plan, type Request } from '../scripts/requests.ts';
+import { WebClient } from '../scripts/web-client.ts';
+import type { Provider } from '../src/genie/provider.ts';
+import { harness } from './genie-helpers.ts';
+import { page } from './table-helpers.ts';
+
+// The three hundred requests by field. The plans are in scripts/requests.ts, and the right answers are worked out by code that
+// shares nothing with the app.
+
+const at = '19:30';
+const most = 21_474_836.47;
+const tables = new Map<string, Plan>(boxes.flatMap(({ table }) => (table ? [[table.say, { name: 'find', args: table.find }] as const] : [])));
+const plans = new Map<string, Plan>([...requests.map(({ say, plan }) => [say, plan] as const), ...tables]);
+const planner = (known: Map<string, Plan>): Provider => ({ label: 'Offline', async propose(request) {
+  const plan = known.get(JSON.parse(request.intent).message);
+  if (!plan) throw new Error('Nobody answers.');
+  return structuredClone(plan) as { name: string; args: Record<string, unknown> };
+} });
+/** A model that always makes the right plan. */
+export const right = planner(plans);
+/** A model that has laid the table before, and is gone now. */
+export const gone = planner(tables);
+
+/** Each part is a file of its own, so that they can run at the same time. */
+export const parts = 3;
+/** Asks one part of everything, a few people at a time. Gives back what is wrong, how many were answered, and every sentence that no tool backs. */
+export async function everyone(provider: Provider, part: number, fine: (asked: Asked) => boolean = () => false) {
+  const doubts: string[] = [];
+  const mine = requests.filter(({ box }) => boxes.indexOf(box) % parts === part);
+  const h = await harness({ provider, budget: most, hooks: { onDoubt: (says, missing) => doubts.push(`${says} (${missing.join()})`) } });
+  try {
+    const menu = new Map<string, Dish>((await readMenu(h.db)).map(d => [d.id, d]));
+    const faults: string[] = [];
+    let answered = 0;
+    const newcomer = async (city: string) => {
+      const web = new WebClient(h.port);
+      await web.signup({ city, diet: 'nonveg', allergens: [], budget: most, address: '12 Sample Street' });
+      const app = page(web);
+      await app.start();
+      return app;
+    };
+    type Queue = { city: string; own: Request[]; app: ReturnType<typeof page> | null };
+    // Somebody who has ordered already isn't the right one for the next request.
+    const [once, often] = [mine.filter(r => r.box.ordered), mine.filter(r => !r.box.ordered)];
+    const queues = [...Map.groupBy(often, r => r.box.city ?? 'Pune')].flatMap(([city, own]): Queue[] => {
+      const people = city === 'Pune' ? 5 : 1;
+      return Array.from({ length: people }, (_, i) => ({ city, own: own.filter(r => boxes.indexOf(r.box) % people === i), app: null }));
+    });
+    const work = async ({ own, city, app }: Queue) => {
+      const person: Person = { city, diet: 'nonveg', avoid: [], budget: null };
+      for (const request of own) {
+        try {
+          const asked = await ask(app ?? await newcomer(city), request, menu);
+          if (fine(asked)) continue;
+          answered++;
+          const found = wrong(asked, person, at);
+          if (found.length) faults.push(`${request.id}: “${request.say}”\n    “${asked.answer.says}”\n    ${found.slice(0, 3).join('\n    ')}`);
+        } catch (error) {
+          faults.push(`${request.id}: “${request.say}”\n    ${error}`);
+        }
+      }
+    };
+    // Passwords are checked three at a time.
+    for (let i = 0; i < queues.length; i += 3) await Promise.all(queues.slice(i, i + 3).map(async queue => { queue.app = await newcomer(queue.city); }));
+    await Promise.all([...queues.map(work), work({ city: 'Pune', own: once, app: null })]);
+    return { wrong: faults.length ? `${faults.length} of ${mine.length} are wrong:\n${faults.join('\n')}` : '', answered, doubts };
+  } finally {
+    await h.cleanup();
+  }
+}
+
+const cannotChat = ({ answer }: Asked) => !answer.table && /^Genie (?:can't chat right now|abhi chat nahi kar sakta)/.test(answer.says);
+/** The same requests with a model that makes the right plans, and without one. */
+export function askEveryone(part: number) {
+  test(`the right plan leads to the right dishes and the right words, part ${part + 1} of ${parts}`, async () => {
+    const { wrong, doubts } = await everyone(right, part);
+    assert.equal(wrong, '');
+    assert.deepEqual(doubts, []);
+  });
+  test(`without the model, every request gets a right answer or an honest one, part ${part + 1} of ${parts}`, async t => {
+    const { wrong, answered } = await everyone(gone, part, cannotChat);
+    assert.equal(wrong, '');
+    t.diagnostic(`${answered} were answered without the model`);
+  });
+}

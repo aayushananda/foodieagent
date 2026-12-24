@@ -312,7 +312,7 @@ test('when the model is out of reach, nothing is done twice and everything exact
   assert.equal((await say('mera pet bhara nahi, kuch bata na yaar', new Problem('PROVIDER_UNAVAILABLE', 'Away', 503))).message,
     'Genie abhi chat nahi kar sakta. Dish ka naam likhein, ya upar ki limits use karein.');
   // The name of a dish still works, also one that nobody here knows.
-  assert.match((await say('thukpa', new Problem('GENIE_DAILY', 'Used up', 429))).message!, /^Bengaluru mein abhi kisi khule kitchen mein thukpa nahi hai\./);
+  assert.match((await say('thukpa', new Problem('GENIE_DAILY', 'Used up', 429))).message!, /Bengaluru mein kisi kitchen mein “thukpa” naam ki dish nahi hai\./);
   const count = requests.length;
   await say('idli');
   await say('Add the first one');

@@ -26,6 +26,9 @@ const once: Pick<AjvJsonSchemaValidator, 'getValidator'> = {
   },
 };
 
+/** Servers whose tools have been listed. They don't change while this process runs, so nobody has to wait for the list again. */
+const listed = new Set<string>();
+
 export class Gateway {
   private url: URL;
   private repo: Conversations;
@@ -33,7 +36,6 @@ export class Gateway {
   private version: number;
   private emit: Progress;
   private hooks?: Hooks;
-  schemas = new Map<string, object>();
   /** Everything that the tools have said through this gateway. */
   readonly evidence = new Evidence();
 
@@ -62,8 +64,9 @@ export class Gateway {
     this.emit(name, 'working');
     try {
       await client.connect(transport);
-      if (!this.schemas.size) {
-        for (const tool of (await client.listTools()).tools) this.schemas.set(tool.name, tool.inputSchema);
+      if (!listed.has(this.url.href)) {
+        const known = new Set((await client.listTools()).tools.map(tool => tool.name));
+        if (Object.keys(tools).every(tool => known.has(tool))) listed.add(this.url.href);
       }
       this.hooks?.onCall?.(name, !!guard.recover);
       if (name === 'search_restaurants') this.hooks?.onSearch?.(parsed as SearchInput);

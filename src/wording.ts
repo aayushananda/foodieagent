@@ -30,7 +30,7 @@ const last = new Set('biryani rice dosa curry salad bowl roll noodles thali para
 function said(word: string): string {
   const m = meaningOf(word);
   if (m.is === 'cuisine') return m.cuisines[0] === 'Desserts' ? 'sweets' : kindOfFood(m.cuisines)[2];
-  return m.is === 'mark' && m.mark === 'nonveg' ? 'meat or fish' : isKitchen(word) ? word.trim() : m.said;
+  return m.is === 'mark' && m.mark === 'nonveg' ? 'meat or fish' : isKitchen(word) ? word.trim() : m.said === 'prawn' ? 'prawns' : m.said;
 }
 const many = (words: string) => /[^s]s$/.test(words);
 

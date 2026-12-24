@@ -55,7 +55,7 @@ test('a wish read the other way round becomes a question, and both answers are b
   t.after(h.cleanup);
   await h.web.signup({ city: 'Pune', diet: 'nonveg', allergens: [], budget: 2000 });
   answer = find({ without: ['dairy'] });
-  const asked = await h.web.say('I would like something with dairy in it');
+  const asked = await h.web.say('I would love something with dairy inside');
   assert.equal(asked.message, 'Did you mean with dairy or without dairy?');
   assert.deepEqual([asked.pending, asked.choices.length, asked.avoid], ['either', 0, []], 'nothing counts before they have answered');
   const chosen = await h.web.say('With dairy');

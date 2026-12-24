@@ -123,6 +123,11 @@ test('what the menu does not say is said, and never guessed', async t => {
   // Nobody sells sushi. That is an answer, and everything is without it.
   assert.equal((await says({ with: ['sushi'] }))[0], 'NOT_AVAILABLE');
   assert.equal((await find({ without: ['sushi'] })).total_matches, (await find({})).total_matches);
+  // A kitchen that isn't in this city is easily left out, and nobody here sells prawns. Neither is a gap in the menu.
+  assert.equal((await find({ without: ['Tadka Junction 29'] })).total_matches, (await find({})).total_matches);
+  assert.equal((await says({ with: ['prawns'] }))[0], 'NOT_AVAILABLE');
+  // One of two words is enough for an answer.
+  for (const other of ['prawns', 'protein', 'sushi']) assert.deepEqual((await find({ with_any: ['idli', other] })).total_matches, (await find({ with: ['idli'] })).total_matches, other);
   // They avoid what they asked for.
   assert.deepEqual(await says({ with: ['dairy'], exclude_allergens: ['dairy'] }), ['ALLERGEN_CONFLICT', 'You asked for dairy, and you avoid it.']);
 });

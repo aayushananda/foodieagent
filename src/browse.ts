@@ -9,7 +9,7 @@ import { isOpen, kitchenFacts, listedAllergens, mealFacts, nextOpening, openAt, 
 import { normalizeAllergens, type Principal } from './profile.ts';
 import { normalize } from './units.ts';
 import { noWord, unsaid } from './silent.ts';
-import { inOrder, meaningOf, onScreen, sameKitchen, settled, sortOf, wanted } from './wants.ts';
+import { inOrder, isKitchen, meaningOf, onScreen, sameKitchen, settled, sortOf, wanted } from './wants.ts';
 import { heat, understood, wishOf } from './wording.ts';
 import { join, nearer, nowhere, shut, why, type Case, type Kind, type Why, type Within } from './why.ts';
 
@@ -46,13 +46,18 @@ const spoken = (label: string) => label.replaceAll('_', ' ');
 /** Words that neither a name nor a label here can answer. Leaving one out without a word would be a lie. */
 function unanswered(rows: Row[], { with: all = [], with_any: any = [], without: none = [] }: SearchInput) {
   const nameless = (word: string) => !rows.some(({ r, d }) => goesBy(d.name, word) || sameKitchen(r.name, word));
-  return [...all, ...any, ...none].filter((word, i) => {
+  const open = (word: string, out: boolean) => {
     const m = meaningOf(word);
     if (m.is === 'unsaid') return true;
-    if (m.is !== 'name' && !(m.is === 'allergen' && m.part)) return false;
+    // Prawns and crabs are dishes here. Where no name has them, there are none.
+    const partly = m.is === 'allergen' && m.part && !m.labels.includes('shellfish');
+    if (m.is !== 'name' && !partly) return false;
     // Nobody sells sushi, so there is none, and everything is without it. Kiwi could be in anything.
-    return nameless(word) && (!!unsaid(word) || (i >= all.length + any.length && !isDish(word)));
-  });
+    return nameless(word) && (!!unsaid(word) || (out && !isDish(word) && !isKitchen(word)));
+  };
+  // "Idli or something light" has an answer as long as there is idli.
+  const either = any.filter(word => open(word, false));
+  return [...all.filter(word => open(word, false)), ...(either.length === any.length ? either : []), ...none.filter(word => open(word, true))];
 }
 /** Goes through the dishes of a city once. What they asked for and the limits they set are two different things. */
 export function sift(rows: Row[], user: Principal, input: SearchInput, now: Date, { kitchens }: Asked = {}) {

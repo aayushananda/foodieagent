@@ -3,7 +3,7 @@ import { plainWords } from '../names.ts';
 import { isKitchen, meaningOf, present, sameKitchen, settled, type Field, type Meaning, type Range, type Ranges } from '../wants.ts';
 import { countsIn } from './change.ts';
 import { above, eats, hotOrNot, kitchenWishes, minutesIn, numbersIn, priceIn, termsIn, withoutKitchens, type Term } from './heard.ts';
-import type { Find } from './plan.ts';
+import { numbers as fieldOf, type Find } from './plan.ts';
 import type { Requirement } from './store.ts';
 
 // Compares a search with the customer's own words before anybody sees a dish. A wish that got lost, or was read the other way
@@ -76,10 +76,13 @@ export type Doubt = {
   spare: number[];
 };
 /** What is left when a search is held against the words it was made from. */
-export function doubts(text: string, search: SearchInput, parts?: Requirement[]): Doubt {
+export function doubts(text: string, search: SearchInput, parts?: Requirement[], free: Find['free'] = []): Doubt {
   const missing: Term[] = [];
   const turned: Term[] = [];
+  // "The spice doesn't matter" is about spice, and asks for none of it.
+  const lifted = (term: Term) => free.some(name => (term.sort ? name !== 'diet' && fieldOf[name] === term.sort.by : name === { taste: 'spice', mark: 'diet' }[term.meaning!.is as string]));
   for (const term of termsIn(text)) {
+    if (lifted(term)) continue;
     const has = inSearch(term, search, parts);
     if (has === null) missing.push(term);
     else if (term.wants !== null && has !== term.wants) turned.push(term);
@@ -125,7 +128,7 @@ export function theirKitchens(text: string, search: SearchInput): SearchInput {
 
 /** Numbers in words, such as "five hundred" and "do sau". A model can read them, and this can't. */
 const spelled = /\b(?:hundreds?|thousand|twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety|sau|hazaa?r|bees|tees|chaa?lis|pach(?:aa?s|ees)|saath|half|quarter|aadh[aei]|dozen|k)\b|\d\s*k\b/i;
-const when = /\d|\b(?:midnight|noon|night|tonight|raat|subah|morning|evening|shaam|sham|dopahar|afternoon|breakfast|lunch|dinner|late|baje|tomorrow|kal)\b/i;
+const when = /\d|\b(?:open|khul[aei]|midnight|noon|night|tonight|raat|subah|morning|evening|shaam|sham|dopahar|afternoon|breakfast|lunch|dinner|late|baje|tomorrow|kal)\b/i;
 const about: Record<string, RegExp> = {
   price: /\d|₹|\b(?:price|budget|cost\w*|cap|limits?|money|pais[ae]|daam|expensive|cheap\w*|meh?e?nga|sasta|rupees?|rupaye|filters?)\b/i,
   minutes: /\d|\b(?:time|hurry|rush|jaldi|min\w*|hours?|long|wait|der|late|slow\w*|quick\w*|fast\w*|limits?|filters?)\b/i,

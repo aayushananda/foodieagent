@@ -54,6 +54,22 @@ for (const mode of ['a model', 'no model'] as const) test(`a question about a la
   assert.equal(asked(), 0);
 });
 
+// "My order" is the bill, and once the bill is empty it is the order on its way.
+for (const mode of ['a model', 'no model'] as const) test(`what is in an order is answered from its labels, with ${mode}`, async t => {
+  const { app, dishes, on, asked } = await table(t, mode);
+  await app.order(dishes[0]!.id, 1);
+  const questions: [string, RegExp][] = [
+    ['Does my order have dairy?', /^Gulab Jamun.* has dairy on its label\.$/], ['is ther any penut in my order', /^Gulab Jamun.* has no peanut on its label\.$/], ['mere order mein nuts toh nahi?', /^Gulab Jamun.* ke label par peanut ya tree nut nahi hai\.$/],
+    ['what are the allergens in my cart?', /^Gulab Jamun.* has dairy and gluten on its label\.$/], ['Compare the allergens of the first two', /^Gulab Jamun: dairy and gluten\. Peanut Chikki: peanut\.$/],
+  ];
+  const all = async () => { for (const [text, want] of questions) { const { answer } = await app.ask(text, on); assert.match(answer.says, want, text); assert.deepEqual(answer.limits.avoid, [], text); } };
+  await all();
+  const { review } = await app.review();
+  await app.place(review);
+  await all();
+  assert.equal(asked(), 0);
+});
+
 // Nine things that went wrong on the old table. Each of them is a whole message with its answer.
 for (const mode of ['a model', 'no model'] as const) test(`short answers and changes of mind mean the same on the table, with ${mode}`, async t => {
   const { app, dishes, on } = await table(t, mode);

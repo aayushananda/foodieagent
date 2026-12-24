@@ -79,7 +79,10 @@ export function termsIn(raw: string): Term[] {
   // "No dairy, eggs or nuts": what holds for the first holds for the rest of the list.
   for (const [i, term] of found.entries()) {
     const last = found[i - 1];
-    if (last && last.wants !== null && term.wants === null && kindOf(last) === kindOf(term) && tokens.slice(last.to, term.from).every(token => joins.has(token))) term.wants = last.wants;
+    if (!last || last.wants === null || term.wants !== null || kindOf(last) !== kindOf(term) || !tokens.slice(last.to, term.from).every(token => joins.has(token))) continue;
+    // "Not dosa, idli" puts it right. "No dosa or idli" is a list, and so is anything with an allergen in it.
+    if (tokens[last.from - 1] === 'not' && tokens[term.from - 1] === ',' && kindOf(term) !== 'allergen') continue;
+    term.wants = last.wants;
   }
   // "Dairy ya egg nahi chahiye" is a list as well, with its no at the end.
   for (const [i, term] of [...found.entries()].reverse()) {

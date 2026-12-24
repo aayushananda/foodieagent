@@ -250,10 +250,11 @@ export class Table {
       const kitchen = state.filters?.restaurant_id ?? null;
       // A question leaves the dishes as they are. Only a search, a fresh start or another kitchen brings new ones.
       const found = !state.unresolvedRestaurant && (searched || meant.fresh || (kitchen !== null && kitchen !== input.kitchen));
-      // A model that never answered didn't search either. Then only a new allergy counts from what they said.
-      const failure = changed || found ? null : turn.failure ??
-        (words.startsWith('The model did not respond safely.') ? 'silent' as const : null);
-      const asked = failure ? input : { ...fromArgs(state.filters ?? {}, state.parts), kitchen };
+      const away = turn.failure ?? (words.startsWith('The model did not respond safely.') ? 'silent' as const : null);
+      // Genie looks for dishes by itself when its model is away. With dishes to look at, that isn't silence.
+      const failure = changed ? null : found && away === 'silent' ? 'paused' as const : away;
+      // Without them nothing was understood, so only a new allergy counts from what they said.
+      const asked = failure && !found ? input : { ...fromArgs(state.filters ?? {}, state.parts), kitchen };
       const limits: Limits = { ...asked.limits, avoid: state.filters?.exclude_allergens ?? [],
         // Genie has no word for this one, so it stays the way they set it on the table.
         diet: asked.limits.diet === 'any' && input.limits.diet === 'eggetarian' ? 'eggetarian' : asked.limits.diet };

@@ -155,13 +155,19 @@ export const FAILED = {
   paused: 'Genie needs a short break. Ask again in a minute, or keep looking around.',
   silent: "Genie didn't answer. Nothing was ordered.",
 } as const;
-const UNSAID = 'The model did not respond safely. Check your basket before continuing.';
+/** What Genie itself says in these cases. The words above take its place. */
+const UNSAID = new RegExp(`(?:${[
+  'Genie has reached its limit for today', 'Genie is busy right now', 'You can still browse and order from the menu',
+  'You can still use the menu and basket', 'Menu aur basket abhi bhi available hain', 'The model did not respond safely',
+  'I could not complete that request', 'Check your basket(?: before continuing)?',
+].join('|')})\\. ?`, 'g');
 const NTH = ['The first', 'The second', 'The third'];
 
-/** What Genie says about the dishes that are on the table now. */
+/** What Genie says about the dishes that are on the table now. When it's away but found some by itself, a note says the rest. */
 export function saidBy(answer: Answer, six: Dish[], limits: Limits): string {
-  const words = plain(answer.says, answer.orders);
-  if (answer.failure) return FAILED[answer.failure] + words.replace(UNSAID, '');
+  const all = plain(answer.says, answer.orders);
+  const words = answer.failure ? all.replace(UNSAID, '') : all;
+  if (answer.failure && !answer.table) return `${FAILED[answer.failure]} ${words}`.trim();
   if (answer.sets.length) {
     const each = answer.sets.map((s, i) => `${NTH[i]} is ${s.name} from ${s.kitchen}, ${rupees(s.total)}, in ${s.minutes} minutes.`);
     return `${words} ${each.join(' ')}`;

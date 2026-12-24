@@ -196,6 +196,39 @@ test('when no answer to "Place order" comes back at all, the orders are read bef
   assert.deepEqual([look().bill.state, db.orders.length], ['placed', 1]);
 });
 
+test('while nobody can tell whether an order was placed, the button checks that and nothing else', async t => {
+  const { add, place, look, dish, pass, to, hold, release, reply, db, me, calls, ask, act } = await visit(t);
+  add(dish('paneer'), 1);
+  await pass(10);
+  hold('place', 'orders', 'healthz');
+  void place();
+  // It arrives, but no answer comes back, and for minutes nothing else does either.
+  await pass(10);
+  release();
+  hold('place', 'orders', 'healthz');
+  reply({ ...to('place')[0]!, answer: () => undefined });
+  for (let tries = 0; tries < 300 && !look().note; tries++) {
+    for (const call of calls) if (!call.done && !call.cancelled && !call.path.includes('live')) call.fail();
+    await pass(500, 500);
+  }
+  assert.deepEqual([look().note?.text, look().note?.button?.label, look().bill.state],
+    ["We can't tell yet whether your order was placed.", 'Check again', 'placing']);
+  // They ask Genie something in the meantime.
+  release();
+  hold('ask');
+  ask('hello');
+  await pass(10);
+  const stream = last(to('ask')).open();
+  stream.send('answer', { ...me(), says: 'Hello.', sets: [], steps: [], failure: null, lead: null, order: null, topic: {}, kitchen: null, table: null,
+    limits: { price: null, minutes: null, taste: null, diet: 'any', avoid: [] } });
+  await pass(10);
+  assert.equal(look().note?.button?.label, 'Check again');
+  const asked = to('ask').length;
+  act(look().note!.button!.act);
+  await pass(10);
+  assert.deepEqual([to('ask').length, look().note, look().placing, look().orders.length, db.orders.length], [asked, null, false, 1, 1]);
+});
+
 test('an order from another kitchen starts again, and only then', async t => {
   const { add, look, dish, pass, to, openDish, go } = await visit(t);
   add(dish('paneer'), 1);

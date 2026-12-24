@@ -134,6 +134,8 @@ test('without Genie, or when Genie has said enough today, only words are missing
   assert.deepEqual([found.lead, found.limits], ['results', { ...nothing, price: 300, taste: 'spicy', avoid: ['dairy'] }]);
   const spicy = six(found.table!);
   assert.ok(spicy.length === 6 && spicy.every(d => d.price <= 300 && d.spice >= 3 && !d.allergens.includes('dairy')));
+  // With dishes to look at it isn't silence. It is a short break.
+  assert.equal(found.failure, 'paused');
   // Anything that would change the order needs the model, and doesn't happen without it.
   const add = async () => {
     const { answer } = await app.ask('add the first one', { limits: found.limits, topic: found.topic, shown: spicy.map(d => d.id) });
@@ -145,9 +147,14 @@ test('without Genie, or when Genie has said enough today, only words are missing
   assert.equal(await add(), 'paused');
   error = new Problem('GENIE_DAILY', 'Genie has reached its limit for today.', 429);
   assert.equal(await add(), 'used-up');
+  // The day is still used up when Genie finds something by itself.
+  const more = (await app.ask('something sweet under 200', { fresh: true, limits: { ...nothing, avoid: ['dairy'] } })).answer;
+  assert.deepEqual([more.failure, more.lead, more.limits.price, more.limits.taste, more.limits.avoid], ['used-up', 'results', 200, 'sweet', ['dairy']]);
+  assert.ok(six(more.table!).length === 6 && more.table!.dishes.every(d => !d.allergens.includes('dairy')));
 
   const off = await open(t, { provider: disabled });
-  assert.equal((await off.app.ask('dosa')).answer.lead, 'results');
+  const dosa = (await off.app.ask('dosa')).answer;
+  assert.deepEqual([dosa.lead, dosa.failure, dosa.table!.dishes[0]!.name.includes('Dosa')], ['results', 'off', true]);
   const { dishes } = await off.app.search();
   await off.app.order(dishes[0]!.id, 1);
   const placed = await off.app.place((await off.app.review()).review);
@@ -194,8 +201,8 @@ test('something new stops the answer before it, and leaving stops it too', async
   assert.deepEqual(now.cart.lines, []);
   await new Promise(resolve => setTimeout(resolve, 300));
   assert.deepEqual((await app.call<Tray>('cart')).lines, []);
-  const { rows } = await db.query("SELECT count(*)::int AS n FROM conversations WHERE state->>'busy'='true' AND updated_at > now() - interval '5 seconds'");
-  assert.ok(rows[0].n <= 1);
+  const { rows } = await db.query("SELECT state->>'busy' AS busy FROM conversations WHERE owner=(SELECT id FROM principals WHERE cart_id=$1)", [now.cart.id]);
+  assert.deepEqual(rows, [{ busy: 'false' }]);
   await app.start();
   assert.equal((await app.ask('something sweet')).answer.lead, 'results');
 });

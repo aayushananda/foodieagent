@@ -94,6 +94,16 @@ test("Genie's words never show a raw id, a made-up budget or the wrong number of
   assert.equal(saidBy({ ...answer, failure: 'used-up', table: null,
     says: 'The model did not respond safely. Check your basket before continuing. I’ll exclude dairy in this chat.' }, [], NONE),
     FAILED['used-up'] + ' I’ll exclude dairy in this chat.');
+  // Genie's own apology gives way to the words of the screens. With dishes on the table, the note has those.
+  const sorry = 'Genie has reached its limit for today. You can still browse and order from the menu. ';
+  assert.equal(saidBy({ ...answer, failure: 'used-up', says: sorry + 'Here are 3 options. Which would you like?' }, six, { ...NONE, price: 400 }),
+    'Here are 4 options. Which would you like?');
+  for (const words of ['Genie has reached its limit for today. You can still use the menu and basket.', 'Genie is busy right now. Menu aur basket abhi bhi available hain.',
+    'I could not complete that request. Check your basket.', '']) {
+    assert.equal(saidBy({ ...answer, failure: 'used-up', table: null, says: words }, [], NONE), FAILED['used-up']);
+  }
+  assert.equal(saidBy({ ...answer, failure: 'paused', table: null, says: 'Genie is busy right now. I’ll exclude dairy here, would you like to save that to your profile?' }, [], NONE),
+    FAILED.paused + ' I’ll exclude dairy here, would you like to save that to your profile?');
   assert.match(saidBy({ ...answer, sets: [{ name: '2 × Dosa + 1 × Idli', kitchen: 'Dosa Co 25', total: 300, minutes: 20 }] }, six, NONE),
     /The first is 2 × Dosa \+ 1 × Idli from Dosa Co 25, ₹300, in 20 minutes\.$/);
 });

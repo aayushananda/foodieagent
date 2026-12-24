@@ -13,7 +13,7 @@ import { recall, remember, rememberFor } from './kept.ts';
 import { liveOrders } from './orders.ts';
 import {
   anew, begin, besideOf, deals, dishesOf, force, foundFrom, goodReview, known, reduce, sendable, shownLines, unreviewed, waiting,
-  type Act, type Action, type Button, type Found, type Notice, type Search, type State, type Wish,
+  type Act, type Action, type Button, type Failed, type Found, type Notice, type Search, type State, type Wish,
 } from './state.ts';
 import { welcome } from './welcome.ts';
 
@@ -90,10 +90,10 @@ export function createTwiggy() {
     if (note?.tone === 'info' && note.button?.act.do !== 'move') fading = setTimeout(() => state.note === note && say(null), FADE);
   }
   const say = (note: Notice | null) => send({ type: 'note', note });
-  let retry: (() => void) | null = null;
-  const tryAgain = (again: () => void): Button => {
-    retry = again;
-    return { label: 'Try again', act: { do: 'retry' } };
+  const retries: Partial<Record<Failed, () => void>> = {};
+  const tryAgain = (what: Failed, again: () => void): Button => {
+    retries[what] = again;
+    return { label: 'Try again', act: { do: 'retry', what } };
   };
   function noteFor(error: unknown): Notice {
     mistake(error);
@@ -219,7 +219,7 @@ export function createTwiggy() {
         if (error instanceof SignedOut) return signedOut(() => save(change, back, again));
         mistake(error);
         back();
-        say({ text: `${AWAY} That wasn't saved.`, tone: 'problem', button: tryAgain(again) });
+        say({ text: `${AWAY} That wasn't saved.`, tone: 'problem', button: tryAgain('save', again) });
       } finally {
         saves--;
         carryOn(state);
@@ -336,7 +336,7 @@ export function createTwiggy() {
     if (error instanceof SignedOut) return signedOut(again);
     mistake(error);
     const text = error instanceof Refusal ? refusal(error.code) : error instanceof Silent ? "Genie didn't answer." : NOTHING;
-    send({ type: 'failed', note: { text, tone: 'problem', button: tryAgain(again) }, back });
+    send({ type: 'failed', note: { text, tone: 'problem', passing: true, button: tryAgain('question', again) }, back });
   }
 
   async function ask(words: string, fresh = state.scene === 'opening') {
@@ -383,7 +383,7 @@ export function createTwiggy() {
         if (run !== turn) return;
       }
       const touched = !!state.touched && Object.keys(state.touched).length > 0;
-      retry = () => void ask(text, fresh);
+      retries.question = () => void ask(text, fresh);
       send(answered);
       // They changed a limit in the meantime, so the dishes have to follow. What Genie said about something else still stands.
       if (touched) settle(answer.table ? null : state.found?.words);
@@ -648,7 +648,7 @@ export function createTwiggy() {
     } catch (error) {
       if (error instanceof SignedOut) return signedOut();
       mistake(error);
-      const button = { ...tryAgain(() => void lookForOrder(review)), label: 'Check again' };
+      const button = { ...tryAgain('order', () => void lookForOrder(review)), label: 'Check again' };
       say({ text: "We can't tell yet whether your order was placed.", tone: 'problem', button });
     }
   }
@@ -684,7 +684,7 @@ export function createTwiggy() {
       case 'take off': return a.dishes.forEach((dish) => setQty(dish, 0));
       case 'move': return chooseCity(a.city, true);
       case 'reorder': return a.lines.forEach(({ dish, qty }) => send({ type: 'wish', dish, qty, due: Date.now(), at: serverTime(), open: true }));
-      case 'retry': return retry?.();
+      case 'retry': return retries[a.what]?.();
     }
   }
   function go(scene: Scene) {
@@ -706,7 +706,7 @@ export function createTwiggy() {
     let first: Timer;
     const open = () => load().catch((error: unknown) => {
       mistake(error);
-      say({ text: NOTHING, tone: 'problem', button: tryAgain(() => void (loading = open())) });
+      say({ text: NOTHING, tone: 'problem', button: tryAgain('start', () => void (loading = open())) });
     });
     loading = new Promise<void>((done) => (first = setTimeout(done, 0))).then(open);
     return () => {

@@ -10,7 +10,7 @@ import { NONE, together, whyNot } from '../table/lib/limits.ts';
 import { clockTime, list, rupees, shortName } from '../table/lib/words.ts';
 import type { Again, Answer, Laid, Me, Person, Receipt, Review, Topic, Tray } from './api.ts';
 import {
-  allergensFrom, arrange, arrives, basketFrom, cityNamed, codeOf, dishFrom, limitsFrom, orderFrom, plain, saidBy, savedFrom,
+  allergensFrom, arrange, arrives, basketFrom, cityNamed, codeOf, dishFrom, FAILED, limitsFrom, orderFrom, plain, saidBy, savedFrom,
   searchSteps, turnFrom, UNLISTED, type Basket, type Placed, type TableDish, type TableLine,
 } from './convert.ts';
 import { welcome } from './welcome.ts';
@@ -24,8 +24,10 @@ export type Act =
   | { do: 'take off'; dishes: string[] }
   | { do: 'move'; city: CityId }
   | { do: 'reorder'; lines: TableLine[] }
-  /** Does the last thing that failed once more. */
-  | { do: 'retry' };
+  /** Does something that failed once more. */
+  | { do: 'retry'; what: Failed };
+/** Each of these can fail by itself, and trying one again never does another. */
+export type Failed = 'question' | 'save' | 'order' | 'start';
 export interface Button {
   label: string;
   act: Act;
@@ -34,6 +36,8 @@ export interface Notice {
   text: string;
   tone: 'info' | 'problem';
   button?: Button;
+  /** It is about the last thing they asked or looked for, so the next one takes its place. */
+  passing?: true;
 }
 
 /** A quantity the server hasn't confirmed yet. It is always the final number, never "one more". */
@@ -214,9 +218,11 @@ function tidy(s: State): State {
   return s.orders.every(stays) ? s : { ...s, orders: s.orders.filter(stays) };
 }
 
+/** Something new was asked or found, so what was said about the last thing no longer matters. */
+const moveOn = (s: State): State => (s.note?.passing ? { ...s, note: null } : s);
 /** Going somewhere else puts away what was only there for the old screen. */
 function leave(s: State, scene: Scene): State {
-  const next = { ...s, scene };
+  const next = { ...(scene === 'opening' ? moveOn(s) : s), scene };
   if (scene !== 'bill') next.placed = null;
   if (scene === 'opening') Object.assign(next, { limits: anew(s.limits), topic: {}, ...IDLE, found: null });
   return tidy(next);
@@ -310,13 +316,13 @@ export function reduce(s: State, a: Action): State {
     case 'asking': {
       const first = s.scene === 'opening';
       // A question leaves the food as it is. Before anything has been dealt, the lids go on together with the new page.
-      return { ...s, busy: 'Thinking', looking: !s.found, touched: {}, scene: first ? 'results' : s.scene, limits: first ? anew(s.limits) : s.limits };
+      return { ...moveOn(s), busy: 'Thinking', looking: !s.found, touched: {}, scene: first ? 'results' : s.scene, limits: first ? anew(s.limits) : s.limits };
     }
     case 'looking': {
       const { limits, topic, kitchen } = a.search;
       // The old food stays where it is until its lid is on.
       const found = { ...NONE_FOUND, dishes: dishesOf({ ...s, busy: a.busy }), kitchen };
-      return { ...leave(s, 'results'), busy: a.busy, looking: true, touched: null, limits, topic, found };
+      return { ...leave(moveOn(s), 'results'), busy: a.busy, looking: true, touched: null, limits, topic, found };
     }
     case 'busy': {
       // Once the lids are on, they stay on until the dishes are there.
@@ -324,7 +330,7 @@ export function reduce(s: State, a: Action): State {
       return s.busy === a.busy && s.looking === looking ? s : { ...s, busy: a.busy, looking };
     }
     case 'found': {
-      const next = { ...s, found: a.found, topic: a.topic, ...IDLE };
+      const next = { ...moveOn(s), found: a.found, topic: a.topic, ...IDLE };
       const six = dishesOf(next);
       const limits = force(s);
       const turn: Turn = {
@@ -343,7 +349,7 @@ export function reduce(s: State, a: Action): State {
     case 'answered':
       return answered(s, a);
     case 'more':
-      return s.found ? { ...s, ...IDLE, found: { ...s.found, dishes: a.dishes, next: a.next, page: a.page, words: null, wanted: null } } : s;
+      return s.found ? { ...moveOn(s), ...IDLE, found: { ...s.found, dishes: a.dishes, next: a.next, page: a.page, words: null, wanted: null } } : s;
     case 'dish':
       return { ...leave(s, 'dish'), dish: a.dish };
 
@@ -452,18 +458,22 @@ function answered(s: State, { answer: a, you, id, from }: Extract<Action, { type
   if (limits.minutes === s.mine.minutes) limits.minutes = null;
   const both = together(mine, limits);
   const base = withOrders(
-    { ...s, me, mine, city, profile, basket: newer(s, a.cart), limits, topic: a.topic, seen: a.talk.version, ...IDLE },
+    { ...moveOn(s), me, mine, city, profile, basket: newer(s, a.cart), limits, topic: a.topic, seen: a.talk.version, ...IDLE },
     a.orders,
   );
   const table = a.table ? unmoved(s, foundFrom({ mine }, a.table, { limits, topic: a.topic, kitchen: a.table.kitchen }, a.table.named)) : s.found;
   const six = table?.dishes.slice(table.page * 6, table.page * 6 + 6) ?? [];
   const words = saidBy(a, six, both);
   const wanted = limits.price != null && mine.price != null && limits.price > mine.price ? limits.price : null;
-  const turn = turnFrom(a, you, words, { id, city: cityOf(city).name, limits: both, kitchen: table?.kitchen?.name ?? null, six, before: s.basket, basket: base.basket });
+  // Genie is away, and found these dishes with fixed rules. The conversation keeps this, because the note goes away by itself.
+  const away = a.failure && a.table ? FAILED[a.failure] : null;
+  const turn = turnFrom(a, you, away ? `${away} ${words}` : words, { id, city: cityOf(city).name, limits: both, kitchen: table?.kitchen?.name ?? null, six, before: s.basket, basket: base.basket });
   const next: State = { ...base, turns: [turn, ...s.turns] };
-  if (a.failure && six.length) {
+  if (away) next.note = { text: away, tone: 'info', passing: true };
+  if (a.failure && !away && six.length) {
     // The food that is still there keeps its own words.
-    next.note = { text: words, tone: 'problem', ...(a.failure === 'silent' && { button: { label: 'Try again', act: { do: 'retry' } } }) };
+    const button: Button = { label: 'Try again', act: { do: 'retry', what: 'question' } };
+    next.note = { text: words, tone: 'problem', passing: true, ...(a.failure === 'silent' && { button }) };
   } else if (a.lead !== 'bill' && a.lead !== 'tracking') next.found = { ...(table ?? NONE_FOUND), words, wanted };
 
   // They have walked on while Genie was busy, so leave them where they are.

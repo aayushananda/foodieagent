@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { mkdtemp, readFile, rm } from 'node:fs/promises';
 import { offlinePlanner } from '../scripts/offline-planner.ts';
 import { testProvider } from '../scripts/test-provider.ts';
+import { Problem } from '../src/errors.ts';
 import { turnRow } from '../src/genie/metrics.ts';
 import type { Provider } from '../src/genie/provider.ts';
 import type { Laid } from '../src/table/lay.ts';
@@ -93,6 +94,23 @@ test('without the planner, a question about a label leaves everything as it is t
   await changesNothing(app, table, 'what can you do');
   const found = await about(app, table, 'find something sweet');
   assert.deepEqual([found.brings, found.lead, found.limits.taste], [true, 'results', 'sweet']);
+});
+
+test('when the planner has used up its day, a search still finds dishes and nothing else happens', async t => {
+  const { start } = overheard(t, { async propose() { throw new Problem('GENIE_DAILY', 'Genie has reached its limit for today.', 429); } });
+  const { app } = await start();
+  const found = (await app.ask('find something spicy under 300', { fresh: true })).answer;
+  assert.deepEqual([found.failure, found.lead, found.limits], ['used-up', 'results', { ...nothing, price: 300, taste: 'spicy' }]);
+  const dishes = six(found.table!);
+  assert.ok(dishes.length === 6 && dishes.every(d => d.price <= 300 && d.spice >= 3));
+  const table: On = { limits: found.limits, topic: found.topic, kitchen: null, shown: dishes.map(d => d.id) };
+  for (const text of ['what does the second one cost?', 'put the first one in my basket', 'any vegetarian advice for me?']) {
+    const { failure, lead, table: laid, limits, cart } = (await app.ask(text, table)).answer;
+    assert.deepEqual([failure, lead, laid, limits, cart.lines], ['used-up', null, null, table.limits, []], text);
+  }
+  // An allergy counts all the same, because it needs no model.
+  const told = (await app.ask("I'm allergic to dairy", table)).answer;
+  assert.deepEqual([told.failure, told.limits], ['used-up', { ...table.limits, avoid: ['dairy'] }]);
 });
 
 test('all questions share the spare attempts that Genie allows itself', async t => {

@@ -80,8 +80,8 @@ export function parseIntent(raw: string, previous: State) {
   const hypothetical = (question && /\b(?:cost|price|total|pay)\b/.test(text)) ||
     /what if|how much|would it|could i|what would|just checking|hypothetical/.test(text);
   const search = /\b(find|show|dikhao|dhoondo|search|suggest|recommend|looking for|want|craving|options|something|order me|order a|order some)\b/.test(text);
-  const ordinal = text.match(/\b(first|second|third|1st|2nd|3rd)\b/);
-  const index = ordinal ? ['first','second','third','1st','2nd','3rd'].indexOf(ordinal[1]!) % 3 : undefined;
+  const ordinal = text.match(/\b(first|second|third|fourth|fifth|sixth|1st|2nd|3rd|4th|5th|6th)\b/);
+  const index = ordinal ? ['first','second','third','fourth','fifth','sixth','1st','2nd','3rd','4th','5th','6th'].indexOf(ordinal[1]!) % 6 : undefined;
   const kitchen = !!ordinal && /^\s+(?:restaurant|kitchen|outlet)\b/.test(text.slice(ordinal.index! + ordinal[0].length));
   const lineNumber = text.match(/\bline\s+(\d+)\b/);
   const lineIndex = lineNumber ? Number(lineNumber[1]) - 1 : /\bline\b/.test(text) ? index : undefined;

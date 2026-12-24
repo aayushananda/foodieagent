@@ -29,7 +29,7 @@ const now: Record<Receipt['status'], [english: string, hinglish: string]> = {
 };
 const dishes = (order: Pick<Receipt, 'lines'>, hi: boolean) => join(order.lines.map(line => (line.quantity > 1 ? line.quantity + ' ' : '') + short(line.name)), hi ? 'aur' : 'and');
 /** "Rasmalai from Spice Kitchen 79" */
-const called = (order: Receipt, hi: boolean) => (hi ? `${order.restaurant} ka ${dishes(order, hi)}` : `${dishes(order, hi)} from ${order.restaurant}`);
+export const called = (order: Receipt, hi: boolean) => (hi ? `${order.restaurant} ka ${dishes(order, hi)}` : `${dishes(order, hi)} from ${order.restaurant}`);
 
 /** "Rasmalai from Spice Kitchen 79 is being cooked. It should arrive around 8:25 pm." */
 export function statusOf(order: Receipt, hi = false) {
@@ -44,8 +44,12 @@ export function about(orders: Receipt[], text: string): Receipt[] | null {
   const words = ' ' + plainWords(text) + ' ';
   const spots = placesIn(text.replace(/\border\b/g, 'one'), orders.length).flatMap(spot => orders[spot - 1] ?? []);
   if (spots.length) return spots;
-  const whole = orders.filter(order => order.lines.some(line => words.includes(' ' + plainWords(kindOf(line.name)) + ' ')) || words.includes(' ' + plainWords(order.restaurant ?? '§') + ' ') || words.includes(order.id));
-  if (whole.length) return whole;
+  const dish = (order: Receipt) => order.lines.some(line => words.includes(' ' + plainWords(kindOf(line.name)) + ' '));
+  const kitchen = (order: Receipt) => words.includes(' ' + plainWords(order.restaurant ?? '§') + ' ');
+  const whole = orders.filter(order => dish(order) || kitchen(order) || words.includes(order.id));
+  // "The dosa from Dosa Point 12" is one order, even when there is another dosa on its way.
+  const both = whole.filter(order => dish(order) && kitchen(order));
+  if (whole.length) return both.length ? both : whole;
   const partly = orders.filter(order => order.lines.some(line => plainWords(kindOf(line.name)).split(' ').some(word => word.length > 2 && words.includes(' ' + word + ' '))));
   return partly.length ? partly : null;
 }
@@ -58,7 +62,7 @@ export function track(orders: Receipt[], text: string, hi: boolean) {
 }
 
 /** What to say when someone wants to cancel, and the order to cancel after a yes. With two of them, it asks which. */
-export function cancelling(orders: Receipt[], text: string, hi: boolean, basket: boolean): { says: string; order?: string } {
+export function cancelling(orders: Receipt[], text: string, hi: boolean, basket: boolean): { says: string; order?: string; among?: { id: string; label: string }[] } {
   const live = orders.filter(active);
   const chosen = orders.filter(order => text.includes(order.id));
   if (!live.length && !chosen.length) {
@@ -66,8 +70,15 @@ export function cancelling(orders: Receipt[], text: string, hi: boolean, basket:
     return { says: hi ? 'Cancel karne layak koi order nahi hai.' : 'You have no order that can be cancelled.' };
   }
   const meant = chosen.length ? chosen : about(live, text) ?? live;
-  if (meant.length > 1) return { says: hi ? `Aapke ${meant.length} order chal rahe hain: ${join(meant.map(order => called(order, hi)), 'aur')}. Kaunsa cancel karun?`
-    : `You have ${meant.length} orders on the way: ${join(meant.map(order => called(order, hi)))}. Which one should I cancel?` };
+  if (meant.length > 1) {
+    // Two orders of the same dish from the same kitchen differ in their time.
+    const names = meant.map(order => called(order, false));
+    const label = (order: Receipt, i: number) => names[i] + (names.filter(name => name === names[i]).length > 1 ? `, ordered at ${timeOf(new Date(order.placed))}` : '');
+    const among = meant.map((order, i) => ({ id: order.id, label: label(order, i) }));
+    if (/\b(?:both|all|every|dono|sab|saare|sabhi)\b/.test(text)) return { among, says: hi ? 'Ek baar mein ek order cancel kar sakta hoon. Pehle kaunsa?' : 'I can cancel one order at a time. Which one first?' };
+    return { among, says: hi ? `Aapke ${meant.length} order chal rahe hain: ${join(meant.map(order => called(order, hi)), 'aur')}. Kaunsa cancel karun?`
+      : `You have ${meant.length} orders on the way: ${join(names)}. Which one should I cancel?` };
+  }
   const order = meant[0]!;
   if (!order.canCancel) return { says: order.status === 'CANCELLED' || order.status === 'DELIVERED' ? statusOf(order, hi)
     : hi ? `${called(order, hi)} ${now[order.status][1]}, isliye ab cancel nahi ho sakta.` : `The kitchen has already started on ${called(order, hi)}, so I can't cancel it any more.` };

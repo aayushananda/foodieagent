@@ -199,7 +199,7 @@ test('two orders on the way: Genie asks which one, and a wrong number from a mod
   const second = (await say('Yes')).order!;
   const ambiguous = await say('Cancel my delivery', change('cancel', { order: 'R2' }));
   assert.match(ambiguous.message!, /2 orders on the way.*Which one should I cancel\?$/);
-  assert.equal(ambiguous.pending, undefined);
+  assert.equal(ambiguous.pending, 'which');
   await say('Yes');
   assert.ok((await say('Where are both meals?', look({ at: ['orders'] }))).orders.every(o => o.status === 'PLACED'));
   // They named the dish, so the wrong number doesn't count.

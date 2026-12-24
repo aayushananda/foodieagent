@@ -1,7 +1,7 @@
 /** Puts the requests of `requests.ts` to the running web API one after another, and holds every answer against the menu. */
 import type { Answer } from '../src/table/ask.ts';
 import type { Plate } from '../src/table/shapes.ts';
-import { isWish, orderOf, right, type Dish, type Person, type Wish } from './audit-answers.ts';
+import { isFree, isWish, orderOf, right, type Dish, type Person, type Wish } from './audit-answers.ts';
 import type { Box, Request, See } from './requests.ts';
 
 /** The part of the page that this needs: it asks, and it presses the buttons of the bill. */
@@ -84,6 +84,11 @@ function wrongDishes(wish: Wish, answer: Answer, menu: Dish[], person: Person, a
   const open = page.slice(0, Math.min(6, fits.length));
   for (const d of open) if (!ids.has(d.id)) out.push(`${says(d)} doesn't fit`);
   if (open.length < Math.min(6, fits.length)) out.push(`only ${open.length} of ${fits.length} dishes are there`);
+  // The page closes the lid of whatever breaks one of the limits it is told. None of these does.
+  const { price, minutes, diet, avoid } = answer.limits;
+  const shut = open.find(d => (price !== null && d.price > price) || (minutes !== null && d.minutes > minutes) || avoid.some(label => !isFree(d, label)) ||
+    (diet === 'jain' && !d.jain) || (diet === 'vegetarian' && d.mark !== 'veg') || (diet === 'eggetarian' && d.mark === 'nonveg'));
+  if (shut) out.push(`${says(shut)} fits, and its lid is closed (${JSON.stringify(answer.limits)})`);
   // A dish that breaks a limit may be there with its lid on. A dish that nobody asked for may not.
   for (const d of shown) if (!isWish(d, own)) out.push(`${says(d)} isn't what they asked for`);
   if (own.sort && fits.length) {

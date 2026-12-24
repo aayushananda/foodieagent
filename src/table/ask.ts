@@ -255,7 +255,7 @@ export class Table {
         : turned === 'orders' && live.length ? 'tracking' as const : null;
       const named = live.filter(order => order.lines.every(line => words.includes(line.dish.name)));
       // What Genie asks can be answered with a button, and so can what it hasn't done yet.
-      const asks = [...(pending?.kind === 'either' ? pending.options.map(option => option.label) : []), ...(state.rest ? [state.rest] : [])];
+      const asks = [...(pending?.kind === 'either' ? pending.options.map(option => option.label) : pending?.kind === 'which' ? pending.orders.map(order => order.label) : []), ...(state.rest ? [state.rest] : [])];
       const order = pending?.kind === 'cancel' ? pending.order
         : (now.orders.find(order => !known.includes(order.id)) ?? (named.length === 1 ? named[0] : live[0]))?.id;
       return {

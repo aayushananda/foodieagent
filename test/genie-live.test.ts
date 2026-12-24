@@ -149,8 +149,8 @@ test('tracking and multi-order questions read fresh owner receipts by dish, ordi
     assert.match(reply.message!, /Dosa.*(?:being cooked|ban raha hai)/, text);
     assert.doesNotMatch(reply.message!, /Paneer/);
   }
-  assert.equal((await web.say('Cancel my order')).pending, undefined);
-  assert.equal((await web.say('Cancel order ' + randomUUID())).pending, undefined);
+  assert.equal((await web.say('Cancel my order')).pending, 'which');
+  assert.equal((await web.say('Cancel order ' + randomUUID())).pending, 'which');
   assert.equal((await web.say('Cancel order ' + second.id)).pending, 'cancel');
   const after = await web.say('Yes');
   assert.deepEqual(after.orders.map(o => o.status), ['PREPARING', 'CANCELLED']);

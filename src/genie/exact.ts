@@ -94,6 +94,8 @@ export type Certain =
   /** Nothing but "dairy" or "nuts?". Some want it, and some have to stay clear of it. */
   | { by: 'word'; term: Term }
   | { by: 'fresh' }
+  /** The order that Genie has asked about, out of several. */
+  | { by: 'order'; id: string }
   /** One to three words that nobody here knows. Without a model they can only be the name of a dish, or nothing at all. */
   | { by: 'name'; name: string }
   | { by: 'plan'; plan: Plan };
@@ -124,13 +126,13 @@ const find = (search: Find['search']): Certain => plan({ do: 'find', search, fre
 
 /** Words that only ask to see something. */
 const asksToSee = new Set(('please pls plz hi hey hello genie show find get give bring me us i we want need would like to eat have order some a an any the something anything kuch koi mujhe hume humko chahiye ' +
-  'in it that thats which having contains containing dikhao dikha do khana khani hai hain mangao mangwa milega milegi de dish dishes food with id ill im looking for craving can you do sell got is there wala wali wale options meal meals let lets try serve se aaj abhi now today tonight dinner lunch ok okay').split(' '));
+  'dikhao dikha do khana khani hai hain mangao mangwa milega milegi de dish dishes food with id ill im looking for craving can you do sell got is there wala wali wale options meal meals let lets try serve se aaj abhi now today tonight dinner lunch ok okay').split(' '));
 /**
  * The words of the menu in a message that has nothing else in it, such as "show me spicy paneer". Null when any other word is
  * left, or a number, a no, or a choice between two. A word about the taste alone could be about the dishes they see already.
  */
 function onlyMenu(raw: string, previous: State): string[] | null {
-  const text = tidy(raw).replace(/[.!?]+$/, '');
+  const text = tidy(raw).replace(/[.!?]+$/, '').replace(/(?<=\S )(?:(?:that|which) (?:is|are|has|have|contains?)|that's|thats|having|containing)(?= )| in it(?=$| please\b)/g, '');
   if (/\d|\b(?:and|or|aur|ya|plus|but|lekin)\b|[,;:&+]/.test(text)) return null;
   const terms = termsIn(text);
   if (!terms.length || terms.some(term => term.wants === false || term.sort || !term.meaning)) return null;
@@ -176,6 +178,13 @@ export function certainly(raw: string, previous: State, rules: { affirmative: bo
     const option = chosen(text, pending.options);
     if (option) return { by: 'option', option };
   }
+  if (pending?.kind === 'which' && !/\b(?:no|not|don'?t|nahi|nahin|mat|never)\b/.test(text)) {
+    const [spot, ...others] = placesIn(text.replace(/\b(?:order|kitchen)\b/g, 'one'), pending.orders.length);
+    const words = plainWords(text).split(' ').filter(word => !/^(?:the|one|order|cancel|please|from|wala|wali|wale|ka|ki|ke|se|karo|kar|do|radd|it|that)$/.test(word));
+    const named = pending.orders.filter(({ label }) => { const own = plainWords(label).split(' '); return words.length && words.every(word => own.includes(word)); });
+    const [order, second] = named.length ? named : spot && !others.length && text.split(' ').length <= 5 ? [pending.orders[spot - 1]!] : [];
+    if (order && !second) return { by: 'order', id: order.id };
+  }
   if (rules.clear) return { by: 'forget' };
   const offer = pending && ['widen', 'instead', 'add', 'switch'].includes(pending.kind);
   const question = questionIn(raw) ?? (pending?.kind === 'about' && onlyPoints(raw) ? pending.question : null);
@@ -215,7 +224,7 @@ export function certainly(raw: string, previous: State, rules: { affirmative: bo
 
   // An allergy, or how they eat, and not a word more.
   const { avoid, declared } = allergiesIn(raw);
-  const left = dishWords(text.replace(/\b(?:allergic|allerg(?:y|ies)|intolerant|intolerance|avoid(?:ing)?|exclude|nothing|leave|serious(?:ly)?|very|badly|severely|remember|keep|always|never|have|got|any|all|products?|with|but|lekin|same|bina|ab|thats|that's|don't|dont|do not|can't|cant|cannot)\b/g, ' '));
+  const left = dishWords(text.replace(/\b(?:allergic|allerg(?:y|ies)|intolerant|intolerance|avoid(?:ing)?|exclude|nothing|leave|serious(?:ly)?|very|badly|severely|remember|keep|always|never|have|got|any|all|products?|with|but|lekin|same|bina|ab|something|anything|thats|that's|don't|dont|do not|can't|cant|cannot)\b/g, ' '));
   if ((avoid.length || declared) && !left && !/\d|\b(?:add|swap|replace|remove|order|put|make|buy|choose|pick)\b/.test(text) && !placesIn(text, 6).length && !termsIn(raw).some(term => term.sort || (term.meaning!.is !== 'allergen' && term.wants !== false) || (term.meaning!.is === 'allergen' && term.wants === true))) return { by: 'allergy' };
   if (eats(raw) && !dishWords(text.replace(/\b(?:pure|strictly|strict|vegetarians?|shakahari|egg[ei]tarians?|vegans?|jains?|log|meat|hu|hoon)\b/g, ' ')) && !/\d/.test(text) && termsIn(raw).every(term => !term.sort && ['mark', 'allergen'].includes(term.meaning!.is))) return { by: 'diet' };
 

@@ -21,6 +21,14 @@ export async function harness(opts: { provider?: Provider; hooks?: Hooks; synthe
       await db.query(await readFile('migrations/' + name, 'utf8'));
     }
   }
+  if (!opts.synthetic && !opts.copy) {
+    // Every other test reads the same official menu.
+    const query = db.query.bind(db) as (...args: unknown[]) => unknown;
+    db.query = ((sql: unknown, ...more: unknown[]) => {
+      if (typeof sql === 'string' && /\b(?:update|insert into|delete from|truncate)\s+(?:dishes|restaurants)\b/i.test(sql)) throw new Error('All tests share the official menu. Use copy: true to change it.');
+      return query(sql, ...more);
+    }) as typeof db.query;
+  }
   if (opts.copy) {
     await db.query('INSERT INTO restaurants SELECT * FROM public.restaurants');
     await db.query('INSERT INTO dishes SELECT * FROM public.dishes');

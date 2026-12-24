@@ -16,12 +16,12 @@ export type Term = {
 
 const sorts = new Map(([
   ['total_inr', false, 'cheap,cheaper,cheapest,sasta,saste,sasti,affordable,lowest price,low price,lowest priced,least expensive,budget friendly,kam daam'],
-  ['total_inr', true, 'expensive,costly,costliest,priciest,most expensive,mehnga,mehenga,mehngi,mahanga,premium,fancy,fanciest'],
+  ['total_inr', true, 'expensive,costly,costliest,priciest,most expensive,mehnga,mehenga,mehngi,mahanga'],
   ['eta_minutes', false, 'quick,quicker,quickest,fast,faster,fastest,soonest,asap,jaldi,turant,earliest'],
   ['eta_minutes', true, 'slow,slowest'],
   ['dish_rating', true, 'best,top rated,best rated,highest rated,well rated,high rated,highly rated,top,sabse accha,sabse achha,sabse acchi,sabse achhi,sabse badhiya'],
   ['dish_rating', false, 'worst,worst rated,lowest rated'],
-  ['spice_level', false, 'least spicy,mildest,milder,less spicy,kam teekha,kam teekhi,kam tikha,kam spicy,sabse kam teekha,sabse kam spicy'],
+  ['spice_level', false, 'least spicy,mildest,milder,less spicy,kam teekha,kam teekhi,kam teekhe,kam tikha,kam mirch,kam spicy,sabse kam teekha,sabse kam spicy'],
   ['spice_level', true, 'spicier,spiciest,most spicy,hottest,sabse teekha,sabse tikha,sabse spicy,zyada teekha,zyada spicy'],
   ['distance_km', false, 'near,nearest,nearby,closest,close by,nazdeek,sabse paas'], ['distance_km', true, 'farthest,furthest'],
 ] satisfies [Field, boolean, string][]).flatMap(([by, down, words]) => words.split(',').map(word => [word, { by, down }] as const)));
@@ -94,10 +94,18 @@ export function termsIn(raw: string): Term[] {
 }
 
 function direction(tokens: string[], from: number, to: number): boolean | null {
+  // "Mirch wala" wants it, and "bina mirch wala" doesn't.
+  let welcome: true | null = null;
   for (let i = to, steps = 0; i < tokens.length && steps < 4; i++, steps++) {
     const token = tokens[i]!;
     if (noAfter.has(token)) return false;
-    if (yesAfter.has(token) && !tokens.slice(i + 1, i + 3).some(next => noAfter.has(next))) return true;
+    if (yesAfter.has(token)) {
+      // "Dairy wali cheez nahi"
+      const next = tokens.slice(i + 1, i + 3);
+      if (next.slice(0, next.includes(',') ? next.indexOf(',') : 2).some(word => noAfter.has(word))) return false;
+      welcome = true;
+      break;
+    }
     if (!betweenAfter.has(token) && !yesAfter.has(token)) break;
   }
   for (let i = from - 1, steps = 0; i >= 0 && steps < 5; i--, steps++) {
@@ -114,7 +122,7 @@ function direction(tokens: string[], from: number, to: number): boolean | null {
     }
     if (!between.has(token)) break;
   }
-  return null;
+  return welcome;
 }
 
 /** Real allergies that the labels here know nothing about. Whoever wants to stay clear of these can't be told what is safe. */

@@ -19,7 +19,7 @@ import { binding, cap, current, limits } from './intent.ts';
 import { language } from './language.ts';
 import { blocked, focused, look, valueOf, type Inquiry } from './look.ts';
 import { note } from './metrics.ts';
-import { active, cancelling, publicOrder, statusOf, visible, type Receipt } from './orders.ts';
+import { active, called, cancelling, publicOrder, statusOf, visible, type Receipt } from './orders.ts';
 import type { Change, Find, Plan } from './plan.ts';
 import { decide, redact, turnAllowance, type Facts } from './planner.ts';
 import type { Provider } from './provider.ts';
@@ -615,8 +615,9 @@ export class Controller {
           note({ kind: 'cancel' });
           if (pending() && 'quote' in pending()! && /^cancel(?: (?:it|that|this))?$/.test(tidy(text).replace(/[.!]+$/, ''))) return pick("Okay, I haven't ordered it. Your dishes are still there.", 'Theek hai, order nahi kiya. Aapki dishes waise hi hain.');
           next.turned = 'orders';
-          const { says, order } = cancelling((await placed()).map(publicOrder), tidy(text), hi, cart.lines.length > 0);
+          const { says, order, among } = cancelling((await placed()).map(publicOrder), !guess && plan.order || tidy(text), hi, cart.lines.length > 0);
           if (order) next.pending = { kind: 'cancel', order };
+          if (among) next.pending = { kind: 'which', orders: among };
           return says;
         }
         case 'allow': return allow(plan.words);
@@ -740,7 +741,7 @@ export class Controller {
         next.turned = 'orders';
         const cancelled = await mutate('cancel_order', rules.approved.args);
         note({ result: cancelled.status === 'CANCELLED' ? 'cancelled' : 'blocked' });
-        return cancelled.status === 'CANCELLED' ? pick('Your order is cancelled.','Aapka order cancel ho gaya.') : refusal('TOO_LATE_TO_CANCEL', hi)!;
+        return cancelled.status === 'CANCELLED' ? pick(`I've cancelled ${called(publicOrder(cancelled), hi)}.`, `${called(publicOrder(cancelled), hi)} cancel ho gaya.`) : refusal('TOO_LATE_TO_CANCEL', hi)!;
       }
       if (waiting && 'quote' in waiting && rules.approved?.name === 'place_order') return place(waiting);
       next.choices = choices;
@@ -869,6 +870,7 @@ export class Controller {
           next.choices = choices;
           return names.length ? pick(`There ${names.length === 1 ? 'is only one kitchen' : `are only ${names.length} kitchens`} on your table: ${join(names)}.`, `Table par sirf ${join(names, 'aur')} ${names.length === 1 ? 'hai' : 'hain'}.`) : whichDish();
         }
+        case 'order': return carryOut({ do: 'change', what: 'cancel', words: [], order: certain.id }, false);
         case 'plan': return carryOut(certain.plan, false);
         case 'name': {
           const { catalog } = await api.call('search_restaurants', { query: certain.name, limit: 1 }, { catalog: true, bound: binding(cart) });

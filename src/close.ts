@@ -1,5 +1,6 @@
 import type { SearchOutput } from './contract.ts';
 import { plainWords } from './names.ts';
+import { oneName } from './wants.ts';
 
 type Match = SearchOutput['matches'][number];
 // Words for food that can stand in for each other. Many of them aren't sold here, which is why someone needs another dish.
@@ -28,7 +29,8 @@ const vague = new Set(['veg', 'masala', 'special', 'regular', 'large', 'combo', 
 
 /** The dish that comes nearest to something nobody has. All of these fit every limit. Nobody who wants biryani means a sweet. */
 export function closeTo(wanted: string, all: Match[], taste: 'sweet' | 'mild' | 'spicy' | null = null): Match | undefined {
-  const asked = plainWords(wanted).split(' ').filter(word => !vague.has(word));
+  // Whoever wants sweet corn soup doesn't want a sweet.
+  const asked = plainWords(wanted).replace(oneName, name => name.replace(/^(?:sweet|hot) /, '')).split(' ').filter(word => !vague.has(word));
   const score = (d: Match) => {
     const words = plainWords(d.dish_name + ' ' + d.cuisine).split(' ').filter(word => !vague.has(word));
     return asked.filter(word => words.includes(word)).length * 3 +

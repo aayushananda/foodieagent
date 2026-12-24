@@ -19,6 +19,8 @@ export type Pending = { kind: 'approve' | 'extra'; quote: Result<'preview_order'
   | { kind: 'save'; labels: string[] }
   | { kind: 'cheaper'; quantity: number } | { kind: 'cancel'; order: string }
   | { kind: 'clarify'; replace: boolean; quantity?: number }
+  /** Genie has asked which of several orders to cancel. Every order is a button with exactly this label. */
+  | { kind: 'which'; orders: { id: string; label: string }[] }
   /** Genie has asked which dish a question is about. */
   | { kind: 'about'; question: Inquiry }
   /** A message that could mean two things, or something else to look at. Every option is a button with exactly this label. */

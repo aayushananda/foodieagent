@@ -2,7 +2,7 @@ import type { Cart, SearchInput, SearchOutput } from '../contract.ts';
 import { kindOf, plainWords } from '../names.ts';
 import { listedAllergens } from '../policy.ts';
 import type { Principal } from '../profile.ts';
-import { inOrder, meaningOf, onScreen, present, settled, UNLISTED, wanted, type Facts as Meal, type Field, type Sort } from '../wants.ts';
+import { inOrder, isKitchen, meaningOf, onScreen, present, settled, UNLISTED, wanted, type Facts as Meal, type Field, type Sort } from '../wants.ts';
 import { join, short } from '../why.ts';
 import { heading, hour, inOneLine, superlative } from '../wording.ts';
 import type { Gateway } from './client.ts';
@@ -244,7 +244,10 @@ function answer(q: Inquiry, dishes: Row[], at: Asking, among = dishes): string {
     const ok = (row: Row) => fits({ ...row, restaurant_name: row.restaurant_name ?? '', total_inr: row.price * (q.count ?? 1) }) && (!veg_only || row.veg_type === 'veg') && (!jain_only || row.jain_friendly) &&
       row.price * (q.count ?? 1) <= (max_price_inr ?? Infinity) && row.price * (q.count ?? 1) < (under_inr ?? Infinity) && (row.eta_minutes ?? 0) <= (max_eta_minutes ?? Infinity);
     const field = fieldOf(rest);
-    const why = (row: Row) => (field ? sentence(field === 'total_inr' ? 'price' : nameOf(field), row, q, hi, true) : veg_only || jain_only || rest.without || rest.with ? sentence('diet', row, q, hi, true) : '');
+    // After "no", the fact that it was about: a dish that isn't Chinese is something else.
+    const words = [...rest.with ?? [], ...rest.with_any ?? [], ...rest.without ?? []];
+    const kind: About = field ? field === 'total_inr' ? 'price' : nameOf(field) : rest.cuisine || words.some(word => meaningOf(word).is === 'cuisine') ? 'cuisine' : words.some(word => meaningOf(word).is === 'size') ? 'size' : words.some(isKitchen) ? 'kitchen' : 'diet';
+    const why = (row: Row) => (field || veg_only || jain_only || words.length || rest.cuisine ? sentence(kind, row, q, hi, true) : '');
     if (single) {
       const yes = ok(d);
       return pick(`${yes ? 'Yes' : 'No'}, ${name(d)} ${yes ? 'is' : "isn't"} ${testWords(rest)}. ${yes && !field ? '' : why(d)}`, `${yes ? 'Haan' : 'Nahi'}, ${name(d)} ${testWords(rest)} ${yes ? 'hai' : 'nahi hai'}. ${yes && !field ? '' : why(d)}`).trim();

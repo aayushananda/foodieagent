@@ -58,8 +58,8 @@ const marks = table<Extract<Meaning, { is: 'mark' }>['mark']>([
   ['jain', 'jain'], ['eggetarian', 'eggetarian,eggitarian'], ['vegan', 'vegan'],
 ]);
 const tastes = table<Range>([
-  [{ at_least: spicy }, 'spicy,spice,hot,teekha,teekhi,tikha,tikhi,masaledar'], [{ at_least: spicy + 1 }, 'very spicy,extra spicy,fiery'],
-  [{ under: spicy }, 'mild,not spicy,less spicy,light spice'], [{ at_most: 0 }, 'no spice,unspicy,bland'],
+  [{ at_least: spicy }, 'spicy,spice,hot,teekha,teekhi,teekhe,tikha,tikhi,tikhe,masaledar,chatpata,chatpati,mirch,mirchi'], [{ at_least: spicy + 1 }, 'very spicy,extra spicy,fiery'],
+  [{ under: spicy }, 'mild,not spicy,less spicy,light spice,kam teekha,kam teekhi,kam teekhe,kam mirch'], [{ at_most: 0 }, 'no spice,unspicy,bland'],
 ]);
 const sizes = table([['Large', 'large,big,bada,badi'], ['Combo', 'combo,combos'], ['Special', 'special'], ['Regular', 'regular,normal,small']]);
 /** Words for several kinds of dishes, and other names for one. What everybody knows, and no name says. */

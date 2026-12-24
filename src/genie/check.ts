@@ -62,7 +62,8 @@ export function plus(search: SearchInput, term: Term, wants = term.wants !== fal
 export function minus(search: SearchInput, term: Term): SearchInput {
   const others = (words: string[] | undefined) => words?.filter(word => plainWords(word) !== term.said && !(term.meaning && meets(term.meaning, meaningOf(word))));
   const labels = term.meaning?.is === 'allergen' ? term.meaning.labels : [];
-  return settled({ ...search, with: others(search.with), with_any: others(search.with_any), without: others(search.without), exclude_allergens: search.exclude_allergens?.filter(label => !labels.includes(label)) });
+  const { spice_level, ...ranges } = search.ranges ?? {};
+  return settled({ ...search, ranges: term.meaning?.is === 'taste' ? ranges : search.ranges, with: others(search.with), with_any: others(search.with_any), without: others(search.without), exclude_allergens: search.exclude_allergens?.filter(label => !labels.includes(label)) });
 }
 
 export type Doubt = {

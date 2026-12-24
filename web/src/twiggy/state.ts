@@ -464,14 +464,14 @@ function answered(s: State, { answer: a, you, id, from }: Extract<Action, { type
     { ...moveOn(s), me, mine, city, profile, basket: newer(s, a.cart), limits, topic: a.topic, seen: a.talk.version, ...IDLE },
     a.orders,
   );
-  const table = a.table ? unmoved(s, foundFrom({ mine }, a.table, { limits, topic: a.topic, kitchen: a.table.kitchen }, a.table.named)) : s.found;
+  const table = a.table ? unmoved(s, foundFrom({ mine }, a.table, { limits, topic: a.topic, kitchen: a.table.kitchen }, a.table.named)) : relisted(s, limits, a.topic);
   const six = table?.dishes.slice(table.page * 6, table.page * 6 + 6) ?? [];
   const words = saidBy(a, six, both);
   const wanted = limits.price != null && mine.price != null && limits.price > mine.price ? limits.price : null;
   // Genie is away, and found these dishes with fixed rules. The conversation keeps this, because the note goes away by itself.
   const away = a.failure && a.table ? FAILED[a.failure] : null;
   const turn = turnFrom(a, you, away ? `${away} ${words}` : words, { id, city: cityOf(city).name, limits: both, kitchen: table?.kitchen?.name ?? null, six, before: s.basket, basket: base.basket });
-  const next: State = { ...base, turns: [turn, ...s.turns] };
+  const next: State = { ...base, found: table, turns: [turn, ...s.turns] };
   if (away) next.note = { text: away, tone: 'info', passing: true };
   if (a.failure && !away && six.length) {
     // The food that is still there keeps its own words.
@@ -497,6 +497,12 @@ function answered(s: State, { answer: a, you, id, from }: Extract<Action, { type
   return a.lead === 'results' ? leave(next, 'results') : next;
 }
 
+const spelled = (l: Limits) => JSON.stringify({ ...l, avoid: [...l.avoid].sort() });
+/** Genie changed a limit without looking for dishes. What is on the table stays, and "More dishes" starts a list that fits. */
+function relisted(s: State, limits: Limits, topic: Topic): Found | null {
+  if (!s.found?.dishes.length || s.found.kitchen || spelled(limits) === spelled(s.limits)) return s.found;
+  return { ...s.found, dishes: dishesOf(s), page: 0, next: { offset: 0, limits, topic } };
+}
 const ids = (dishes: TableDish[]) => dishes.map((d) => d.id).join();
 /** An answer with the dishes that are on the table already, in the same order. They stay the same objects, so only the words change. */
 function unmoved(s: State, found: Found): Found {

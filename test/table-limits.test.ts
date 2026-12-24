@@ -392,6 +392,36 @@ test('an answer in words only leaves the food where it is, and stands alone when
   assert.match(says(page).says, /fit/);
 });
 
+test('after words that only change a limit, "More dishes" brings dishes that fit it', async t => {
+  const page = await everything(t);
+  const before = page.look().six;
+  const genie = await questioned(page, "I'm allergic to dairy");
+  const none = { price: null, minutes: null, taste: null, diet: 'any' as const };
+  await genie.answer({ says: 'I’ll exclude dairy in this chat.', lead: null, table: null, steps: [], limits: { ...none, avoid: ['dairy'] } });
+  // The food stays, and the lids say which of it has dairy.
+  assert.ok(page.look().six.every((d, i) => d === before[i]));
+  assert.deepEqual([page.look().limits.avoid, page.to('search').length], [['dairy'], 1]);
+  page.hold('search');
+  page.more();
+  await page.pass(10);
+  assert.deepEqual([last(page.to('search')).body.offset, last(page.to('search')).body.limits.avoid], [0, ['dairy']]);
+  const fits = menu.filter(d => !d.allergens.includes('dairy'));
+  last(page.to('search')).answer(page.laid(fits));
+  await page.pass(10);
+  assert.deepEqual(names(page).toSorted(), fits.map(d => d.id).filter(id => !before.some(d => d.id === id)).toSorted());
+  // A question that changes nothing leaves the list alone.
+  page.release();
+  const list = page.look().found!.dishes;
+  await (await questioned(page, 'does the first one have egg')).answer({ says: 'No.', lead: null, table: null, steps: [], limits: { ...none, avoid: ['dairy'] } });
+  assert.equal(page.look().found!.dishes, list);
+  // Neither does a menu. It is the whole menu, whatever they avoid.
+  page.openKitchen('Tadka Cafe 73');
+  await page.pass(10);
+  const whole = page.look().found!.dishes;
+  await (await questioned(page, 'no gluten either')).answer({ says: 'Done.', lead: null, table: null, steps: [], kitchen: 'R1', limits: { ...none, avoid: ['dairy','gluten'] } });
+  assert.deepEqual([page.look().found!.dishes === whole, page.look().found!.next], [true, null]);
+});
+
 test('a limit that was moved while Genie was thinking still counts, and is looked up afterwards', async t => {
   const page = await everything(t);
   page.hold('ask');

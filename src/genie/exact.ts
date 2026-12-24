@@ -1,0 +1,237 @@
+import { plainWords } from '../names.ts';
+import { isKitchen, kitchensIn, listed } from '../wants.ts';
+import { allergiesIn, anyKitchen, eats, termsIn, type Term } from './heard.ts';
+import type { Inquiry } from './look.ts';
+import type { Change, Find, Plan } from './plan.ts';
+import { dishWords, it, labelsIn, numberIn, onlyPoints, placesIn, questionIn, tidy, count } from './read.ts';
+import type { Option, State } from './store.ts';
+
+// What needs no model: buttons, exact commands, the name of a dish or a kitchen, an allergy, and any question about a label.
+// Everything here is certain from the whole message. A word that isn't accounted for makes it a matter for the model.
+
+/** What someone wants to change, when the words leave no doubt. */
+export type Sure =
+  /** Yes to what Genie has just offered. Never to an order. */
+  | { does: 'agree' }
+  | { does: 'refuse' }
+  /** "Any price is fine", "no hurry", "any spice is fine". */
+  | { does: 'widen'; price: boolean; minutes: boolean; taste?: boolean }
+  | { does: 'anywhere' }
+  /** "Eggs are fine", or only eggs and no meat. */
+  | { does: 'eggs'; only: boolean }
+  /** They can have it after all. */
+  | { does: 'allow'; labels: string[] }
+  /** They like a dish, and haven't asked for it yet. */
+  | { does: 'like' }
+  /** "The second one", "add it". */
+  | { does: 'choose'; quantity?: number };
+
+const willing = /^(?:(?:yes|yeah|yep|yup|ya|ok(?:ay)?|sure|fine|please|haan?|ji|ji haan|haan ji|theek hai|thik hai|chalega|chalegi|done|great|perfect|sounds good|go ahead|why not|bilkul|dikhao|dikha do|show me|do it|do that|kar do|badha do|raise it|raise|increase it|allow it|add it|add that|daal do|yes please|show it|show that)[\s,.!]*)+$/;
+const unwilling = /^(?:(?:no|nope|nah|nahi|nahin|no thanks?|no thank you|nahi chahiye|rehne do|leave it|never ?mind|dismiss|stop|mat karo)[\s,.!]*)+$/;
+const anyPrice = /\b(?:any price|(?:price|money|cost|budget) (?:doesn'?t|does not|isn'?t|is not|is no) (?:matter|a problem|an issue|important|bar|problem|issue|object)|(?:forget|ignore|remove|drop|lift|skip|clear|no more|without a|without any) (?:the |my |about |about the |about my |any )*(?:budget|price|cap|price limit|price cap|spending limit)|no (?:budget|price limit|price cap|limit on (?:the )?price)|(?:budget|paise|paiso|price|daam) (?:ki|ka) (?:koi )?(?:chinta|baat|tension|fikar|problem|limit|fark) (?:nahi|nahin|mat)|kitne (?:ka|ke|ki)? ?bhi (?:ho|chalega|chalegi)|koi bhi (?:price|daam|budget)|budget (?:hata|hatao|hata do|bhool jao))\b/;
+const anyTime = /\b(?:no (?:hurry|rush)|not in (?:a |any )?(?:hurry|rush)|any ?time (?:is |will be )?(?:fine|ok|okay|works)|(?:time|delivery time) (?:doesn'?t|does not|isn'?t|is not|is no) (?:matter|a problem|an issue|important|problem|issue)|take your time|(?:forget|ignore|remove|drop|lift|skip|clear|no) (?:the |my |about |about the |any )*(?:time limit|delivery time|minutes limit|time)|i can wait|(?:koi )?jaldi nahi(?:n)?|aaram se|kitn[ai] bhi (?:der|time)|time ki koi (?:chinta|baat|limit) nahi)\b/;
+const anySpice = /\b(?:any (?:spice|spice level|level of spice|taste|kind of spice)|(?:spice|spiciness|taste)(?: level)? (?:doesn'?t|does not|isn'?t|is not|is no) (?:matter|a problem|an issue|important|problem|issue)|(?:kitna|jitna|kaisa) bhi (?:teekha|tikha|spicy)|(?:teekha|tikha|spicy|mild) (?:ya|or) (?:mild|spicy|not|teekha|halka)|koi bhi (?:spice|taste))\b/;
+const okay = '(?:(?:is|are|r|would be|should be|bhi|also|too) )*(?:ok|okay|fine|allowed|alright|all right|good|no problem|not a problem|chalega|chalegi|chalta hai|chalte hain|theek hai|thik hai|kha (?:leta|leti|sakta|sakti)|khata|khati)';
+const eggWords = "(?:eggs?|and[ae])";
+const eggsFine = new RegExp(`\\b${eggWords} ${okay}\\b|\\bi (?:do |can |also )*(?:eat|have) eggs?\\b|\\b(?:allow|include) eggs?\\b|\\beggetarian\\b|\\bwith eggs? (?:is|are) (?:ok|okay|fine)\\b`);
+const eggsOnly = /\beggetarian\b|\b(?:no|not|but no|without|nahi) (?:meat|chicken|non ?-?veg)\b|\b(?:veg|vegetarian)\w* (?:and|plus|with|aur|\+) (?:eggs?|and[ae])\b/;
+const negative = /\b(?:no|not|never|don'?t|doesn'?t|isn'?t|aren'?t|can'?t|cannot|won'?t|nahi|nahin|mat|na|without|except|but not|avoid)\b/;
+/** Words that are only there to be polite, or to point. */
+const around = "(?:(?:please|pls|ok(?:ay)?|yes|haan|i(?:'ll| will| would| want to|'d like to)?|let'?s|can you|could you|mujhe|mere liye|bas|just|now|abhi) )*";
+const place = '(?:first|second|third|fourth|forth|fifth|sixth|last|1st|2nd|3rd|4th|5th|6th|pehl[aei]|pahl[aei]|doosr[aei]|dusr[aei]|teesr[aei]|tisr[aei]|chauth[aei]|paa?nch[vw][aei]n?|chh?at?h[aei]|aa?khri|(?:option|number|no\\.?|dish|item) ?#?[1-6]|#[1-6])';
+const one = '(?: (?:one|dish|meal|option|item|wal[aei]))?';
+const choosing = new RegExp(`^${around}(?:(?:add|take|have|order|get|choose|pick|select|go with|go for|want|give me|put|include|get me|i(?:'ll| will) (?:have|take)) )?(?:${count} (?:x |of |plates? of |portions? of |servings? of |plates? |portions? )?)?(?:the |that |this )?(?:${place}${one}|(?:it|this|that|this one|that one|yeh?|ise|isko|wo|woh|yeh? wal[aei]))(?: (?:in|please|pls|to (?:my |the )?(?:basket|cart|bill|order)|add|add kar do|daal do|daalo|de do|dedo|do|dena|lena|lelo|le lo|chahiye|jodo|jod do|kar do|mangao))*[.!]*$`);
+const liking = /\b(?:i (?:really )?(?:like|love|prefer|fancy)|looks? (?:good|nice|great|tasty|yummy)|sounds? (?:good|nice|great|tasty|yummy)|(?:mujhe )?.*(?:pasand (?:hai|aaya|aayi)|(?:accha|acha|achha|acchi) (?:lag|hai)))\b/;
+
+const small = new Set('fine okay works ok great cool budget price cap limit money matter hurry rush wait chinta tension fikar baat bar problem issue anytime chalega chalegi karo se try guys mate thanks thank'.split(' '));
+
+/** What they want, if there's no doubt about it. */
+export function sureOf(raw: string, offered: boolean): Sure | null {
+  const text = tidy(raw).replace(/[.!]+$/, '');
+  const question = /[?？]/.test(text) || /^(?:is|are|does|do|did|can|could|would|will|what|which|how|if|kya|agar)\b/.test(text) || /\b(?:if|unless|agar|kya)\b/.test(text);
+  if (offered && willing.test(text)) return { does: 'agree' };
+  if (offered && unwilling.test(text)) return { does: 'refuse' };
+  if (question) return null;
+  const labels = labelsIn(text);
+  // Whatever is left once these wishes are taken out. Anything that still says something is for others to read.
+  const rest = dishWords(text.replace(anyPrice, ' ').replace(anyTime, ' ').replace(anySpice, ' ').replace(anyKitchen, ' ')).split(' ').filter(word => word && !small.has(word));
+  const price = anyPrice.test(text);
+  const minutes = anyTime.test(text);
+  if (/\d/.test(text) && !choosing.test(text)) return null;
+  const taste = anySpice.test(text);
+  if ((price || minutes || taste) && !labels.length && !rest.length) return { does: 'widen', price, minutes, ...(taste && { taste }) };
+  if (anyKitchen.test(text) && !labels.length && !rest.length) return { does: 'anywhere' };
+  if (eggsFine.test(text) && !/\b(?:no|not|without|don'?t|nahi) (?:eat |have |any )*eggs?\b|\b(?:and[ae]|eggs?) (?:is |are )?(?:not|nahi)\b/.test(text)) return { does: 'eggs', only: eggsOnly.test(text) };
+  if (labels.length && !negative.test(text.replace(/\b(?:not|no longer|never) allergic\b/g, ' ')) && !placesIn(text, 6).length && new RegExp(`\\b(?:allow|i can (?:now )?(?:eat|have)|(?:not|no longer|never) allergic|stop (?:excluding|avoiding|leaving out))\\b|\\b${okay}\\b|\\bhata (?:do|dijiye)\\b`).test(text)) return { does: 'allow', labels };
+  if (choosing.test(text) && !negative.test(text)) {
+    const n = text.match(new RegExp(`\\b${count} (?:x |of |plates? of |portions? of |servings? of |plates? |portions? )?(?:the |that |this )?(?:${place}|it|this|that)`));
+    return { does: 'choose', ...(n && numberIn(n[1]!) > 0 && { quantity: numberIn(n[1]!) }) };
+  }
+  if (liking.test(text) && !negative.test(text) && (placesIn(text, 6).length || it.test(text))) return { does: 'like' };
+  return null;
+}
+
+export type Certain =
+  | { by: 'option'; option: Option }
+  /** Yes to an order, a cancellation or an allergy that Genie has asked about. */
+  | { by: 'yes' } | { by: 'no' }
+  | { by: 'question'; question: Inquiry }
+  | { by: 'sure'; sure: Sure }
+  /** An allergy or something else to leave out from now on, and nothing more. */
+  | { by: 'allergy' }
+  /** How they eat, and nothing more. */
+  | { by: 'diet' }
+  | { by: 'forget' }
+  /** "The second kitchen" on the table, in screen order. */
+  | { by: 'kitchen'; place: number }
+  /** "Really?", "is that right?" */
+  | { by: 'doubt' }
+  /** Nothing but "dairy" or "nuts?". Some want it, and some have to stay clear of it. */
+  | { by: 'word'; term: Term }
+  | { by: 'fresh' }
+  | { by: 'plan'; plan: Plan };
+
+const wantsNo = /^(?:no|nope|nah|nahi|nahin|dismiss|never ?mind|stop|no thanks?|no thank you|nahi chahiye|rehne do|mat karo)$/;
+const more = /^(?:(?:please |ok |haan )?(?:show |see |get |give )?(?:me )?(?:some |a few )?(?:more|other ones|others|another one|another|something else|something different|different ones)(?: (?:options|results|dishes|please|like (?:this|that|these)))?|next(?: page| options| ones?)?|(?:kuch |koi )?(?:aur|doosr[aei]|dusr[aei])(?: (?:kuch|koi|dish(?:es)?|options?))?(?: (?:dikhao|dikha do|batao))|what else(?: (?:is there|do you have|have you got))?|anything else|aur kya(?: (?:hai|hain))?)$/;
+const fresh = /^(?:new search|start over|start again|reset(?: filters| everything)?|clear (?:everything|all|filters)|phir se shuru(?: karo)?|shuru se)$/;
+const review = /^(?:(?:can|could|will) (?:you|i) |please )?(?:place|confirm|submit|order) (?:it|this|that)$|^(?:please )?(?:check ?out|(?:pre|re)view|show(?: me)?|see|open)(?: (?:my |the |this )?(?:order|basket|cart|bill|total))$|^(?:please )?(?:check ?out|preview|review)$|^(?:place|confirm|finali[sz]e|complete|submit) (?:my |the |this )?order$|^order (?:now|it|this|that|karo|kar do|place kar(?:o| do)|laga(?:o| do))$|^(?:mera )?order (?:kar|laga|place kar) do$|^(?:i'm |i am )?ready to order$|^(?:proceed|continue)(?: (?:with|to) (?:this |my |the )?(?:order|basket|cart|bill|checkout|payment))?$|^(?:my |the )?total$/;
+const doubtful = /^(?:(?:oh |but |hmm )?(?:really|(?:are )?you sure|is (?:it|that|this) (?:right|correct|true|so)|is that all|sach(?: mein| me)?|pakka|sahi hai kya))$/;
+const track = /^(?:please )?(?:track|list|check|where(?:'s| is| are)|(?:what's |what is |check )?(?:the )?status of|show(?: me)?|see|when (?:will|is|does)) (?:my |the |our |both |all |all my )?(?:orders?|food|deliver(?:y|ies))(?: (?:arrive|come|coming|arriving|get here))?$|^track(?: it| both)?$|^(?:my )?orders?(?: status)?$|^(?:mera |mere |meri |dono |sab |saare |sabhi )*(?:orders?|khana|delivery) (?:(?:kahan?|kidhar|kab)(?: (?:hai|hain|pahuncha|tak aa?ya|aayega|aa raha hai|tak pahunchega|pahunchega))?|(?:ka status )?(?:dikhao|dikha do|batao|bata do|kya hai))$/;
+const cancel = /^cancel(?: (?:my|the|this|last))? order$|^cancel (?:it|that|this|order [\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12})$|^cancel$|^(?:mera )?order (?:cancel|radd) (?:karo|kar do|kardo)$/;
+const units = `(${count.slice(1, -1)})`;
+const set = [new RegExp(`^(?:make|change|set) (?:it|that|them|this)(?: to)? ${units}(?: portions?| plates?)?$`), new RegExp(`^(?:(?:isko|ise|usko) )?${units} (?:kar do|kardo|karo)$`)];
+const short: [RegExp, Pick<Change, 'what' | 'count'>][] = [
+  [/^(?:one more|add one more|(?:ek )?aur ek|ek aur)(?: (?:please|kar do|karo|de do|add karo|chahiye|daal do))?$/, { what: 'more', count: 1 }], [/^(?:one less|ek kam)(?: (?:please|kar do|karo))?$/, { what: 'less', count: 1 }],
+  [/^(?:remove|delete|drop|take off|take out) (?:it|that|this)$|^take (?:it|that|this) (?:off|out)$|^(?:isko |ise |usko )?hata(?:o| do| dijiye)$/, { what: 'remove' }],
+  [/^(?:empty|clear) (?:my |the )?(?:cart|basket|order|bill)$|^(?:remove|delete) (?:everything|all(?: of it)?)$|^sab (?:kuch )?hata(?:o| do)$/, { what: 'empty' }],
+];
+const greetings = /^(?:(?:hi|hello|hey|hii+|namaste|hola|yo|good (?:morning|evening|afternoon))(?: (?:there|genie|twiggy|ji))?[\s,.!]*)+$/;
+const help = /^(?:help(?: me)?|what can you do|what do you do|how does this work|kya kar sakte ho|madad)$/;
+const thanks = /^(?:ok |great |cool )?(?:thanks?|thank you|thankyou|thx|shukriya|dhanyavaad|dhanyavad)(?: (?:so much|a lot|genie|bhai|ji))*$/;
+
+const plan = (plan: Plan): Certain => ({ by: 'plan', plan });
+const change = (what: Change['what'], more: Partial<Change> = {}): Certain => plan({ do: 'change', what, words: [], ...more });
+const find = (search: Find['search']): Certain => plan({ do: 'find', search, free: [] });
+
+/** Words that only ask to see something. */
+const asksToSee = new Set(('please pls plz hi hey hello genie show find get give bring me us i we want need would like to eat have order some a an any the something anything kuch koi mujhe hume humko chahiye ' +
+  'dikhao dikha do khana khani hai hain mangao mangwa milega milegi de dish dishes food with id ill im looking for craving can you do sell got is there wala wali wale options meal meals let lets try serve se aaj abhi now today tonight dinner lunch ok okay').split(' '));
+/**
+ * The words of the menu in a message that has nothing else in it, such as "show me spicy paneer". Null when any other word is
+ * left, or a number, a no, or a choice between two. A word about the taste alone could be about the dishes they see already.
+ */
+function onlyMenu(raw: string, previous: State): string[] | null {
+  const text = tidy(raw).replace(/[.!?]+$/, '');
+  if (/\d|\b(?:and|or|aur|ya|plus|but|lekin)\b|[,;:&+]/.test(text)) return null;
+  const terms = termsIn(text);
+  if (!terms.length || terms.some(term => term.wants === false || term.sort || !term.meaning)) return null;
+  const said = new Set(terms.flatMap(term => term.said.split(' ')));
+  if (plainWords(text).split(' ').some(word => !said.has(word) && !asksToSee.has(word))) return null;
+  const food = terms.some(({ meaning }) => meaning!.is === 'name' || meaning!.is === 'cuisine');
+  const something = /\b(?:something|anything|kuch|koi|dishes|food|options)\b/.test(text);
+  const before = previous.filters && Object.keys(previous.filters).some(key => key !== 'exclude_allergens');
+  if (!food && !something && (before || previous.parts)) return null;
+  return together(terms);
+}
+/** "Chicken" and "biryani" next to each other are one dish. */
+function together(terms: Term[]) {
+  const words: string[] = [];
+  let last: Term | undefined;
+  for (const term of terms) {
+    if (last?.meaning!.is === 'name' && term.meaning!.is === 'name' && !listed(last.said) && !listed(term.said)) words[words.length - 1] += ' ' + term.said;
+    else words.push(term.said);
+    last = term;
+  }
+  return words;
+}
+/** A kitchen and nothing else: "Dosa Point 12", "browse Dosa Point 12", "show me the menu of Dosa Point". */
+const kitchenOnly = (text: string) => {
+  const [full, ...others] = kitchensIn(text);
+  if (full) return !others.length && plainWords(text.replace(full, ' ').replace(/'s\b/g, ' ')).split(' ').every(word => !word || asksToSee.has(word) || /^(?:menu|browse|open|visit|from|at|of|does|do|what|whats|all|everything|ka|ke|ki|ko|se|par|pe|mein|kya|dekhna|dekho)$/.test(word)) ? full : null;
+  const name = text.replace(/^(?:please )?(?:(?:show|find|open|see) (?:me )?)?(?:the menu (?:of|from|at) |menu (?:of|from) |something from |anything from |from |at )?(?:the )?/, '').replace(/(?:'s menu| menu| ka menu| se)$/, '');
+  return isKitchen(name) && !termsIn(name.replace(/\b(?:cafe|co|corner|darbar|express|house|hub|junction|kitchen|point|restaurant|dhaba|bhavan)\b.*$/, '')).some(term => term.wants === false || term.sort) &&
+    !/^(?:this|that|same|another|any|other|different|which|every|all|first|second|my|a|no|not|kisi|koi) /.test(name) ? name : null;
+};
+
+type Around = {
+  /** There is no model to ask. */
+  alone?: boolean;
+  /** The page of a dish is open. */
+  open?: boolean;
+};
+/** What a whole message means, when nothing in it leaves room for doubt. */
+export function certainly(raw: string, previous: State, rules: { affirmative: boolean; clear: boolean; approved?: object; saveLabels?: string[] }, { alone = false, open = false }: Around = {}): Certain | null {
+  const text = tidy(raw).replace(/[.!]+$/, '');
+  const { pending } = previous;
+  if (pending?.kind === 'either') {
+    const option = chosen(text, pending.options);
+    if (option) return { by: 'option', option };
+  }
+  if (rules.clear) return { by: 'forget' };
+  const offer = pending && ['widen', 'instead', 'add', 'switch'].includes(pending.kind);
+  const question = questionIn(raw) ?? (pending?.kind === 'about' && onlyPoints(raw) ? pending.question : null);
+  // "Which of these is the cheapest without dairy?" is more than a question about a label.
+  if (question && !(termsIn(raw).some(term => term.sort) || /\b(?:compare|difference|better|vs|versus|than|except|between)\b/.test(text))) return { by: 'question', question };
+  const sure = sureOf(raw, !!offer);
+  if (sure) return { by: 'sure', sure };
+  if (rules.affirmative || rules.approved || rules.saveLabels) return { by: 'yes' };
+  if (wantsNo.test(text)) return { by: 'no' };
+  const command = text.replace(/\?$/, '').replace(/^(?:please|pls|ok|okay) |(?: please| pls| now| abhi)$/g, '');
+  if (fresh.test(command)) return { by: 'fresh' };
+  if (doubtful.test(command)) return { by: 'doubt' };
+  const kitchenAt = command.match(/^(?:show (?:me )?|only |just )?(?:the )?(\w+) (?:kitchen|restaurant)(?: only)?$/)?.[1];
+  const [at] = kitchenAt ? placesIn(kitchenAt + ' one', 6) : [];
+  if (at) return { by: 'kitchen', place: at };
+  // "The first or the second one" still leaves a choice.
+  if (/\b(?:or|ya)\b/.test(command) && placesIn(command, 6).length > 1 && onlyPoints(raw)) return change('add');
+  if (more.test(command)) return plan({ do: 'find', search: {}, free: [], more: true });
+  if (review.test(command)) return change('review');
+  if (track.test(command)) return plan({ do: 'look', at: ['orders'], about: ['status'], test: null, sort: null });
+  if (cancel.test(command)) return change('cancel');
+  for (const pattern of set) { const n = numberIn(pattern.exec(command)?.[1] ?? '-'); if (n > 0) return change('set', { count: n }); }
+  if (/^(?:double|triple) (?:it|that|this)$/.test(command)) return change('set', { count: command.startsWith('d') ? -2 : -3 });
+  for (const [pattern, { what, count }] of short) if (pattern.test(command)) return change(what, count ? { count } : {});
+  const place = /^(?:swap (?:it )?for|replace (?:it )?with|switch kitchen to) (?:the )?(?:first|second|third|fourth|fifth|sixth)(?: (?:one|option|dish))?$/.test(command);
+  if (place) return change('swap');
+  if (/^remove line \d+$/.test(command)) return change('remove', { line: 'B' + command.match(/\d+/)![0] });
+  if (greetings.test(command)) return plan({ do: 'talk', about: 'hello' });
+  if (help.test(command)) return plan({ do: 'talk', about: 'help' });
+  if (thanks.test(command)) return plan({ do: 'talk', about: 'thanks' });
+
+  const [first, ...others] = termsIn(raw);
+  if (first?.meaning?.is === 'allergen' && !others.length && first.wants === null && plainWords(text) === first.said) {
+    return open ? { by: 'question', question: { at: [], about: ['label'], test: { with_any: first.meaning.labels }, sort: null } } : { by: 'word', term: first };
+  }
+
+  // An allergy, or how they eat, and not a word more.
+  const { avoid, declared } = allergiesIn(raw);
+  const left = dishWords(text.replace(/\b(?:allergic|allerg(?:y|ies)|intolerant|intolerance|avoid(?:ing)?|exclude|nothing|leave|serious(?:ly)?|very|badly|severely|remember|keep|always|never|have|got|any|all|products?|with|don't|dont|do not|can't|cant|cannot)\b/g, ' '));
+  if ((avoid.length || declared) && !left && !/\d|\b(?:add|swap|replace|remove|order|put|make|buy|choose|pick)\b/.test(text) && !placesIn(text, 6).length && !termsIn(raw).some(term => term.sort || (term.meaning!.is !== 'allergen' && term.wants !== false) || (term.meaning!.is === 'allergen' && term.wants === true))) return { by: 'allergy' };
+  if (eats(raw) && !dishWords(text.replace(/\b(?:pure|strictly|strict|vegetarians?|shakahari|egg[ei]tarians?|vegans?|jains?|log|meat|hu|hoon)\b/g, ' ')) && !/\d/.test(text) && termsIn(raw).every(term => !term.sort && ['mark', 'allergen'].includes(term.meaning!.is))) return { by: 'diet' };
+
+  const kitchen = kitchenOnly(text.replace(/\?$/, ''));
+  if (kitchen) return find({ with: [kitchen] });
+  const words = onlyMenu(raw, previous);
+  if (words) return find({ with: words });
+  // Without a model, a word or two that nobody here knows can only be the name of a dish. The search knows whether anyone has it.
+  const guess = plainWords(text).split(' ').filter(word => !asksToSee.has(word));
+  if (alone && guess.length && guess.length <= 3 && !/[?\d]/.test(text) && guess.every(word => /^[a-z]{3,}$/.test(word) && !common.has(word)) && !termsIn(text).some(term => term.sort || term.wants === false)) return find({ with: [guess.join(' ')] });
+  return null;
+}
+/** Words that nobody would call a dish. */
+const common = new Set(('add remove delete swap replace set make put take choose select change double cancel order orders track checkout review preview place confirm bill cart basket total price cost cheap time minutes hour quick fast slow open close closed kitchen kitchens restaurant ' +
+  'first second third fourth fifth sixth last one two three four five six this that these those here there what which who when where why how does did are was were will can could should would may might not never none nothing yes sure fine great good bad better best worst ' +
+  'surprise idea ideas advice suggest suggestion recommend hungry starving bored happy sad sorry morning evening night weather joke story name address phone money pay payment card cash coupon discount offer delivery deliver driver refund help human agent talk speak call again more less other another else everything ' +
+  'thing things stuff kya kaun kab kaise kahan kitna kitne kitni nahi mat haan aur ya bhi bhai yaar accha theek batao bata mera meri mere aap tum main hum').split(' '));
+
+/** The option that somebody picks, by its label, its place or the word that makes the difference. */
+function chosen(text: string, options: Option[]): Option | undefined {
+  const plain = (words: string) => plainWords(words).replace(/^(?:the|a) /, '');
+  const same = options.find(option => plain(option.label) === plain(text));
+  if (same) return same;
+  if (options.length === 1) return willing.test(text) ? options[0] : undefined;
+  const [spot, ...others] = placesIn(text, options.length);
+  if (spot && !others.length && text.split(' ').length <= 4) return options[spot - 1];
+  const own = options.filter(option => text.split(' ').length <= 3 && plain(option.label).split(' ').some(word => plain(text).split(' ').includes(word) && options.every(other => other === option || !plain(other.label).split(' ').includes(word))));
+  return own.length === 1 ? own[0] : undefined;
+}

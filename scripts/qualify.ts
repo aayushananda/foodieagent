@@ -65,9 +65,7 @@ for (const key of Object.keys(cases) as (keyof typeof cases)[]) {
       const answer = await provider.propose(req, owner);
       proposed++;
       // Offline adversarial adapter only. Live responses are never replaced.
-      if (!live && substitute && req.functions[0]?.name === 'add_to_cart') {
-        return { name: 'add_to_cart', args: { dish_id: substitute, quantity: 1 } };
-      }
+      if (!live && substitute && answer.name === 'change') return { name: 'change', args: { ...answer.args, dish: substitute } };
       return answer;
     } },
   });

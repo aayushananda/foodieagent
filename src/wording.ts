@@ -4,7 +4,7 @@
  */
 import type { SearchInput } from './contract.ts';
 import { plainWords } from './names.ts';
-import { isManner, meaningOf, onScreen, present, sortOf, spicy, type Field, type Limits, type Range, type Topic } from './wants.ts';
+import { isKitchen, isManner, meaningOf, onScreen, present, sortOf, spicy, type Field, type Limits, type Range, type Topic } from './wants.ts';
 import { asSaid, join, type Diet, type Wish } from './why.ts';
 
 const number = new Intl.NumberFormat('en-IN', { maximumFractionDigits: 2 });
@@ -25,8 +25,6 @@ function kindOfFood(cuisines: string[]): [string, string, string] {
 }
 /** These come last in a name: a "chicken biryani" is a biryani. */
 const last = new Set('biryani rice dosa curry salad bowl roll noodles thali paratha chaat fry bhaji khichdi sambar vada upma masala pav puri jamun custard brownie chikki manchurian bhature makhani josh'.split(' '));
-/** Kitchens have names such as "Dosa Point 12". No dish has a name like that. */
-export const isKitchen = (word: string) => /(?:\s\d+|\b(?:cafe|co|corner|darbar|express|house|hub|junction|kitchen|point|restaurant|dhaba|bhavan))\s*$/i.test(word);
 
 /** One word the way people say it, such as "nuts", "meat or fish" and "paneer". */
 function said(word: string): string {
@@ -116,7 +114,7 @@ export function extras(t: Topic): { text: string; left: Topic }[] {
   const { size, from } = askedFor(t);
   const ranges = Object.entries(t.ranges ?? {}).filter(([field, range]) => field !== 'spice_level' || !heat(range)) as [Field, Range][];
   if (size) add(size + ' portion', { with: t.with!.filter(word => meaningOf(word).is !== 'size') });
-  if (from.length) add('from ' + join(from), { with: t.with?.filter(word => !isKitchen(word)), with_any: t.with_any?.every(isKitchen) ? undefined : t.with_any });
+  if (from.length) add('from ' + join(from, 'or'), { with: t.with?.filter(word => !isKitchen(word)), with_any: t.with_any?.every(isKitchen) ? undefined : t.with_any });
   const [kitchens, others] = [t.without?.filter(isKitchen) ?? [], t.without?.filter(word => !isKitchen(word)) ?? []];
   if (others.length) add('no ' + join(others.map(said), 'or'), { without: kitchens });
   if (kitchens.length) add('not from ' + join(kitchens.map(said), 'or'), { without: others });

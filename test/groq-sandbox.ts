@@ -15,15 +15,15 @@ globalThis.fetch = async () => {
   return replies.shift()!;
 };
 const model = configuredProvider(env);
-const propose = () => model.propose({ intent: '', functions: [] }, 'test');
+const propose = () => model.propose({ system: '', intent: '', functions: [] }, 'test');
 const slow = (seconds: string, reason = 'busy') =>
   Response.json({ error: { message: reason } }, { status: 429, headers: { 'retry-after': seconds } });
 const ok = () => Response.json({
-  choices: [{ message: { tool_calls: [{ function: { name: 'search_restaurants', arguments: '{}' } }] } }],
+  choices: [{ message: { tool_calls: [{ function: { name: 'find', arguments: '{}' } }] } }],
   usage: { total_tokens: 75, prompt_tokens: 50, completion_tokens: 25 },
 });
 replies.push(slow('8'), ok());
-assert.equal((await propose()).name, 'search_restaurants');
+assert.equal((await propose()).name, 'find');
 assert.equal(calls, 2);
 replies.push(slow('0'), slow('0'));
 await assert.rejects(propose(), { code: 'GENIE_BUSY' });
@@ -60,6 +60,6 @@ assert.throws(() => reserve('groq', raised, 1), daily);
 now += 86_400_000;
 const overridden = serverConfig({ ...env, GROQ_RPM: '1' }, { GROQ_RPM: '0' }).provider;
 replies.push(ok());
-await overridden.propose({ intent: '', functions: [] }, 'test');
-await assert.rejects(overridden.propose({ intent: '', functions: [] }, 'test'), busy);
+await overridden.propose({ system: '', intent: '', functions: [] }, 'test');
+await assert.rejects(overridden.propose({ system: '', intent: '', functions: [] }, 'test'), busy);
 assert.equal(calls, 7);

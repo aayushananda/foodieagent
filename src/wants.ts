@@ -70,7 +70,8 @@ const known = table<string[]>([
   [['mutton', 'rogan josh'], 'mutton,lamb,goat'],
 ]);
 
-export function meaningOf(word: string): Meaning {
+/** What a word means when it is in one of these tables. Null for everything else, such as the name of a dish. */
+export function listed(word: string): Meaning | null {
   const said = plainWords(word);
   const one = labels.get(said);
   if (one) return { said, is: 'allergen', labels: one };
@@ -85,7 +86,30 @@ export function meaningOf(word: string): Meaning {
   const group = parts.get(said);
   if (group) return { said, is: 'allergen', labels: group, part: true };
   if (amounts.has(said) || manner.has(said)) return { said, is: 'unsaid' };
-  return { said, is: 'name', names: known.get(said) ?? [said] };
+  const names = known.get(said);
+  return names ? { said, is: 'name', names } : null;
+}
+export const meaningOf = (word: string): Meaning => listed(word) ?? { said: plainWords(word), is: 'name', names: [plainWords(word)] };
+
+const premises = 'cafe|co|corner|darbar|express|house|hub|junction|kitchen|point|restaurant|dhaba|bhavan|bhawan|palace|hut|hotel|canteen|bakery|diner|bistro|eatery';
+/** Kitchens have names such as "Dosa Point 12". No dish has a name like that. */
+export const isKitchen = (word: string) => new RegExp(`^\\s*(?:[\\p{L}'&]+ ){0,2}(?:${premises})(?: \\d+)?\\s*$`, 'iu').test(word);
+const kitchens = new RegExp(`\\b[a-z]+ (?:${premises}) \\d+\\b`, 'gi');
+/** The kitchens that a text names in full, with their number. Whatever is in such a name says nothing about the food: "Sweet Kitchen 39". */
+export const kitchensIn = (text: string) => [...text.matchAll(kitchens)].map(([name]) => name);
+
+/** "Sweet corn" isn't sweet, and a "hot dog" isn't hot. */
+export const oneName = /\b(?:sweet (?:corn|potato(?:es)?|lime|(?:and|n|&) sour|chill?i|chutney|lassi)|hot (?:dogs?|chocolate|coffee|tea|milk|pot))\b/;
+/** "Spicy veg biryani" is three wishes. The name of a dish stays in one piece. */
+function apart(phrase: string): string[] {
+  const words = phrase.trim().split(/\s+/);
+  if (words.length < 2 || listed(phrase) || isKitchen(phrase) || oneName.test(phrase.toLowerCase())) return [phrase];
+  const loose = (some: string[]) => { const m = some.length ? listed(some.join(' ')) : null; return !!m && ['mark', 'taste', 'size', 'cuisine'].includes(m.is); };
+  for (const n of [2, 1]) {
+    if (words.length > n && loose(words.slice(0, n))) return [words.slice(0, n).join(' '), ...apart(words.slice(n).join(' '))];
+    if (words.length > n && loose(words.slice(-n))) return [...apart(words.slice(0, -n).join(' ')), words.slice(-n).join(' ')];
+  }
+  return [phrase];
 }
 
 const sizeOf = (name: string) => /\((Large|Combo|Special|Regular)\)/i.exec(name)?.[1]?.toLowerCase() ?? 'regular';
@@ -145,6 +169,7 @@ export function settled(input: SearchInput): SearchInput {
   const [every, never]: [string[], string[]] = [[], []];
   const own: Ranges = { ...ranges };
   const says = (words: string[]) => words.filter(word => !idle.has(plainWords(word)));
+  const each = (words: string[]) => says(words).flatMap(apart);
   const add = (field: Field, range: Range) => { own[field] = tighter(own[field], range); };
   if (min_spice !== undefined) add('spice_level', { at_least: min_spice });
   if (max_spice !== undefined) add('spice_level', { at_most: max_spice });
@@ -152,7 +177,7 @@ export function settled(input: SearchInput): SearchInput {
   if (min_dish_rating !== undefined) add('dish_rating', { at_least: min_dish_rating });
   // "Any of these" with a single word is the same as that word.
   const either = says(any);
-  for (const word of says(either.length === 1 ? [...all, ...either] : all)) {
+  for (const word of each(either.length === 1 ? [...all, ...either] : all)) {
     const meaning = meaningOf(word);
     if (meaning.is === 'taste') add('spice_level', meaning.range);
     else if (meaning.is === 'cuisine' && meaning.cuisines.length === 1 && meaning.cuisines[0] !== 'Seafood' && !out.cuisine) out.cuisine = meaning.cuisines[0];
@@ -189,9 +214,10 @@ export function settled(input: SearchInput): SearchInput {
 /** Whether a dish is what they asked for. Limits such as a price, a diet or an allergy are for others to check. */
 export function wanted(search: Pick<SearchInput, 'cuisine' | 'with' | 'with_any' | 'without' | 'ranges'>): (d: Facts) => boolean {
   const { cuisine, with: all = [], with_any: any = [], without: none = [], ranges = {} } = search;
-  const [every, either, never] = [all, any, none].map(words => words.map(meaningOf)) as [Meaning[], Meaning[], Meaning[]];
+  // A dish comes from one kitchen, so two kitchens mean either of them.
+  const [every, places, either, never] = [all.filter(word => !isKitchen(word)), all.filter(isKitchen), any, none].map(words => words.map(meaningOf)) as [Meaning[], Meaning[], Meaning[], Meaning[]];
   const spans = Object.entries(ranges) as [Field, Range][];
-  return d => (!cuisine || normalize(d.cuisine) === normalize(cuisine)) && every.every(m => has(d, m)) && (!either.length || either.some(m => has(d, m))) &&
+  return d => (!cuisine || normalize(d.cuisine) === normalize(cuisine)) && every.every(m => has(d, m)) && [places, either].every(some => !some.length || some.some(m => has(d, m))) &&
     !never.some(m => has(d, m, true)) && spans.every(([field, range]) => inside(d[field], range));
 }
 

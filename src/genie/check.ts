@@ -1,0 +1,167 @@
+import type { SearchInput } from '../contract.ts';
+import { plainWords } from '../names.ts';
+import { isKitchen, meaningOf, present, sameKitchen, settled, type Field, type Meaning, type Range, type Ranges } from '../wants.ts';
+import { countsIn } from './change.ts';
+import { above, eats, hotOrNot, kitchenWishes, minutesIn, numbersIn, priceIn, termsIn, withoutKitchens, type Term } from './heard.ts';
+import type { Find } from './plan.ts';
+import type { Requirement } from './store.ts';
+
+// Compares a search with the customer's own words before anybody sees a dish. A wish that got lost, or was read the other way
+// round, becomes a question with two buttons. Nothing is dropped without a word.
+
+const single = (word: string) => word.replace(/(?<=[^s])s$/, '');
+const tokens = (words: string[]) => new Set(words.flatMap(word => plainWords(word).split(' ')).map(single));
+/** Whether a search has this wish: yes, the other way round, or not at all. */
+function inSearch(term: Term, search: SearchInput, parts: Requirement[] = []): boolean | null {
+  const { with: all = [], with_any: any = [], without: none = [], query, cuisine, exclude_allergens = [], ranges = {} } = search;
+  const wants = [...all, ...any, ...(query ? [query] : []), ...parts.map(part => part.name)];
+  if (term.sort) {
+    const { by } = term.sort;
+    const bounded = by === 'total_inr' ? search.max_price_inr !== undefined || search.under_inr !== undefined : by === 'eta_minutes' ? search.max_eta_minutes !== undefined : by === 'distance_km' ? !!ranges.eta_minutes : false;
+    return search.sort_by === by || (by === 'total_inr' && search.sort_by === 'price_band') || (by === 'dish_rating' && (search.sort_by === 'rating' || !!ranges.rating)) || !!ranges[by] || bounded ? true : null;
+  }
+  const m = term.meaning!;
+  const same = (word: string) => { const other = meaningOf(word); return meets(m, other); };
+  // The word itself, such as "rice" in "fried rice".
+  const own = term.said.split(' ').map(single);
+  if (own.every(word => tokens(wants).has(word)) || wants.some(same)) return true;
+  if (own.every(word => tokens(none).has(word)) || none.some(same)) return false;
+  switch (m.is) {
+    case 'allergen': return m.labels.every(label => exclude_allergens.includes(label as never)) ? false : null;
+    case 'cuisine': return cuisine && m.cuisines.includes(cuisine) ? true : null;
+    case 'mark':
+      if (m.mark === 'veg') return search.veg_only || search.jain_only ? true : null;
+      if (m.mark === 'jain') return search.jain_only ? true : null;
+      if (m.mark === 'vegan') return search.veg_only && exclude_allergens.includes('dairy') ? true : null;
+      if (m.mark === 'eggetarian') return none.some(word => plainWords(word) === 'meat') ? true : null;
+      return wants.some(word => /\b(?:chicken|mutton|fish|prawn|crab|egg|rogan)\b/.test(plainWords(word))) ? true : search.veg_only || search.jain_only ? false : null;
+    case 'taste': {
+      const { spice_level } = ranges;
+      if (!spice_level) return null;
+      const [asked, has] = [hotOrNot(m.range), hotOrNot(spice_level)];
+      return has === 'any' || asked === has ? true : false;
+    }
+    default: return null;
+  }
+}
+function meets(a: Meaning, b: Meaning): boolean {
+  if (a.is === 'allergen' && b.is === 'allergen') return a.labels.some(label => b.labels.includes(label));
+  if (a.is === 'cuisine' && b.is === 'cuisine') return a.cuisines.some(name => b.cuisines.includes(name));
+  if (a.is === 'mark' && b.is === 'mark') return a.mark === b.mark || [a.mark, b.mark].every(mark => mark === 'meat' || mark === 'nonveg');
+  if (a.is === 'size' && b.is === 'size') return a.size === b.size;
+  return a.is === 'name' && b.is === 'name' && a.names.some(name => b.names.includes(name));
+}
+
+/** A search with one more wish. */
+export function plus(search: SearchInput, term: Term, wants = term.wants !== false): SearchInput {
+  if (term.sort) return search.sort_by ? search : { ...search, sort_by: term.sort.by, sort_order: term.sort.down ? 'desc' : 'asc' };
+  const list = wants ? 'with' : 'without';
+  return settled({ ...search, [list]: [...search[list] ?? [], term.said] });
+}
+/** The same without this word in it, whichever way round it was. */
+export function minus(search: SearchInput, term: Term): SearchInput {
+  const others = (words: string[] | undefined) => words?.filter(word => plainWords(word) !== term.said && !(term.meaning && meets(term.meaning, meaningOf(word))));
+  const labels = term.meaning?.is === 'allergen' ? term.meaning.labels : [];
+  return settled({ ...search, with: others(search.with), with_any: others(search.with_any), without: others(search.without), exclude_allergens: search.exclude_allergens?.filter(label => !labels.includes(label)) });
+}
+
+export type Doubt = {
+  /** They said it, and the search doesn't have it. */
+  missing: Term[];
+  /** They said "with", and the search says "without", or the other way round. */
+  turned: Term[];
+  /** Limits with a number that got lost, ready to be added. */
+  bounds: SearchInput;
+  /** Numbers that nobody knows what to do with. */
+  spare: number[];
+};
+/** What is left when a search is held against the words it was made from. */
+export function doubts(text: string, search: SearchInput, parts?: Requirement[]): Doubt {
+  const missing: Term[] = [];
+  const turned: Term[] = [];
+  for (const term of termsIn(text)) {
+    const has = inSearch(term, search, parts);
+    if (has === null) missing.push(term);
+    else if (term.wants !== null && has !== term.wants) turned.push(term);
+  }
+  const { ranges = {} } = search;
+  const numbers = new Set([search.max_price_inr, search.under_inr, search.max_eta_minutes, search.quantity, ...Object.values(ranges).flatMap(range => Object.values(range)), ...(parts ?? []).map(part => part.quantity),
+    ...[...search.with ?? [], ...search.with_any ?? [], ...search.without ?? []].flatMap(numbersIn), ...(search.open_at ? [Number(search.open_at.slice(0, 2)), Number(search.open_at.slice(0, 2)) % 12 || 12, Number(search.open_at.slice(3))] : [])].filter(n => n !== undefined));
+  // "Under 30 min" is up to 29, an hour is 60 minutes, and 2k is 2,000.
+  const used = (n: number) => [n, n - 1, n * 60, n * 1000].some(same => numbers.has(same)) || (n === 0 && search.open_at?.endsWith(':00'));
+  const plain = withoutKitchens(text);
+  // "Two desserts" is a number as well. "Two hundred" is one that only a model can read.
+  const counts = spelled.test(plain) || /\b(?:both|dono)\b/i.test(plain) ? [] : countsIn(plain).filter(n => n > 1);
+  const lost = [...numbersIn(plain), ...counts].filter(n => !used(n));
+  const price = above.test(text) ? null : priceIn(text);
+  const minutes = above.test(text) ? null : minutesIn(text);
+  const bounds: SearchInput = {
+    ...(price && lost.includes(price.inr) && (price.strict ? { under_inr: price.inr } : { max_price_inr: price.inr })),
+    ...(minutes !== null && search.max_eta_minutes === undefined && !ranges.eta_minutes && { max_eta_minutes: minutes }),
+  };
+  return { missing, turned, bounds, spare: [...new Set(lost)].filter(n => n !== price?.inr && n !== minutes && n * 60 !== minutes) };
+}
+
+/** "Under 300" leaves out exactly ₹300, and "up to 300" doesn't. Their own words say which one it is. */
+export function exactly(text: string, search: SearchInput): SearchInput {
+  const price = above.test(text) ? null : priceIn(text);
+  const { under_inr, max_price_inr, ...rest } = search;
+  if (!price || (under_inr !== price.inr && max_price_inr !== price.inr)) return search;
+  return { ...rest, ...(price.strict ? { under_inr: price.inr } : { max_price_inr: price.inr }) };
+}
+
+/** Puts the kitchens they name in full on the right side of the search, whatever a model has done with them. */
+export function theirKitchens(text: string, search: SearchInput): SearchInput {
+  let found = search;
+  for (const { name, wants } of kitchenWishes(text)) {
+    const others = (words?: string[]) => words?.filter(word => !isKitchen(word) || !sameKitchen(name, word));
+    if ([...found.with ?? [], ...found.with_any ?? []].some(word => isKitchen(word) && sameKitchen(name, word)) && wants) continue;
+    const list = wants ? 'with' : 'without';
+    found = present({ ...found, with: others(found.with), with_any: others(found.with_any), without: others(found.without) }) as SearchInput;
+    found = { ...found, [list]: [...found[list] ?? [], name] };
+  }
+  return found;
+}
+
+/** Numbers in words, such as "five hundred" and "do sau". A model can read them, and this can't. */
+const spelled = /\b(?:hundreds?|thousand|twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety|sau|hazaa?r|bees|tees|chaa?lis|pach(?:aa?s|ees)|saath|half|quarter|aadh[aei]|dozen|k)\b|\d\s*k\b/i;
+const when = /\d|\b(?:midnight|noon|night|tonight|raat|subah|morning|evening|shaam|sham|dopahar|afternoon|breakfast|lunch|dinner|late|baje|tomorrow|kal)\b/i;
+const about: Record<string, RegExp> = {
+  price: /\d|₹|\b(?:price|budget|cost\w*|cap|limits?|money|pais[ae]|daam|expensive|cheap\w*|meh?e?nga|sasta|rupees?|rupaye|filters?)\b/i,
+  minutes: /\d|\b(?:time|hurry|rush|jaldi|min\w*|hours?|long|wait|der|late|slow\w*|quick\w*|fast\w*|limits?|filters?)\b/i,
+  diet: /\b(?:veg\w*|non\w*|meat|chicken|mutton|fish|prawns?|crab|seafood|eggs?|and[ae]|jain|diet|limits?|filters?)\b/i,
+};
+const excludes = /\b(?:no|not|non|none|never|nothing|without|free|except|avoid\w*|allerg\w*|intoleran\w*|exclud\w*|leave|skip|minus|vegan|bina|nahi|nahin|na|mat|chhod\w*|alawa)\b|n['’]?t\b/i;
+/**
+ * A model's search without the things that it made up. A limit has to have its number in their words or in the last search. What
+ * lasts longer than one wish has to be in their words as well: how they eat, a limit that no longer counts, and an allergen to
+ * leave out.
+ */
+export function backed(plan: Find, text: string, before: SearchInput, kept: SearchInput): Find {
+  const known = new Set([...numbersIn(text), ...countsIn(text)].flatMap(n => [n, n - 1, n * 60, n * 60 - 1, n * 1000]));
+  const words = spelled.test(text);
+  const last = settled(before);
+  const near = (n: number | undefined, old: (number | undefined)[]) => n === undefined || words || known.has(n) || old.includes(n);
+  const all = (r: Range | undefined) => Object.values(r ?? {}) as number[];
+  const { max_price_inr, under_inr, max_eta_minutes, quantity, open_at, exclude_allergens, ranges, ...rest } = plan.search;
+  const prices = [last.max_price_inr, last.under_inr, kept.max_price_inr];
+  const free: Partial<Ranges> = {};
+  for (const [field, range] of Object.entries(ranges ?? {}) as [Field, Range][]) {
+    // "Well rated" and "less spicy" come without a number.
+    const loose = ['spice_level', 'dish_rating', 'rating'].includes(field);
+    if (loose || all(range).every(n => near(n, all(last.ranges?.[field])))) free[field] = range;
+  }
+  // "Veg biryani" is about this one dish. "I'm vegetarian" is about every dish from now on.
+  const once = plan.always && plan.always !== eats(text) && !/\b(?:i|i'm|im|we|we're|main|mai|hum|mera|hamara|always|hamesha|khat[aei])\b/i.test(text);
+  return {
+    ...plan, ...(once && { always: undefined }), free: plan.free.filter(name => (about[name] ?? /./).test(text)),
+    search: settled(present({
+      ...rest, ...(once && plan.always !== 'eggetarian' && { with: [...rest.with ?? [], plan.always!] }),
+      max_price_inr: near(max_price_inr, prices) ? max_price_inr : undefined, under_inr: near(under_inr, prices) ? under_inr : undefined,
+      max_eta_minutes: near(max_eta_minutes, [last.max_eta_minutes, kept.max_eta_minutes]) ? max_eta_minutes : undefined,
+      quantity: near(quantity, [last.quantity]) ? quantity : undefined, open_at: open_at === last.open_at || when.test(text) ? open_at : undefined,
+      exclude_allergens: excludes.test(text) || termsIn(text).some(term => term.meaning?.is === 'allergen') ? exclude_allergens : exclude_allergens?.filter(label => last.exclude_allergens?.includes(label)),
+      ranges: Object.keys(free).length ? free as Ranges : undefined,
+    }) as SearchInput),
+  };
+}

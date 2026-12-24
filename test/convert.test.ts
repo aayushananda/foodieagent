@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import {
-  allergensFrom, arrange, arrives, basketFrom, changed, dishFrom, FAILED, isAsked, limitsFrom, limitsTo, NO_CAP, orderFrom, refusal,
+  allergensFrom, arrange, arrives, basketFrom, changed, dishFrom, isAsked, limitsFrom, limitsTo, NO_CAP, orderFrom, refusal,
   saidBy, savedFrom, savedTo, searchSteps, turnFrom, UNLISTED, type TableDish,
 } from '../web/src/twiggy/convert.ts';
 import type { Answer, Laid, Receipt, Topic, Tray } from '../web/src/twiggy/api.ts';
@@ -96,17 +96,9 @@ test('a menu only shows what they asked for, and the heading says what that is',
   assert.equal(pieces(heading(NONE, { with_any: ['hyderabadi chicken biryani', 'mutton biryani'] }))[0], 'Hyderabadi chicken biryani or m…');
 });
 
-test("Genie's own apology gives way to the words of the screens", () => {
-  const away = 'Genie has reached its limit for today. You can still pick dishes and order them yourself.';
-  const found = 'Gulab Jamun gets to you first.';
-  const answer = { says: found, away: null, sets: [], failure: null, table: {} } as unknown as Answer;
-  assert.equal(saidBy(answer), found);
-  // With dishes on the table, a note says that Genie is away.
-  assert.equal(saidBy({ ...answer, failure: 'used-up', away, says: away + ' ' + found }), found);
-  assert.equal(saidBy({ ...answer, failure: 'used-up', away, table: null, says: away }), FAILED['used-up']);
-  assert.equal(saidBy({ ...answer, failure: 'silent', table: null, says: '' }), FAILED.silent);
-  // What it did understand is never lost.
-  assert.equal(saidBy({ ...answer, failure: 'paused', away, table: null, says: away + " I'll leave out dairy in this chat." }), FAILED.paused + " I'll leave out dairy in this chat.");
+test("Genie's words stay as they are, and each set of dishes on the table gets its own sentence", () => {
+  const answer = { says: 'Gulab Jamun gets to you first.', sets: [] } as unknown as Answer;
+  assert.equal(saidBy(answer), 'Gulab Jamun gets to you first.');
   assert.match(saidBy({ ...answer, sets: [{ name: '2 × Dosa + 1 × Idli', kitchen: 'Dosa Co 25', total: 300, minutes: 20 }] }),
     /The first is 2 × Dosa \+ 1 × Idli from Dosa Co 25, ₹300, in 20 minutes\.$/);
 });

@@ -1,13 +1,12 @@
 import { test, type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
 import { offlinePlanner } from '../scripts/offline-planner.ts';
-import { testProvider } from '../scripts/test-provider.ts';
-import type { Provider } from '../src/genie/provider.ts';
+import { disabled, type Provider } from '../src/genie/provider.ts';
 import type { Limits } from '../src/table/shapes.ts';
 import { nothing, open } from './table-helpers.ts';
 
-/** Both ways in which Genie can work, with a count of what its model is asked. */
-const modes = { rules: testProvider, model: offlinePlanner };
+/** Genie with its model and without one, and a count of what the model is asked. */
+const modes = { 'a model': offlinePlanner, 'no model': disabled };
 async function table(t: TestContext, mode: keyof typeof modes, more: { limits?: Partial<Limits>; profile?: object } = {}) {
   let asked = 0;
   const provider: Provider = { ...modes[mode], propose(...request) { asked++; return modes[mode].propose(...request); } };
@@ -22,7 +21,7 @@ async function table(t: TestContext, mode: keyof typeof modes, more: { limits?: 
   return { app, dishes, on, asked: () => asked };
 }
 
-for (const mode of ['rules', 'model'] as const) test(`a question about a label is answered from the label, with ${mode}, and never by a model`, async t => {
+for (const mode of ['a model', 'no model'] as const) test(`a question about a label is answered from the label, with ${mode}, and never by a model`, async t => {
   const { app, dishes, on, asked } = await table(t, mode);
   // Six dishes could be meant, so Genie asks. The answer to that is enough.
   const which = (await app.ask('does it have nuts?', on)).answer;
@@ -31,16 +30,16 @@ for (const mode of ['rules', 'model'] as const) test(`a question about a label i
   const questions: [string, RegExp, number?][] = [
     ['Read the label for the first', /Gulab Jamun.*dairy and gluten/],
     ["What's in the second one?", /Peanut Chikki.*peanut/],
-    ['Does the gulab jamun have milk?', /^Yes, .*dairy/],
-    ['is there any dairy in the fourth one', /^No, .*Jeera Rice.*dairy/],
+    ['Does the gulab jamun have milk?', /^Gulab Jamun.* has dairy on its label\.$/],
+    ['is there any dairy in the fourth one', /^Jeera Rice.* has no dairy on its label\.$/],
     ['ingredients of the third dish', /Fruit Custard.*dairy/],
     ['show me the allergens for number 5', /Egg Fried Rice.*egg and soy/],
-    ['Is it gluten free?', /^No, .*gluten/, 0],
+    ['Is it gluten free?', /^Gulab Jamun.* has gluten on its label\.$/, 0],
     ['which of these have egg?', /Egg Fried Rice/],
-    ['does this contain peanuts', /^Yes, .*peanut/, 1],
-    ['Kya pehle wale mein dairy hai?', /^Haan, .*dairy/],
+    ['does this contain peanuts', /^Peanut Chikki.* has peanut on its label\.$/, 1],
+    ['Kya pehle wale mein dairy hai?', /^Gulab Jamun.* ke label par dairy hai\.$/],
     ['isme kya hai', /Gulab Jamun.*dairy.*gluten/, 0],
-    ['doosre wale mein moongphali hai kya', /^Haan, .*(?:peanut|moongphali)/],
+    ['doosre wale mein moongphali hai kya', /^Peanut Chikki.* ke label par peanut hai\.$/],
     ['chauthe ka label batao', /Jeera Rice/],
   ];
   for (const [text, want, opened] of questions) {
@@ -50,13 +49,13 @@ for (const mode of ['rules', 'model'] as const) test(`a question about a label i
   }
   // Whoever names an allergy gets the answer, and is told that it counts from now on.
   const { says, limits } = (await app.ask('is the second one safe for a peanut allergy?', on)).answer;
-  assert.match(says, /^No, Peanut Chikki.* has peanut on its label\. I'll leave out peanut in this chat\./);
+  assert.match(says, /^Peanut Chikki.* has peanut on its label\. It isn't for you\. I'll leave out peanut in this chat\./);
   assert.deepEqual(limits.avoid, ['peanut']);
   assert.equal(asked(), 0);
 });
 
 // Nine things that went wrong on the old table. Each of them is a whole message with its answer.
-for (const mode of ['rules', 'model'] as const) test(`short answers and changes of mind mean the same on the table, with ${mode}`, async t => {
+for (const mode of ['a model', 'no model'] as const) test(`short answers and changes of mind mean the same on the table, with ${mode}`, async t => {
   const { app, dishes, on } = await table(t, mode);
   const clear = async () => { for (const { dish } of (await app.call<{ lines: { dish: { id: string } }[] }>('cart')).lines) await app.order(dish.id, 0); };
   // "Add it" after a question about one dish.

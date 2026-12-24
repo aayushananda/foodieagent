@@ -1,7 +1,7 @@
 import { consumeGrant } from './authority.ts';
 import type { z } from 'zod';
 import type { Pool } from 'pg';
-import { editBasket, evaluate, readBasket, requireEligible } from './cart.ts';
+import { checkSpice, editBasket, evaluate, readBasket, requireEligible } from './cart.ts';
 import { menu, search } from './browse.ts';
 import { tools, type ToolName } from './contract.ts';
 import { transaction } from './db.ts';
@@ -52,10 +52,7 @@ export class Commerce {
             // The quote keeps the customer's real profile, so this ask is checked on its own first.
             if (ask) requireEligible(await evaluate(db, this.clock, user, await readBasket(db, owner), constraints), true);
             const quote = await preview(db, this.clock, ask ? profile : user, constraints, !!grant);
-            if (quote.lines.some(line => line.spice_level < (guard.min_spice ?? 0) ||
-                line.spice_level > (guard.max_spice ?? 5))) {
-              throw new Problem('SPICE_CONFLICT', 'Spice level outside request.');
-            }
+            checkSpice(quote.lines, guard);
             return quote;
           }
           case 'place_order':

@@ -11,10 +11,13 @@ export type Guard = {
   rankByDish?: boolean;
   /** The query is the name of a kitchen, because no dish goes by it. */
   kitchens?: boolean;
+  /** Dishes on the bill. Nobody needs one of these in the place of what they asked for. */
+  besides?: string[];
   /** Say in Hinglish why nothing fits. */
   hi?: boolean;
   bound?: Bound; constraints?: Constraints; recover?: boolean;
-  min_spice?: number; max_spice?: number;
+  /** As spicy or as mild as they asked for. It holds for the whole order, or for these dishes only when they are adding some to it. */
+  spice?: { at_least?: number; at_most?: number; dishes?: string[] };
   // The web app's own buttons. Name the allergens in a refusal, and let a quantity go down at any time.
   direct?: boolean;
 };

@@ -119,13 +119,12 @@ assert.equal(messages,64);
 assert.ok(messages * 3 <= 300);
 let measuredProvider = offlinePlanner;
 if (live) {
-  process.env.GENIE_MODE = 'model';
   measuredProvider = loadServerConfig('groq').provider;
-  if (measuredProvider.mode !== 'model') throw new Error('Groq model mode unavailable.');
+  if (measuredProvider.off) throw new Error('Groq is not configured.');
 }
 let measuring = false;
 const provider: Provider = {
-  mode: 'model', protocol: measuredProvider.protocol, label: measuredProvider.label, timeoutMs: measuredProvider.timeoutMs,
+  label: measuredProvider.label, timeoutMs: measuredProvider.timeoutMs,
   propose(request, scenario) {
     return (measuring ? measuredProvider : offlinePlanner).propose(request, scenario);
   },

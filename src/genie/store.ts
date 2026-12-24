@@ -8,7 +8,7 @@ import { lockProfile } from '../identity.ts';
 import { normalizeAllergens } from '../profile.ts';
 import { allergen } from '../catalog.ts';
 import { Problem } from '../errors.ts';
-import type { Question } from './read.ts';
+import type { Inquiry } from './look.ts';
 
 export type Result<K extends ToolName> = z.infer<(typeof tools)[K]['outputSchema']>;
 export type Match = Result<'search_restaurants'>['matches'][number];
@@ -20,18 +20,38 @@ export type Pending = { kind: 'approve' | 'extra'; quote: Result<'preview_order'
   | { kind: 'cheaper'; quantity: number } | { kind: 'cancel'; order: string }
   | { kind: 'clarify'; replace: boolean; quantity?: number }
   /** Genie has asked which dish a question is about. */
-  | { kind: 'about'; question: Question }
+  | { kind: 'about'; question: Inquiry }
+  /** A message that could mean two things, or something else to look at. Every option is a button with exactly this label. */
+  | { kind: 'either'; options: Option[] }
   | Offer;
 /** Something Genie has offered that is no order: a wider limit for this ask, another dish, or to add the one they like. */
-export type Offer = { kind: 'widen'; price?: number; minutes?: number } | { kind: 'instead'; dish: string } | { kind: 'add'; dish: string };
+export type Offer = { kind: 'widen'; price?: number; minutes?: number } | { kind: 'instead'; dish: string }
+  /** Another kitchen's dish needs an empty order first. */
+  | { kind: 'add' | 'switch'; dish: string; quantity?: number };
+export type Option = {
+  label: string; search: SearchInput; parts?: Requirement[];
+  /** Allergens that they can have again when they pick this one. Only ever the ones they named in this chat. */
+  allow?: string[];
+};
+/** What holds for every search until they change it: how they eat, and the limits that they set by hand. */
+export type Kept = Pick<SearchInput, 'max_price_inr' | 'max_eta_minutes' | 'veg_only' | 'jain_only'> & { eggs?: boolean };
 export type Write = { name: 'add_to_cart' | 'place_order' | 'cancel_order'; args: Record<string, unknown> };
 export type State = {
   eggOnly?: boolean; language?: 'english'|'hinglish';
   /** The dish that was talked about last. */
   focus?: string;
-  /** Any of these dishes will do, such as "paneer or mushrooms". */
-  any?: string[];
-  dialogue?: [string,string][]; lastKitchen?: string;
+  kept?: Kept;
+  /** They have said that they have an allergy. */
+  allergic?: boolean;
+  /** They have added a dish for the wish on the table. How spicy that wish was doesn't count for the rest of the order. */
+  met?: boolean;
+  /** The name of the kitchen whose menu is on the table. */
+  kitchen?: string;
+  /** What the last message was, as far as the screens show something else for it. */
+  turned?: 'fresh' | 'more' | 'orders';
+  /** What they also asked for in their last message, in their own words. It waits as a button. */
+  rest?: string;
+  dialogue?: [string,string][];
   approved?: Write; saveLabels?: string[];
   /** What the last message says about Genie being away. The screens have their own words for that. */
   away?: string;

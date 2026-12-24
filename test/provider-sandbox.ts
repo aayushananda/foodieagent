@@ -9,9 +9,9 @@ const user = randomUUID();
 let requests = 0;
 let throttle = false;
 let busy = 0;
-const desired = { name: 'search_restaurants', args: { limit: 3 } };
+const desired = { name: 'find', args: { with: ['paneer'] } };
 const request: ModelRequest = {
-  intent: 'private-test-requirement', functions: [{ name: 'search_restaurants', parameters: { type: 'object' } }],
+  system: 'Sort it.', intent: 'private-test-requirement', functions: [{ name: 'find', parameters: { type: 'object' } }],
 };
 globalThis.fetch = async (url, config) => {
   requests++;

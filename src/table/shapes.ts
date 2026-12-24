@@ -34,8 +34,8 @@ export const plate = (d: Meal) => ({
 const diets = { any: 'nonveg', eggetarian: 'eggetarian', vegetarian: 'veg', jain: 'jain' } as const;
 export const asked = (l: Pick<Limits, 'diet' | 'avoid'>): Ask => ({ diet: diets[l.diet], allergens: l.avoid });
 /** What Genie has in mind after its last search. */
-export function fromState({ filters = {}, parts, any, eggOnly }: Pick<State, 'filters' | 'parts' | 'any' | 'eggOnly'>): { limits: Limits; topic: Topic } {
-  const { limits, topic: { with_any, ...rest } } = onScreen({ ...filters, ...(any && { with_any: any }) }, eggOnly);
+export function fromState({ filters = {}, parts, eggOnly }: Pick<State, 'filters' | 'parts' | 'eggOnly'>): { limits: Limits; topic: Topic } {
+  const { limits, topic: { with_any, ...rest } } = onScreen(filters, eggOnly);
   return { limits, topic: parts ? { ...rest, parts } : { ...rest, ...(with_any && { with_any }) } };
 }
 

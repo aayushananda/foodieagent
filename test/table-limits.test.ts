@@ -227,8 +227,10 @@ test('a bill over the limit of this ask is saved, but not looked at until someth
 });
 
 const found = 'Sweet Lassi gets to you first.';
+/** What Genie says when there is no model to ask. */
+const cannot = "Genie can't chat right now. Try a dish name, or use the limits above.";
 const reply = (page: Page, more: Partial<Answer>): Answer => ({
-  ...page.me(), says: found, asks: [], away: null, sets: [], steps: [{ tool: 'search_restaurants', ok: true }], failure: null, lead: 'results',
+  ...page.me(), says: found, asks: [], sets: [], steps: [{ tool: 'search_restaurants', ok: true }], failure: null, lead: 'results',
   order: null, limits: { price: null, minutes: null, taste: null, diet: 'any', avoid: [] }, topic: {}, kitchen: null,
   table: page.laid(menu.slice(0, 6)), ...more, talk: { version: 1, avoid: [], words: [], ...more.talk },
 });
@@ -520,28 +522,25 @@ test('Genie offers the one thing that helps', async t => {
 test('with Genie away, the buttons still do everything', async t => {
   const page = await visit(t);
   page.hold('ask');
-  await asked(page, 'something spicy', { says: '', failure: 'off', lead: null, table: null, steps: [] });
-  assert.deepEqual([page.look().six.length, says(page).says], [0, "Genie can't answer right now. You can still look around and order."]);
+  await asked(page, 'something spicy', { says: cannot, failure: 'off', lead: null, table: null, steps: [] });
+  assert.deepEqual([page.look().six.length, says(page).says, page.look().note], [0, cannot, null]);
   page.ask('Show everything');
   await page.pass(10);
   const words = says(page).says;
-  await asked(page, 'something spicy', { says: '', failure: 'used-up', lead: null, table: null, steps: [] });
-  assert.deepEqual([says(page).says, page.look().six.length, page.look().note?.text],
-    [words, 6, 'Genie has answered all it can today. You can still look around and order.']);
+  // The food that is there keeps its own words.
+  await asked(page, 'something spicy', { says: cannot, failure: 'used-up', lead: null, table: null, steps: [] });
+  assert.deepEqual([says(page).says, page.look().six.length, page.look().note?.text], [words, 6, cannot]);
 });
 
-test('when Genie has used up its day, the dishes it still finds come with a note', async t => {
-  const page = await visit(t);
+test("when Genie can't chat, a note says so until they do something else, and a dish name and the limits go on as before", async t => {
+  const page = await everything(t);
+  const words = says(page).says;
   page.hold('ask');
-  const away = 'Genie has reached its limit for today. You can still pick dishes and order them yourself.';
-  await asked(page, 'something spicy', { failure: 'used-up', away, says: `${away} ${found}` });
-  assert.deepEqual([page.look().six.length, says(page).says], [6, found]);
-  assert.deepEqual([page.look().note?.tone, page.look().note?.text], ['info', 'Genie has answered all it can today. You can still look around and order.']);
-  // The conversation keeps both, because the note goes away by itself.
-  assert.equal(page.look().turns[0]!.genie, `Genie has answered all it can today. You can still look around and order. ${found}`);
-  await page.pass(7100);
-  assert.deepEqual([page.look().note, says(page).says], [null, found]);
-  // Everything else goes on without Genie.
+  await asked(page, 'something spicy', { says: cannot, failure: 'used-up', lead: null, table: null, steps: [] });
+  assert.deepEqual([page.look().six.length, says(page).says, page.look().note?.text, page.look().note?.button], [6, words, cannot, undefined]);
+  assert.equal(page.look().turns[0]!.genie, cannot);
+  await asked(page, 'sweet lassi', { says: found });
+  assert.deepEqual([page.look().six.length, page.look().note], [6, null]);
   page.setLimit({ price: 100 });
   await page.pass(400, 50);
   assert.ok(page.look().six.every(d => d.price <= 100));
@@ -551,9 +550,9 @@ test('when Genie has used up its day, the dishes it still finds come with a note
 test('a note about a question goes away with the next one, and never comes twice', async t => {
   const page = await everything(t);
   page.hold('ask');
-  const silent = { says: '', failure: 'silent' as const, lead: null, table: null, steps: [] };
+  const silent = { says: cannot, failure: 'silent' as const, lead: null, table: null, steps: [] };
   await asked(page, 'does the second one have dairy', { ...silent });
-  assert.deepEqual([page.look().note?.text, page.look().note?.button?.label], ["Genie didn't answer. Nothing was ordered.", 'Try again']);
+  assert.deepEqual([page.look().note?.text, page.look().note?.button?.label], [cannot, 'Try again']);
   // A new question. What was said about the old one no longer matters.
   const genie = await questioned(page, 'and the first one');
   assert.equal(page.look().note, null);
@@ -569,7 +568,7 @@ test('a note about a question goes away with the next one, and never comes twice
   page.go('opening');
   assert.equal(page.look().note, null);
   await asked(page, 'hello', { ...silent, failure: 'used-up' });
-  assert.deepEqual([page.look().note, says(page).says], [null, 'Genie has answered all it can today. You can still look around and order.']);
+  assert.deepEqual([page.look().note, says(page).says], [null, cannot]);
   // Something about their account isn't about a question, so it stays.
   page.hold('PATCH');
   page.saveMine({ ...page.look().mine, price: 200 });

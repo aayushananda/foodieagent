@@ -71,7 +71,7 @@ test('live catalog labels override dish names and a new allergy blocks the exist
   await web.say('Find meals');
   await db.query("UPDATE dishes SET allergens='{}' WHERE id='B'");
   const changed = await web.say(dairy[0]!);
-  assert.match(changed.message!, /doesn't list dairy.*traces/);
+  assert.match(changed.message!, /^Kadai Paneer has no dairy on its label\. If your allergy is serious, check with the kitchen too\. Labels don't cover shared pans\./);
   assert.deepEqual(await effects(), { edits: 2, quotes: 1, orders: 0 });
 });
 
@@ -199,7 +199,7 @@ test('catalog and profile limits are never relaxed to fill an empty page', async
   await web.say('New search');
   await db.query('UPDATE principals SET budget_paise=17500,profile_revision=profile_revision+1 WHERE id=$1', [owner]);
   const limited = await web.say('Find meals within ₹350');
-  assert.equal(limited.message, "The only dish without dairy or peanut that's open now costs ₹270, and your limit is ₹175.");
+  assert.equal(limited.message, "The only dish without dairy or peanut that's open now costs ₹270, and your limit is ₹175. You can raise your cap in My limits.");
   assert.doesNotMatch(limited.message!, /Paneer|Dosa/);
   assert.equal(limited.choices.length, 0);
 });

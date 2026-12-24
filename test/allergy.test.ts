@@ -21,7 +21,8 @@ test('allergy evidence reaches the grant-bound MCP reply while ordinary searches
   assert.deepEqual(direct.nothing_fits?.limits, ['exclude_allergens']);
   const page = await h.web.say('Find meals');
   const reply = await h.web.say('Add the second dish without milk');
-  assert.deepEqual(h.web.tools, ['view_cart','add_to_cart']);
+  // Genie stops here already. That the tool refuses it as well is checked in genie-live.test.ts.
+  assert.deepEqual(h.web.tools, ['view_cart']);
   assert.match(reply.message!, /has dairy, and you avoid it/);
   assert.deepEqual(reply.cart, page.cart);
   assert.deepEqual(reply.avoid.sort(), ['dairy','peanut']);

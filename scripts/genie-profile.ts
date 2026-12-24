@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import { mkdtempSync } from 'node:fs';
 import { harness } from '../test/genie-helpers.ts';
 import { groqAttempt, groqUsage } from '../src/genie/metrics.ts';
-import { estimateTokens, groqPayload, searchPlans, type Provider } from '../src/genie/provider.ts';
+import { estimateTokens, groqPayload, type Provider } from '../src/genie/provider.ts';
 import { testProvider } from './test-provider.ts';
 import { report } from './genie-report.ts';
 
@@ -13,7 +13,6 @@ const log = mkdtempSync('.local/offline-') + '/turns.jsonl';
 process.env.GENIE_TURN_LOG = log;
 const offline: Provider = {
   label: 'Offline estimate',
-  plans: searchPlans,
   async propose(request, owner) {
     const answer = await testProvider.propose(request, owner);
     const input = JSON.stringify(groqPayload(request));

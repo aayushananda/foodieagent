@@ -14,7 +14,7 @@ writeFileSync('.env', [
 let now = Date.parse('2026-12-23T23:59:59Z');
 Date.now = () => now;
 let calls = 0;
-const desired = { name: 'search_restaurants', args: { limit: 3 } };
+const desired = { name: 'find', args: { with: ['paneer'] } };
 globalThis.fetch = async (_url, init) => {
   const headers = new Headers(init?.headers);
   calls++;
@@ -28,7 +28,7 @@ globalThis.fetch = async (_url, init) => {
   ] } }] });
 };
 const file = loadServerConfig().provider;
-const request = { intent: '', functions: [] };
+const request = { system: '', intent: '', functions: [] };
 assert.deepEqual(await file.propose(request, 'test'), desired);
 await assert.rejects(file.propose(request, 'test'));
 assert.equal(calls, 1);

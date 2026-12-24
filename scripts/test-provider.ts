@@ -1,12 +1,4 @@
-import { meanings, type Provider } from '../src/genie/provider.ts';
-const fields = Object.fromEntries(Object.entries(meanings).map(([key, meaning]) => [meaning, key]));
+import { offlinePlanner } from './offline-planner.ts';
 
-// Explicit offline demo only. Production startup never imports this adapter.
-export const testProvider: Provider = {
-  label: 'Test provider · offline',
-  async propose(request) {
-    const { requirements } = JSON.parse(request.intent);
-    const args = Object.fromEntries(Object.entries(requirements).map(([meaning, value]) => [fields[meaning]!, value]));
-    return { name: request.functions[0]!.name, args };
-  },
-};
+/** For tests and the demo only. The server never starts with this. */
+export const testProvider = { ...offlinePlanner, label: 'Test provider · offline' };

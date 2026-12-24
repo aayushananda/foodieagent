@@ -11,12 +11,12 @@ let count = 0;
 globalThis.fetch = async () => {
   if (++count === 1) return new Response('', { status: 429, headers: { 'retry-after': '0' } });
   return Response.json({
-    choices: [{ message: { tool_calls: [{ function: { name: 'search_restaurants', arguments: '{}' } }] } }],
+    choices: [{ message: { tool_calls: [{ function: { name: 'find', arguments: '{}' } }] } }],
     usage: { prompt_tokens: 125, completion_tokens: 40, total_tokens: 165,
       prompt_tokens_details: { cached_tokens: 25 }, completion_tokens_details: { reasoning_tokens: 10 } },
   });
 };
-await measureTurn(() => provider.propose({ intent: secret, functions: [] }, secret));
+await measureTurn(() => provider.propose({ system: '', intent: secret, functions: [] }, secret));
 const raw = readFileSync(turnLog, 'utf8');
 assert.ok(!raw.includes(secret));
 const row = turnRow.parse(JSON.parse(raw));

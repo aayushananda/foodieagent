@@ -156,22 +156,12 @@ const tail = (o: Pick<Receipt, 'id'>) => o.id.slice(-4).toUpperCase();
 /** Short enough to read out loud, such as "BLR 8F16". */
 export const codeOf = (o: Pick<Receipt, 'id' | 'city'>) => `${cityOf(cityNamed(o.city)).short} ${tail(o)}`;
 
-export const FAILED = {
-  off: "Genie can't answer right now. You can still look around and order.",
-  'used-up': 'Genie has answered all it can today. You can still look around and order.',
-  paused: 'Genie needs a short break. Ask again in a minute, or keep looking around.',
-  silent: "Genie didn't answer. Nothing was ordered.",
-} as const;
 const NTH = ['The first', 'The second', 'The third'];
 
-/** What Genie says. When it's away but found some dishes by itself, a note says the rest. */
-export function saidBy({ says, failure, table, away, sets }: Answer): string {
-  // What Genie itself says about being away stands in front. The words above take its place.
-  const words = failure && away && says.startsWith(away) ? says.slice(away.length).trim() : says;
-  if (failure && !table) return `${FAILED[failure]} ${words}`.trim();
-  if (!sets.length) return words;
-  const each = sets.map((s, i) => `${NTH[i]} is ${s.name} from ${s.kitchen}, ${rupees(s.total)}, in ${s.minutes} minutes.`);
-  return `${words} ${each.join(' ')}`;
+/** What Genie says, with the sets of dishes that it has found. */
+export function saidBy({ says, sets }: Pick<Answer, 'says' | 'sets'>): string {
+  const each = sets.slice(0, NTH.length).map((s, i) => `${NTH[i]} is ${s.name} from ${s.kitchen}, ${rupees(s.total)}, in ${s.minutes} minutes.`);
+  return [says, ...each].join(' ');
 }
 
 /** The parts of a search. "Something of any taste" says nothing here. */

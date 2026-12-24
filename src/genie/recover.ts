@@ -2,13 +2,20 @@ import { appendFileSync, mkdirSync } from 'node:fs';
 import type { ModelRequest, Proposal } from './provider.ts';
 import { Problem } from '../errors.ts';
 
-const numeric = new Set(['quantity','price','inr','max_eta_minutes','min_spice','max_spice']);
+const numeric = new Set(['count']);
+/** Leaves out whatever says nothing, and reads a number that came as text. */
 export function tidy(p: Proposal): Proposal {
   if (!p.args || typeof p.args !== 'object' || Array.isArray(p.args)) return p;
-  const args = Object.fromEntries(Object.entries(p.args)
-    .filter(([,v]) => v !== null && !(typeof v === 'string' && !v.trim()))
-    .map(([k,v]) => [k, numeric.has(k) && typeof v === 'string' && /^\d+(?:\.\d+)?$/.test(v.trim()) ? Number(v) : v]));
-  return {name:p.name,args};
+  return { name: p.name, args: clean(p.args) as Record<string, unknown> };
+}
+function clean(value: unknown, key = ''): unknown {
+  if (Array.isArray(value)) return value.map(item => clean(item)).filter(item => item !== undefined && item !== '');
+  if (value && typeof value === 'object') {
+    return Object.fromEntries(Object.entries(value).map(([k, v]) => [k, clean(v, k)]).filter(([, v]) => v !== undefined && v !== null && v !== '' && v !== false && !(Array.isArray(v) && !v.length)));
+  }
+  if (typeof value !== 'string') return value;
+  const plain = value.trim();
+  return numeric.has(key) && /^\d+$/.test(plain) ? Number(plain) : plain;
 }
 
 // Decode a single failed tool envelope. Never execute text, multiple calls,
@@ -48,6 +55,5 @@ export function failedCall(error: {message?:unknown; failed_generation?:unknown}
     })+'\n',{mode:0o600,flush:true});
   } catch { console.warn('Could not write private Groq diagnostics.'); }
   if (proposal && request.functions.some(t=>t.name===proposal.name)) return proposal;
-  if (kind==='text') throw new Problem('LOOKUP_ONLY','Use the original request for a read-only lookup.');
   throw new Problem('INVALID_CALL','One valid tool call required.');
 }

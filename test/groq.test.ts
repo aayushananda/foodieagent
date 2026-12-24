@@ -6,8 +6,8 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import { harness } from './genie-helpers.ts';
 import { disabled, type Provider } from '../src/genie/provider.ts';
+import { offlinePlanner } from '../scripts/offline-planner.ts';
 import { blocked } from '../src/genie/allowance.ts';
-import { testProvider } from '../scripts/test-provider.ts';
 
 test('Groq minute and day budgets, in-flight usage, settings and the exact 8 s retry boundary', async t => {
   const dir = await mkdtemp('.local/groq-');
@@ -19,18 +19,25 @@ for (const mode of ['available','disabled','busy','daily']) {
   test('Genie ' + mode + ' — a complete basket, approval and tracking use no extra inference', async t => {
     let calls = 0;
     const provider: Provider = mode === 'disabled' ? disabled : {
-      ...disabled,
+      ...offlinePlanner,
       async propose(req, owner) {
         calls++;
         if (mode !== 'available') throw blocked(mode === 'daily');
-        return testProvider.propose(req, owner);
+        return offlinePlanner.propose(req, owner);
       },
     };
     const h = await harness({ synthetic: true, provider });
     t.after(h.cleanup);
+    await h.db.query("UPDATE dishes SET name=CASE id WHEN 'A' THEN 'Steamed Idli' ELSE 'Palak Bowl' END");
     const page = await h.web.say('Find a veg meal within 30 minutes');
-    if (mode !== 'available') assert.match(page.message!, mode === 'daily' ? /today/ : /busy/);
-    assert.deepEqual(page.choices.map(m => m.total), [240,270]);
+    if (mode === 'available') assert.deepEqual(page.choices.map(m => m.total), [240,270]);
+    else {
+      // Without the model there is no guessing. It says so, and it says what still works.
+      assert.equal(page.message, "Genie can't chat right now. Try a dish name, or use the limits above.");
+      assert.equal(page.choices.length, 0);
+      const named = await h.web.say('palak bowl');
+      assert.deepEqual(named.choices.map(m => m.total), [240]);
+    }
     await h.web.say('First one');
     await h.web.say('Make it two');
     assert.equal((await h.web.say('Review my basket')).quote?.total, 480);

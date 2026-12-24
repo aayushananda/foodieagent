@@ -1,0 +1,197 @@
+import { isFood } from '../close.ts';
+import { plainWords } from '../names.ts';
+import { unsaid } from '../silent.ts';
+import { kitchensIn, listed, oneName, spicy, type Field, type Meaning, type Sort } from '../wants.ts';
+
+// What can be heard in a message without a model: words of the menu, numbers, and whether somebody wants a thing or not. This
+// never decides what a message means. It checks that nothing was left out or turned around, and it keeps every allergy.
+
+export type Term = {
+  said: string;
+  /** Null for a superlative, which is in `sort`. */
+  meaning: Meaning | null; sort?: Sort;
+  /** Null when the words around it don't tell. */
+  wants: boolean | null;
+};
+
+const sorts = new Map(([
+  ['total_inr', false, 'cheap,cheaper,cheapest,sasta,saste,sasti,affordable,lowest price,low price,lowest priced,least expensive,budget friendly,kam daam'],
+  ['total_inr', true, 'expensive,costly,costliest,priciest,most expensive,mehnga,mehenga,mehngi,mahanga,premium,fancy,fanciest'],
+  ['eta_minutes', false, 'quick,quicker,quickest,fast,faster,fastest,soonest,asap,jaldi,turant,earliest'],
+  ['eta_minutes', true, 'slow,slowest'],
+  ['dish_rating', true, 'best,top rated,best rated,highest rated,well rated,high rated,highly rated,top,sabse accha,sabse achha,sabse acchi,sabse achhi,sabse badhiya'],
+  ['dish_rating', false, 'worst,worst rated,lowest rated'],
+  ['spice_level', false, 'least spicy,mildest,milder,less spicy,kam teekha,kam teekhi,kam tikha,kam spicy,sabse kam teekha,sabse kam spicy'],
+  ['spice_level', true, 'spicier,spiciest,most spicy,hottest,sabse teekha,sabse tikha,sabse spicy,zyada teekha,zyada spicy'],
+  ['distance_km', false, 'near,nearest,nearby,closest,close by,nazdeek,sabse paas'], ['distance_km', true, 'farthest,furthest'],
+] satisfies [Field, boolean, string][]).flatMap(([by, down, words]) => words.split(',').map(word => [word, { by, down }] as const)));
+
+const no = new Set(('no not nothing none without avoid avoiding except minus bina skip hate hates dislike dislikes never neither nor exclude excluding dont cant cannot wont doesnt isnt arent ' +
+  'allergic allergy allergies intolerant intolerance').split(' '));
+const yes = new Set('with has have having contain contains containing include includes including extra only want wants need like love prefer craving give show find get some try give order sirf bas'.split(' '));
+/** These say nothing by themselves. What comes before them still counts. */
+const between = new Set('any all the a an much more too very so really of to from kind type made that is are be it me us my mujhe koi kuch koi bhi eat having touch take containing products product items item dishes dish food use used using'.split(' '));
+const noAfter = new Set('nahi nahin nai mat na bina alawa chhodkar chhod chod chhodke free allergy allergies allergic intolerant intolerance'.split(' '));
+const betweenAfter = new Set('ke ka ki ko wala wali wale waala bhi se mein me main koi kuch hi to toh is are product products items food an a'.split(' '));
+const yesAfter = new Set('wala wali wale waala chahiye fine ok okay allowed chalega chalegi theek thik'.split(' '));
+const joins = new Set(['and', 'or', 'nor', 'aur', 'ya', '&', ',', 'n']);
+
+/** Names that have an allergen in them. "Peanut chikki" is a dish, and nobody who wants one is asking about peanuts. */
+const names = new RegExp(`${oneName.source}|\\b(?:peanut chikki|ice cream|egg (?:biryani|fried rice|curry|roll|noodles|bhurji)|prawn curry|crab masala|butter (?:chicken|paneer|masala|naan)|paneer butter(?: masala)?|cream roll|malai kofta)\\b`, 'g');
+
+/** "Sweet Kitchen 39" is a name, and says nothing about the food. */
+export const withoutKitchens = (text: string) => kitchensIn(text).reduce((left, name) => left.replace(name, ' , '), text);
+/** The kitchens they name in full, and whether they want food from there. */
+export const kitchenWishes = (text: string) => kitchensIn(text).map(name => ({ name,
+  wants: !new RegExp(`\\b(?:not|no|except|without|besides|other than|anything but|bina|don'?t)\\b[^,.;]*${name}|${name} (?:ke alawa|se nahi|chhod)`, 'i').test(text) }));
+
+/** "From any kitchen", "anywhere". */
+export const anyKitchen = /\b(?:any|all|other|every|another|different|kisi bhi|kisi aur|sabhi|saare|sab|doosre|dusre|koi bhi)\s+(?:kitchens?|restaurants?|places?|outlets?)\b|\banywhere\b|\bkahin se bhi\b/;
+
+/** "I have trouble with wheat" and "milk makes me sick" say no without the word. "Milk is no problem" says yes. */
+const badForMe = (text: string) => text
+  .replace(/\b(?:koi |no )?(?:problems?|dikkat|takleef|issues?|trouble)(?: nahi(?:n)?)\b|\bno (?:problems?|issues?|trouble)(?: (?:with|for me))?\b/g, ' chalega ')
+  .replace(/\b(?:trouble|problems?|issues?|difficulty|reactions?|react|sensitive|sensitivity) (?:with|to)\b|\bcan(?:'?t|not) (?:digest|handle|tolerate|stand|eat|have|drink|take|touch)\b/g, ' avoid ')
+  .replace(/\b(?:makes? me (?:sick|ill|unwell)|gives? me (?:a |an )?(?:rash|hives|cramps|gas|acidity|headaches?|reaction|allergy)|upsets? (?:me|my \w+)|(?:does|do)(?:n'?t| not) (?:suit|agree with) (?:me|my \w+)|(?:se )?(?:problem|dikkat|takleef|reaction) (?:hai|hoti|hota|ho jat[aei])|suit nahi(?:n)?(?: kart[aei])?)\b/g, ' free ');
+const kindOf = (term: Term) => term.sort ? 'sort' : term.meaning!.is;
+/** The words of the menu in a message, in the order in which they were said. */
+export function termsIn(raw: string): Term[] {
+  const text = badForMe(withoutKitchens(raw).toLowerCase().normalize('NFKC').replace(/[’‘`´]/g, "'")).replace(notAllergic, ' have ').replace(/n't\b/g, 'nt').replace(/\bnon[ -]?veg/g, 'nonveg');
+  const tokens = text.split(/([,;.!?:|]+|\s[-–]\s)/).flatMap((part, i) => (i % 2 ? [','] : plainWords(part).replace(names, name => name.replaceAll(' ', '_')).split(' ').filter(Boolean)));
+  const found: (Term & { from: number; to: number })[] = [];
+  for (let i = 0; i < tokens.length;) {
+    let used = 1;
+    for (const n of [3, 2, 1]) {
+      const some = tokens.slice(i, i + n);
+      if (some.length < n || some.includes(',')) continue;
+      const said = some.join(' ').replaceAll('_', ' ');
+      const sort = sorts.get(said);
+      const meaning = sort ? null : listed(said) ?? (n === 1 && (some[0]!.includes('_') || isFood(said) || unsaid(said) !== null) ? { said, is: 'name' as const, names: [said] } : null);
+      if (!sort && !meaning) continue;
+      // "No spice" and "less spicy" have said it already.
+      const own = n > 1 && /^(?:no|not|less|kam|non)\b/.test(said);
+      found.push({ said, meaning, ...(sort && { sort }), wants: own ? true : direction(tokens, i, i + n), from: i, to: i + n });
+      used = n;
+      break;
+    }
+    i += used;
+  }
+  // "No dairy, eggs or nuts": what holds for the first holds for the rest of the list.
+  for (const [i, term] of found.entries()) {
+    const last = found[i - 1];
+    if (last && last.wants !== null && term.wants === null && kindOf(last) === kindOf(term) && tokens.slice(last.to, term.from).every(token => joins.has(token))) term.wants = last.wants;
+  }
+  // "Dairy ya egg nahi chahiye" is a list as well, with its no at the end.
+  for (const [i, term] of [...found.entries()].reverse()) {
+    const next = found[i + 1];
+    if (next?.wants === false && term.wants === null && kindOf(next) === kindOf(term) && tokens.slice(term.to, next.from).every(token => joins.has(token)) && next.to > next.from &&
+      tokens.slice(next.to, next.to + 4).some(token => noAfter.has(token))) term.wants = false;
+  }
+  return found.map(({ from: _from, to: _to, ...term }) => term);
+}
+
+function direction(tokens: string[], from: number, to: number): boolean | null {
+  for (let i = to, steps = 0; i < tokens.length && steps < 4; i++, steps++) {
+    const token = tokens[i]!;
+    if (noAfter.has(token)) return false;
+    if (yesAfter.has(token) && !tokens.slice(i + 1, i + 3).some(next => noAfter.has(next))) return true;
+    if (!betweenAfter.has(token) && !yesAfter.has(token)) break;
+  }
+  for (let i = from - 1, steps = 0; i >= 0 && steps < 5; i--, steps++) {
+    const token = tokens[i]!;
+    if (no.has(token) || (token === 'than' && ['other', 'rather'].includes(tokens[i - 1]!)) || (token === 'from' && tokens[i - 1] === 'apart') || (token === 'but' && ['anything', 'everything', 'nothing'].includes(tokens[i - 1]!))) return false;
+    // "I don't want anything with egg": the no comes first, unless another dish is in between.
+    if (yes.has(token)) {
+      for (let j = i - 1; j >= Math.max(0, i - 4); j--) {
+        const word = tokens[j]!;
+        if (no.has(word)) return ['only', 'sirf', 'bas'].includes(token);
+        if (word === ',' || word === 'but' || listed(word) || isFood(word)) break;
+      }
+      return true;
+    }
+    if (!between.has(token)) break;
+  }
+  return null;
+}
+
+/** Real allergies that the labels here know nothing about. Whoever wants to stay clear of these can't be told what is safe. */
+const unlabelled = /\b(?:sesame|til|mustard|sarson|celery|lupin\w*|sul(?:ph|f)ites?|mollus[ck]s?|squids?|mussels?|oysters?|clams?|kiwis?)\b/;
+/** Food that everybody knows is made of one of these. */
+const madeOf: [RegExp, string][] = [[/\b(?:paneer|kulfi|ice cream|rasmalai|custard)\b/, 'dairy'], [/\b(?:bread|roti|naan|chapati|maida)\b/, 'gluten']];
+export const allergic = /\b(?:allergic|allerg(?:y|ies)|intolerant|intolerance)\b/;
+const notAllergic = /\b(?:(?:not|no longer|never) allergic|no allerg(?:y|ies)|allergy nahi(?:n)?|allergic nahi(?:n)?)\b/;
+
+/** What someone has to stay clear of. `unknown` is set for an allergy that no label here can answer. */
+export function allergiesIn(raw: string): { avoid: string[]; mentioned: string[]; declared: boolean; unknown: boolean } {
+  const text = raw.toLowerCase().normalize('NFKC').replace(/[’‘`´]/g, "'");
+  const declared = allergic.test(text) && !notAllergic.test(text);
+  const terms = termsIn(text.replace(notAllergic, ' , ')).filter(term => term.meaning?.is === 'allergen');
+  const labels = (some: Term[]) => [...new Set(some.flatMap(term => (term.meaning as Extract<Meaning, { is: 'allergen' }>).labels))];
+  const avoid = labels(terms.filter(term => term.wants === false || (declared && term.wants === null)));
+  let unknown = false;
+  // "Allergic to nuts and sesame": every part of the list needs a label that knows it.
+  for (const group of declared ? text.matchAll(/\b(?:allergic|allerg(?:y|ies)|intolerant) (?:to|for|of) ([^.!?;]+)/g) : []) {
+    for (const part of group[1]!.split(/\s*(?:,|&|\band\b|\bor\b|\baur\b|\bya\b)\s*/)) {
+      const words = part.replace(/^(?:all |any |the |to )+/, '').split(' ').slice(0, 3).join(' ');
+      if (!words || /^(?:it|that|this|those|them|i|we|show|find|add|swap|please|so|what|which|can|is|but|my|also)\b/.test(words)) continue;
+      const known = termsIn(words).filter(term => term.meaning?.is === 'allergen');
+      const food = madeOf.filter(([word]) => word.test(words)).map(([, label]) => label);
+      if (food.length) avoid.push(...food);
+      else if (!known.length) unknown = true;
+    }
+  }
+  const said = text.match(/\b([a-z]+) (?:se |ki )?(?:allergy|intolerance)\b/)?.[1];
+  if (declared && !avoid.length) {
+    const food = madeOf.filter(([word]) => word.test(text)).map(([, label]) => label);
+    if (food.length) avoid.push(...food);
+    else unknown = true;
+  } else if (declared && said && unlabelled.test(said)) unknown = true;
+  // "Without sesame" may be an allergy as well, and nothing on a label would tell.
+  const other = text.match(new RegExp(`\\b(?:no|without|avoid|exclude|bina|and|or|aur|ya)\\s+(?:any )?(${unlabelled.source.slice(2, -2)})`)) ?? text.match(new RegExp(`${unlabelled.source}[ -](?:free|ke bina|nahi)`));
+  if (other && /\b(?:no|without|avoid|exclude|bina|free|nahi)\b/.test(text)) unknown = true;
+  return { avoid: [...new Set(avoid)], mentioned: labels(terms), declared, unknown };
+}
+
+const amount = '(?:₹|rs\\.?|inr)?\\s*(\\d[\\d,]*(?:\\.\\d{1,2})?)(?![\\d.])(?!\\s*-?\\s*(?:min|hour|hr|people|person|friends|plates?|portions?|servings?|dishes|%|star|km))';
+const less = new RegExp(`\\b(?:under|below|less than|cheaper than|lower than)\\s*${amount}`);
+const most = new RegExp(`\\b(?:at most|up ?to|max(?:imum)?(?: of| is)?|(?:not|no) more than|budget(?: (?:of|is|was|now|only|hai|ab|to|at))*|(?:my |price )?(?:limit|cap)(?: (?:of|is|to|at))*|between .+ and)\\s*[:=]?\\s*${amount}`);
+const near = new RegExp(`\\b(?:within|for|in|around|about|only|sirf)\\s*${amount}`);
+/** The most they want to pay. "Under 300" leaves out exactly ₹300, and "up to 300" doesn't. */
+export function priceIn(raw: string): { inr: number; strict: boolean } | null {
+  const text = raw.toLowerCase();
+  const of = (match: RegExpMatchArray | null, strict = false) => (match ? { inr: Number(match[1]!.replaceAll(',', '')), strict } : null);
+  const loose = of(text.match(near));
+  return of(text.match(less), true) ?? of(text.match(/(?:₹|\brs\.?\s*)?(\d[\d,]*)\s*(?:rupees?|rupaye|rs)?\s*se (?:kam|neeche|sasta|saste|sasti)\b/), true) ?? of(text.match(most)) ??
+    of(text.match(/(?:₹|\brs\.?\s*)?\b(\d[\d,]*)\s*(?:rupees?|rupaye|rs)?\s*(?:at (?:the )?most|max(?:imum)?|tops|or (?:less|below|under|lower))\b/)) ??
+    of(text.match(/(?:₹|\brs\.?\s*)?(\d[\d,]*)\s*(?:rupees?|rupaye|rs)?\s*(?:ke andar|tak)\b/)) ??
+    // Without a word such as "rupees", a small number is more likely a count or a time.
+    (loose && loose.inr >= 50 ? loose : null) ?? of(text.match(/(?:₹|\brs\.?)\s*(\d[\d,]*(?:\.\d{1,2})?)/)) ?? of(text.match(/\b(\d[\d,]*)\s*(?:rupees?|rupaye|bucks|\/-)/)) ??
+    of(text.match(/\b(\d{2,}) (?:mein|me)\b/));
+}
+/** Words that ask for more than an amount instead of less. */
+export const above = /\b(?:over|above|(?<!\b(?:not|no) )more than|at least|atleast|minimum|min\.?(?=\s*(?:₹|rs|\d|rating|price))|greater than|higher than|or more|or higher|or above|plus|se (?:zyada|jyada|upar|mehnga)|kam se kam)\b|\d\s*\+/;
+/** The minutes they name, such as "in half an hour". */
+export function minutesIn(raw: string) {
+  const text = raw.toLowerCase();
+  const found = text.match(/(\d+)\s*-?\s*min/);
+  if (found) return Number(found[1]);
+  if (/\bhalf an? hour\b|\bhalf hour\b|\baadh[aei] ghant[aei]\b/.test(text)) return 30;
+  const hours = text.match(/\b(\d|an|one|ek|two|do) (?:hours?|hrs?|ghant[aei])\b/)?.[1];
+  return hours ? (/an|one|ek/.test(hours) ? 1 : /two|do/.test(hours) ? 2 : Number(hours)) * 60 : null;
+}
+/** Every number written with digits. */
+export const numbersIn = (raw: string) => [...raw.replace(/(?<=\d),(?=\d)/g, '').matchAll(/\d+(?:\.\d+)?/g)].map(match => Number(match[0]));
+
+/** "I'm vegetarian" is about the person, so it holds for everything that comes after it. */
+export function eats(raw: string): 'veg' | 'jain' | 'eggetarian' | 'vegan' | null {
+  const text = raw.toLowerCase().replace(/[’‘`´]/g, "'").replace(/\s+/g, ' ');
+  if (/\b(?:not|no longer|nahi|nahin)\b[^,.!?]*\b(?:veg|vegetarian|jain|vegan)\b/.test(text)) return null;
+  const who = text.match(/\b(?:i am|i'm|im|we are|we're|main|mai|hum|hum log|mein)\s+(?:(?:a|an|all|both|also|just|only|pure|strictly|strict|toh|to|ek|sab|log)\s+)*(pure veg|veg|vegetarians?|veggie|jains?|vegans?|egg[ei]tarians?|shakahari)\b/)?.[1] ??
+    (/\bi (?:don't|dont|do not|never|can't) eat (?:any )?(?:meat|non[ -]?veg|chicken)\b|\b(?:main |hum )?(?:meat|non[ -]?veg|maas) nahi(?:n)? kha\w*\b/.test(text) ? (/\begg|\band[ae]\b/.test(text) ? 'eggetarian' : 'veg') : undefined);
+  if (!who) return null;
+  return who.startsWith('jain') ? 'jain' : who.startsWith('vegan') ? 'vegan' : who.startsWith('egg') ? 'eggetarian' : 'veg';
+}
+
+/** Whether a range of spice says the same as a word such as "spicy" or "mild". */
+export const hotOrNot = (range: { at_least?: number; at_most?: number; over?: number; under?: number }) =>
+  (range.at_least ?? (range.over ?? -1) + 1) >= spicy ? 'hot' : (range.at_most ?? (range.under ?? 9) - 1) < spicy ? 'mild' : 'any';

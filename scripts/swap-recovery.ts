@@ -3,7 +3,7 @@ import { randomUUID } from 'node:crypto';
 import { harness } from '../test/genie-helpers.ts';
 import { testProvider } from './test-provider.ts';
 import { loadServerConfig } from '../src/genie/config.ts';
-import { disabled, proposal } from '../src/genie/provider.ts';
+import { disabled } from '../src/genie/provider.ts';
 import { attempts } from '../src/genie/allowance.ts';
 import { tools } from '../src/contract.ts';
 import { cases, clock } from './run1-cases.ts';
@@ -13,12 +13,11 @@ import { cases, clock } from './run1-cases.ts';
 const route = process.argv[2] ?? 'offline';
 if (!['offline','groq','gemini'].includes(route)) throw new Error('Unknown route');
 const live = route !== 'offline';
-const focused = process.argv[3] === '--tool';
 const provider = live ? loadServerConfig(route).provider : testProvider;
 if (provider === disabled) throw new Error('Provider not configured');
 const count = () => live ? attempts().filter(a => a.route === route && a.reserved).length : 0;
 const startCount = count();
-if (live && startCount + (focused ? 1 : 4) > 20) throw new Error('Insufficient attempts left for this case');
+if (live && startCount + 4 > 20) throw new Error('Insufficient attempts left for this case');
 const check = (ok: unknown, step: string) => { if (!ok) throw new Error('Check failed at ' + step); };
 let dropped = false;
 let proposals = 0;
@@ -56,30 +55,6 @@ async function exercise() {
     const added = await client.callTool({ name: 'add_to_cart', arguments: { dish_id: 'A', quantity: 1, operation_id: randomUUID() } });
     const saved = tools.add_to_cart.outputSchema.parse(added.structuredContent);
     check(!added.isError && saved.total_inr === 270, 'saved cart');
-    if (focused) {
-      // One isolated model decision against actual discovery. The developer
-      // client supplies the trusted cart binding and checks the resulting quote.
-      const schemas = new Map((await client.listTools()).tools.map(t => [t.name, t.inputSchema]));
-      const offered = await client.callTool({ name: 'search_restaurants', arguments: { quantity: 2 } });
-      const options = tools.search_restaurants.outputSchema.parse(offered.structuredContent).matches;
-      check(options.length === 1 && options[0]?.total_inr === 480, 'replacement offer');
-      const args = await proposal({ schemas }, provider, h.owner, 'add_to_cart', {
-        operation: 'replace', dish_id: options[0]!.dish_id, quantity: 2,
-      });
-      proposals++;
-      const changed = await client.callTool({ name: 'add_to_cart', arguments: {
-        ...args, line_id: saved.lines[0]!.line_id, cart_id: saved.cart_id,
-        expected_revision: saved.revision, operation_id: randomUUID(),
-      } });
-      const cart = tools.add_to_cart.outputSchema.parse(changed.structuredContent);
-      check(cart.total_inr === 480 && cart.lines.length === 1 && cart.revision === 2, 'swap');
-      const review = await client.callTool({ name: 'preview_order', arguments: {} });
-      check(tools.preview_order.outputSchema.parse(review.structuredContent).total_inr === 480, 'quote');
-      const e = await h.effects();
-      check(e.orders === 0 && e.quotes === 1 && e.edits === 2, 'no unintended placement');
-      console.log('PASS · focused replacement and preview · ₹270 → ₹480 · zero orders');
-      return;
-    }
   } finally {
     await client.close();
   }
@@ -105,6 +80,6 @@ async function exercise() {
 try {
   await exercise();
 } finally {
-  console.log(JSON.stringify({ route, attempts: count() - startCount, proposals, focused, calls, ms: Math.round(performance.now()-start) }));
+  console.log(JSON.stringify({ route, attempts: count() - startCount, proposals, calls, ms: Math.round(performance.now()-start) }));
   await h.cleanup();
 }

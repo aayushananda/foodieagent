@@ -13,7 +13,7 @@ const refusals: Record<string, Said> = {
   STALE_PREVIEW: ['Your order changed since you looked at the total. Say "checkout" to see the new one.', 'Total dekhne ke baad order badal gaya. Naya total dekhne ke liye "checkout" bolein.'],
   EXPIRED_CONFIRMATION: ['That total was only good for five minutes. Say "checkout" to see it again.', 'Woh total sirf paanch minute ke liye tha. Dobara dekhne ke liye "checkout" bolein.'],
   TERMS_CHANGED: ['The price or the time just changed. Have a look, then tell me again.', 'Daam ya time abhi badla hai. Ek baar dekh kar phir batayein.'],
-  SPICE_CONFLICT: ["Something in your order isn't as spicy or as mild as you asked for.", 'Order mein kuch aisa hai jo aapke bataye spice se match nahi karta.'],
+  SPICE_CONFLICT: ["That dish isn't as spicy or as mild as you asked for, so I haven't added it.", 'Yeh dish utni teekhi ya halki nahi hai jitni aapne kahi, isliye add nahi ki.'],
   EMPTY_CART: ['Your order is empty. What would you like to eat?', 'Aapka order khaali hai. Kya khana hai?'],
   TOO_LATE_TO_CANCEL: ["The kitchen has started cooking, so this order can't be cancelled any more.", 'Kitchen ne banana shuru kar diya hai, isliye yeh order ab cancel nahi ho sakta.'],
   UNWANTED_ACTION: ["I didn't get that right, so I haven't changed anything. Please say it another way.", 'Main theek se samjha nahi, isliye kuch nahi badla. Doosre shabdon mein batayein.'],

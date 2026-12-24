@@ -12,10 +12,10 @@ for (const city of ['Bengaluru', 'Pune', 'Delhi']) test(city + ' category, eligi
   if (city !== 'Bengaluru') await web.signup({ city });
   const first = await web.say(city === 'Pune' ? 'Find desserts under ₹400' : 'Find a dessert under ₹400');
   const second = await web.say('Show more');
-  assert.deepEqual(queries, [{ cuisine: 'Desserts', under_inr: 400, limit: 3 },
-    { cuisine: 'Desserts', under_inr: 400, limit: 3, offset: 3 }]);
-  assert.equal(first.choices.length, 3);
-  assert.equal(second.choices.length, 3);
+  assert.deepEqual(queries, [{ cuisine: 'Desserts', under_inr: 400, limit: 6 },
+    { cuisine: 'Desserts', under_inr: 400, limit: 6, offset: 6 }]);
+  assert.equal(first.choices.length, 6);
+  assert.equal(second.choices.length, 6);
   const shown = first.choices.concat(second.choices);
   for (const item of shown) {
     assert.equal(item.cuisine, 'Desserts');
@@ -59,8 +59,11 @@ test('a named kitchen binds the dish, subsequent pages and constraints regardles
   const mismatch = await h.web.say('Find desserts at Chaat Hub 1');
   assert.equal(mismatch.choices.length, 0);
   assert.match(mismatch.message!, /^Chaat Hub 1 doesn't have anything sweet\. Would you like .+ instead\?$/);
-  assert.equal((await h.web.say('Show desserts')).choices.length, 0, 'the kitchen stays until they let it go');
+  // A follow-up stays with the kitchen. "From any kitchen" and a new wish both let it go.
+  assert.equal((await h.web.say('Under ₹400')).choices.length, 0);
   assert.ok((await h.web.say('From any kitchen')).choices.every(c => c.cuisine === 'Desserts' && c.restaurant !== 'Chaat Hub 1'));
+  await h.web.say('Find desserts at Chaat Hub 1');
+  assert.ok((await h.web.say('Show desserts')).choices.length);
   await h.web.say('New search');
   assert.ok((await h.web.say('Show dessert')).choices.length);
   assert.deepEqual(await h.effects(), { orders: 0, quotes: 0, edits: 0 });
@@ -70,14 +73,17 @@ test('a disabled restaurant, ambiguous or unknown name cannot silently become a 
   const h = await harness({ copy: true });
   t.after(h.cleanup);
   await h.web.signup({ city: 'Delhi' });
-  for (const [target, says] of [['Sweet Kitchen 39', /^Sweet Kitchen 39 is closed right now\./], ['Unknown Cafe 999', /^There's no kitchen by that name in Delhi\. Say “any kitchen”/],
-    ['Sweet Kitchen 39 and Dosa Co 87', /^I can look at one kitchen at a time\. Which one first\?$/]] as const) {
+  for (const [target, says] of [['Sweet Kitchen 39', /^Sweet Kitchen 39 is closed right now\./], ['Unknown Cafe 999', /^There's no kitchen called Unknown Cafe 999 in Delhi\. What would you like to eat\?$/],
+    ['Sweet Kitchen 39 and Unknown Cafe 999', /^There's no kitchen called Unknown Cafe 999 in Delhi\./]] as const) {
     const page = await h.web.say('Find a meal from ' + target);
     assert.equal(page.choices.length, 0);
     assert.match(page.message!, says);
     assert.equal((await h.web.say('Add the first dish')).cart.revision, 0);
     await h.web.say('New search');
   }
+  // One of these two is closed for good. A dish comes from one kitchen, so two names mean either of them.
+  const both = await h.web.say('Find a meal from Sweet Kitchen 39 and Dosa Co 87');
+  assert.ok(both.choices.length && both.choices.every(c => c.restaurant === 'Dosa Co 87'));
 });
 
 test('questions preserve the page and an edit refreshes choices against the new basket', async t => {
@@ -87,7 +93,7 @@ test('questions preserve the page and an edit refreshes choices against the new 
   await h.web.say('Find desserts');
   await h.web.say('Does the first one contain dairy?');
   const page = await h.web.say('Show more options');
-  assert.equal(searches.at(-1)?.offset, 3);
+  assert.equal(searches.at(-1)?.offset, 6);
   assert.ok(page.choices.length);
   await h.web.say('The first one');
   const refresh = await h.web.say('Show more options');
@@ -102,8 +108,8 @@ test('page complete combinations after ranking all qualifying menus', async t =>
   t.after(h.cleanup);
   const first = await h.web.say('Find a dosa and an idli');
   const second = await h.web.say('Next page');
-  assert.equal(first.choices.length, 3);
-  assert.equal(second.choices.length, 3);
+  assert.equal(first.choices.length, 6);
+  assert.equal(second.choices.length, 6);
   assert.notDeepEqual(first.choices, second.choices);
   assert.ok(second.choices.every(d => /dosa.*idli/i.test(d.name)));
   assert.deepEqual(await h.effects(), { edits: 0, quotes: 0, orders: 0 });

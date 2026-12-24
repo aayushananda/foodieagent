@@ -1,3 +1,4 @@
+import assert from 'node:assert/strict';
 import { once } from 'node:events';
 import { randomUUID } from 'node:crypto';
 import { readFile, readdir } from 'node:fs/promises';
@@ -35,7 +36,10 @@ export async function harness(opts: { provider?: Provider; hooks?: Hooks; synthe
     }
   }
   const instant = opts.instant ?? new Date('2026-12-21T19:30:00+05:30');
-  const { app, close } = createApp(db, async () => opts.clock?.() ?? instant, opts.provider ?? testProvider, opts.hooks);
+  // Whatever Genie says has to come from a tool. A sentence that doesn't is a fault, even when the check has caught it.
+  const doubts: string[] = [];
+  const hooks: Hooks = { onDoubt: (says, wrong) => doubts.push(`${says} (${wrong.join(', ')})`), ...opts.hooks };
+  const { app, close } = createApp(db, async () => opts.clock?.() ?? instant, opts.provider ?? testProvider, hooks);
   const server = app.listen(0, '127.0.0.1');
   await once(server, 'listening');
   const address = server.address();
@@ -54,6 +58,7 @@ export async function harness(opts: { provider?: Provider; hooks?: Hooks; synthe
     await close();
     if (opts.synthetic || opts.copy) await db.query('DROP SCHEMA ' + schema + ' CASCADE');
     await db.end();
+    assert.deepEqual(doubts, [], 'said without a tool to back it');
   }
   return { db, web, credentials, owner, token, effects, cleanup, port: address.port };
 }

@@ -36,7 +36,7 @@ test('a safety question uses recorded evidence and retires the preceding approva
   const preview = await h.web.say('The second dish');
   const reply = await h.web.say('Yes, wait, does it contain peanuts?');
   assert.match(reply.message!, /peanut/i);
-  assert.match(reply.message!, /label .*doesn't list peanut.*traces/i);
+  assert.match(reply.message!, /^Meal A has no peanut on its label\. If your allergy is serious, check with the kitchen too\./);
   assert.deepEqual(reply.cart, preview.cart);
   assert.equal(reply.quote, undefined);
   // The approval is gone, so a yes only shows the total again.
@@ -86,7 +86,9 @@ test('kitchens are counted once in display order and require a separate dish sel
   const names = [...new Set(page.choices.map(c => c.restaurant))];
   assert.ok(names.length > 1);
   const kitchen = await h.web.say('The second kitchen');
-  assert.deepEqual(kitchen.choices, page.choices.filter(c => c.restaurant === names[1]));
+  // The wish stays the same. Everything from this kitchen that fits it is here, with the dishes they had seen already.
+  assert.ok(kitchen.choices.every(c => c.restaurant === names[1] && c.spice >= 3 && c.total < 300 && c.eta <= 30));
+  for (const c of page.choices.filter(c => c.restaurant === names[1])) assert.ok(kitchen.choices.some(d => d.dishId === c.dishId));
   assert.equal((await h.effects()).edits, 0);
   const dish = await h.web.say('The first dish');
   assert.equal(dish.cart.restaurant, names[1]);
@@ -108,17 +110,14 @@ test('a fresh affirmative cannot place a quote at the exact expiry boundary', as
   assert.deepEqual(await h.effects(), { orders: 0, edits: 1, quotes: 2 });
 });
 
-test('the edit planner sees only user-authorized fields from discovery, never line or operation handles', async t => {
+test('the model never sees a line, an operation or any other handle, and its tools are the same each time', async t => {
   const { testProvider } = await import('../scripts/test-provider.ts');
-  const fields: string[][] = [];
+  const starts = new Set<string>();
+  let asked = 0;
   const h = await harness({ synthetic: true, provider: { ...testProvider, async propose(req, owner) {
-    const fn = req.functions[0]!;
-    if (fn.name === 'add_to_cart') {
-      const shape = fn.parameters as { properties: object; required: string[] };
-      assert.doesNotMatch(JSON.stringify(shape), /cart_id|line_id|operation_id|expected_revision/);
-      assert.deepEqual(Object.keys(shape.properties).sort(), [...shape.required].sort());
-      fields.push([...shape.required].sort());
-    }
+    asked++;
+    assert.doesNotMatch(JSON.stringify(req), /cart_id|line_id|operation_id|expected_revision|confirmation_id|restaurant_id|dish_id/);
+    starts.add(JSON.stringify([req.system, req.functions]));
     return testProvider.propose(req, owner);
   } } });
   t.after(h.cleanup);
@@ -128,6 +127,7 @@ test('the edit planner sees only user-authorized fields from discovery, never li
   await h.web.say('Yes');
   const swap = await h.web.say('Swap it for two of those');
   assert.equal(swap.quote?.total, 480);
-  assert.deepEqual(fields, [['dish_id','quantity'],['operation','quantity'],['dish_id','operation','quantity']]);
+  assert.ok(asked > 1);
+  assert.equal(starts.size, 1);
   assert.deepEqual(await h.effects(), { edits: 2, quotes: 2, orders: 0 });
 });

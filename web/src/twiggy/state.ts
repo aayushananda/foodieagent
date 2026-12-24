@@ -13,7 +13,7 @@ import { nowhere, tidy as tidyUp, type Why } from '../../../src/why.ts';
 import { wishOf } from '../../../src/wording.ts';
 import type { Again, Answer, Laid, Me, Person, Receipt, Review, Topic, Tray } from './api.ts';
 import {
-  allergensFrom, arrange, arrives, basketFrom, cityNamed, dishFrom, FAILED, isAsked, limitsFrom, orderFrom, saidBy, savedFrom,
+  allergensFrom, arrange, arrives, basketFrom, cityNamed, dishFrom, isAsked, limitsFrom, orderFrom, saidBy, savedFrom,
   searchSteps, turnFrom, UNLISTED, type Basket, type Placed, type TableDish, type TableLine,
 } from './convert.ts';
 import { welcome } from './welcome.ts';
@@ -479,12 +479,9 @@ function answered(s: State, { answer: a, you, id, from }: Extract<Action, { type
   const six = table?.dishes.slice(table.page * 6, table.page * 6 + 6) ?? [];
   const words = saidBy(a);
   const wanted = limits.price != null && mine.price != null && limits.price > mine.price ? limits.price : null;
-  // Genie is away, and found these dishes with fixed rules. The conversation keeps this, because the note goes away by itself.
-  const away = a.failure && a.table ? FAILED[a.failure] : null;
-  const turn = turnFrom(a, you, away ? `${away} ${words}` : words, { id, city: cityOf(city).name, limits: both, kitchen: table?.kitchen?.name ?? null, six, before: s.basket, basket: base.basket });
+  const turn = turnFrom(a, you, words, { id, city: cityOf(city).name, limits: both, kitchen: table?.kitchen?.name ?? null, six, before: s.basket, basket: base.basket });
   const next: State = { ...base, found: table, turns: [turn, ...s.turns] };
-  if (away) next.note = { text: away, tone: 'info', passing: true };
-  if (a.failure && !away && six.length) {
+  if (a.failure && six.length) {
     // The food that is still there keeps its own words.
     const button: Button = { label: 'Try again', act: { do: 'retry', what: 'question' } };
     next.note = { text: words, tone: 'problem', passing: true, ...(a.failure === 'silent' && { button }) };

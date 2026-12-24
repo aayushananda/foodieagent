@@ -102,6 +102,13 @@ function propose(lines: Line[], input: Edit): Line[] {
   return lines.sort((a, b) => a.line_id.localeCompare(b.line_id, 'en'));
 }
 
+/** Refuses a dish that isn't as spicy or as mild as they asked Genie for. */
+export function checkSpice(lines: { dish_id: string; spice_level: number }[], { spice }: Guard) {
+  if (spice && lines.some(line => (spice.dishes?.includes(line.dish_id) ?? true) && (line.spice_level < (spice.at_least ?? 0) || line.spice_level > (spice.at_most ?? 5)))) {
+    throw new Problem('SPICE_CONFLICT', 'Spice level outside request.');
+  }
+}
+
 export async function editBasket(db: PoolClient, clock: Clock, user: Principal, input: Edit, guard: Guard = {}) {
   if (input.operation_id) {
     const { rows: [saved] } = await db.query(
@@ -142,8 +149,7 @@ export async function editBasket(db: PoolClient, clock: Clock, user: Principal, 
   const lower = guard.direct && input.operation === 'set' && !!before && input.quantity! < before.quantity;
   if (input.operation !== 'remove' && !lower) {
     requireEligible(state, !!guard.bound || guard.direct);
-    if (state.cart.lines.some(line => line.spice_level < (guard.min_spice ?? 0) ||
-        line.spice_level > (guard.max_spice ?? 5))) throw new Problem('SPICE_CONFLICT', 'Spice level outside request.');
+    checkSpice(state.cart.lines, guard);
   }
   const { cart } = state;
   await db.query('DELETE FROM cart_lines WHERE owner=$1', [user.id]);

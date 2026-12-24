@@ -5,9 +5,13 @@ import { toolCalled } from './metrics.ts';
 import { Problem } from '../errors.ts';
 import type { Guard } from '../authority.ts';
 import type { Conversations, Result, Session } from './store.ts';
+import { Evidence } from './verify.ts';
 
 export type Progress = (tool: ToolName, status: 'working' | 'done' | 'blocked' | 'uncertain') => void;
-export type Hooks = { onSearch?: (args: SearchInput) => void; onCall?: (name: ToolName, recovery: boolean) => void; onHttp?: () => void; afterResponse?: (name: ToolName) => void };
+export type Hooks = {
+  /** Genie was about to say something that no tool has said. */
+  onDoubt?: (says: string, unproven: string[]) => void;
+  onSearch?: (args: SearchInput) => void; onCall?: (name: ToolName, recovery: boolean) => void; onHttp?: () => void; afterResponse?: (name: ToolName) => void };
 
 // Every connection would compile the checks for all eight tools again, and there is one connection for each call.
 // The tools don't change while this process runs, so each check is compiled once.
@@ -30,6 +34,8 @@ export class Gateway {
   private emit: Progress;
   private hooks?: Hooks;
   schemas = new Map<string, object>();
+  /** Everything that the tools have said through this gateway. */
+  readonly evidence = new Evidence();
 
   constructor(port: number, repo: Conversations, session: Session, version: number, emit: Progress, hooks?: Hooks) {
     // Port supplied by our own bound HTTP listener, never a client URL, host header or model argument.
@@ -71,6 +77,7 @@ export class Gateway {
       }
       this.hooks?.afterResponse?.(name);
       const verified = tools[name].outputSchema.parse(data);
+      this.evidence.learn(verified);
       this.emit(name, 'done');
       return verified as Result<K>;
     } catch (error) {

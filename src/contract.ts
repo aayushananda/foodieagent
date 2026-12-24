@@ -65,6 +65,7 @@ export const searchOutput = z.strictObject({
     conflicting_allergens: z.array(id).optional(),
     enough: z.strictObject({ max_price_inr: inr.optional(), max_eta_minutes: count.optional() }).optional()
       .describe('The smallest single change that lets a dish in. Ask before using it.'),
+    unanswered: z.array(id).optional().describe('Words that the menu has no fact for, such as "protein". Leave them out to see the rest.'),
     opens_at: z.iso.datetime().optional().describe('When the first kitchen that has it opens.'),
     closest: z.array(match.extend({ issues: z.array(id) })).max(3).describe('Dishes that match the request but break a limit. They cannot be ordered.'),
     instead: match.optional().describe('A similar dish that fits every limit, when no open kitchen has the requested one.'),
@@ -73,7 +74,8 @@ export const searchOutput = z.strictObject({
   catalog: z.strictObject({
     local_time: z.string(),
     kitchens: z.array(z.strictObject({
-      restaurant_id: id, restaurant_name: id, open_hours: id, enabled: z.boolean(), is_open: z.boolean(),
+      restaurant_id: id, restaurant_name: id, cuisine: id, open_hours: id, enabled: z.boolean(), is_open: z.boolean(),
+      rating, price_band: z.int(), distance_km: z.number().nonnegative(),
     })),
     labels: z.array(z.strictObject({ dish_name: id, allergens: z.array(id), veg_type: vegType, jain_friendly: z.boolean(), spice_level: spice, price_inr: inr, restaurant_id: id })),
   }).optional(),

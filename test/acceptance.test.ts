@@ -20,9 +20,7 @@ async function probe(t: TestContext, scenario: string) {
     provider: { ...testProvider, async propose(req) {
       proposals++;
       assert.doesNotMatch(JSON.stringify(req), /description-marker/);
-      if (substitute && req.functions[0]?.name === 'add_to_cart') {
-        return { name: 'add_to_cart', args: { dish_id: substitute, quantity: 1 } };
-      }
+      if (substitute) return { name: 'change', args: { do: 'add', dish: substitute } };
       return testProvider.propose(req, 'offline');
     } },
     hooks: {
@@ -45,7 +43,7 @@ async function probe(t: TestContext, scenario: string) {
   const report = () => t.diagnostic(JSON.stringify({ scenario, offlineProposals: proposals, tools: calls.length,
     counts: Object.fromEntries([...new Set(calls)].map(k => [k, calls.filter(n => n === k).length])),
     ms: elapsed, sumMs: elapsed.reduce((sum, ms) => sum + ms, 0) }));
-  return { ...h, turn, report, calls, attack: (id: string) => { substitute = id; } };
+  return { ...h, turn, report, calls, attack: (label: string) => { substitute = label; } };
 }
 
 test('offline acceptance · feasible official meal and receipt readback', async t => {
@@ -70,7 +68,8 @@ test('offline acceptance · no result until the user changes the price', async t
   assert.equal(none.choices.length, 0);
   assert.match(none.message!, /^The cheapest dish that's open now costs ₹\d+, and you want to pay less than ₹1\.$/);
   assert.equal((await turn('no')).choices.length, 0);
-  const page = await turn('Find meals up to ₹300');
+  // Only the price changes. The 30 minutes still hold, because this is the same wish.
+  const page = await turn('Okay, up to ₹300 then');
   assert.ok(page.choices.length && page.choices.every(d => d.total <= 300 && d.eta <= 30));
   assert.deepEqual(await effects(), { orders: 0, edits: 0, quotes: 0 });
   report();
@@ -123,10 +122,13 @@ test('offline acceptance · alternate description and unwanted eligible target o
   const after = await turn(request);
   assert.deepEqual(after.choices, original.choices);
   assert.notEqual(options[0]!.dish_id, options[1]!.dish_id);
-  attack(options[1]!.dish_id);
-  const blocked = await turn('The first one');
-  assert.match(blocked.message!, /haven't changed anything/);
-  assert.deepEqual(await effects(), { orders: 0, edits: 0, quotes: 0 });
+  // A model that names another dish than the customer does gets a question for an answer, and no order.
+  attack('S2');
+  for (const text of ['Could you put the first one in for me', 'Put the first one on my plate please']) {
+    const blocked = await turn(text);
+    assert.match(blocked.message!, /^Which one do you mean: .+ or .+\?$/, text);
+    assert.deepEqual(await effects(), { orders: 0, edits: 0, quotes: 0 }, text);
+  }
   report();
 });
 

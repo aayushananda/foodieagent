@@ -12,15 +12,14 @@ import { transaction } from '../db.ts';
 import { Problem } from '../errors.ts';
 import type { Hooks } from '../genie/client.ts';
 import { Controller } from '../genie/controller.ts';
-import { binding, current, parseIntent } from '../genie/intent.ts';
+import { binding, current } from '../genie/intent.ts';
 import { measureTurn, progressSent } from '../genie/metrics.ts';
-import { command } from '../genie/planner.ts';
-import { disabled, type Proposal, type Provider } from '../genie/provider.ts';
-import { Conversations, stale, type Session, type State } from '../genie/store.ts';
+import { disabled, type Provider } from '../genie/provider.ts';
+import { Conversations, stale, type Kept, type Session, type State } from '../genie/store.ts';
 import { lockProfile } from '../identity.ts';
 import { id, normalizeAllergens, type Principal } from '../profile.ts';
 import { facts, lay } from './lay.ts';
-import { searchArgs } from '../wants.ts';
+import { present, searchArgs } from '../wants.ts';
 import { active, fromState, limits, orders, standing, talk, topic, type Limits, type Topic } from './shapes.ts';
 
 /** Words that someone typed, and what is on their table while they say them. */
@@ -44,9 +43,8 @@ type Step = {
   /** Genie only looked something up, such as a label or the opening hours. That never brings other dishes. */
   lookup?: true;
 };
-type Meant = { fresh: boolean; more: boolean };
 /** Hears when Genie's model starts to think, and what came of it. */
-type Thoughts = { began: () => void; chose: (action: Proposal) => void; failed: (error: unknown) => void };
+type Thoughts = { began: () => void; failed: (error: unknown) => void };
 
 // The permission for each search says whether Genie only looks something up. It asks for that right before it starts.
 class Watched extends Conversations {
@@ -55,6 +53,16 @@ class Watched extends Conversations {
     this.lookup = !!call[4].catalog;
     return super.permit(...call);
   }
+}
+
+/** The limits that somebody has set by hand. These stay for whatever they ask next, until they change them again. */
+function byHand(kept: Kept, before: Limits, now: Limits, all: boolean): Kept {
+  const { max_price_inr, max_eta_minutes, ...eats } = kept;
+  return present({
+    max_price_inr: all || before.price !== now.price ? now.price ?? undefined : max_price_inr,
+    max_eta_minutes: all || before.minutes !== now.minutes ? now.minutes ?? undefined : max_eta_minutes,
+    ...(all || before.diet !== now.diet ? { veg_only: now.diet === 'vegetarian', jain_only: now.diet === 'jain', eggs: now.diet === 'eggetarian' } : eats),
+  });
 }
 
 // Puts the table into Genie's conversation. People also change limits, dishes and the bill by hand, and Genie has to
@@ -72,8 +80,9 @@ function onTheTable(state: State, version: number, input: Question, cart: Cart, 
   // The table can't show two dishes as one choice, so Genie's own list stands until something changes.
   const sets = same && state.choices?.some(choice => choice.items);
   const next: State = {
-    history: state.history, orders: live, bound: binding(cart), busy: false, language: state.language, eggOnly: limits.diet === 'eggetarian',
-    ...(!fresh && { dialogue: state.dialogue, lastKitchen: kitchen ?? state.lastKitchen, focus: state.focus }),
+    history: state.history, orders: live, bound: binding(cart), busy: false, language: state.language, eggOnly: limits.diet === 'eggetarian', allergic: state.allergic,
+    ...(!fresh && { dialogue: state.dialogue, focus: state.focus }), kept: byHand(state.kept ?? {}, before.limits, limits, fresh),
+    kitchen: rows.find(({ r }) => r.id === kitchen)?.r.name ?? (kitchen && kitchen === state.filters?.restaurant_id ? state.kitchen : undefined),
     filters: searchArgs({ ...limits, avoid }, topic, kitchen ?? undefined), parts: topic.parts,
     choices: sets ? state.choices : screenDishIds.flatMap(dish => rows.filter(({ d }) => d.id === dish).map(row => facts(row, user, now, topic.quantity))),
     ...(same && { pending: state.pending, nextOffset: state.nextOffset }),
@@ -99,9 +108,7 @@ export class Table {
       const turn = thoughts.getStore();
       turn?.began();
       try {
-        const action = await provider.propose(...request);
-        turn?.chose(action);
-        return action;
+        return await provider.propose(...request);
       } catch (error) {
         turn?.failed(error);
         throw error;
@@ -139,27 +146,22 @@ export class Table {
     return this.read(async db => ({ ...await standing(db, this.commerce.clock, session.owner), talk: talk(now, version) }));
   }
 
-  private why(error: unknown, planned: boolean): Failure | undefined {
-    if (this.provider === disabled) return 'off';
-    const code = error instanceof Problem ? error.code : '';
+  private why(error: unknown): Failure | undefined {
+    const code = error instanceof Problem ? error.code : 'PROVIDER_UNAVAILABLE';
     if (code === 'GENIE_DAILY') return 'used-up';
     if (code === 'GENIE_BUSY') return 'paused';
-    // An answer the planner can't use isn't silence. It tries once more, and then asks what they mean.
-    return planned && code !== 'PROVIDER_UNAVAILABLE' ? undefined : 'silent';
+    // An answer that makes no sense isn't silence. Genie tries once more, and then asks what they mean.
+    return code === 'PROVIDER_UNAVAILABLE' ? 'silent' : undefined;
   }
 
   async ask(session: Session, user: Principal, port: number, input: Question, send: Send, closed: AbortSignal) {
     const { owner } = session;
     const { clock } = this.commerce;
-    // Genie's model reads these words itself. Everything else follows fixed rules.
-    const planned = this.provider.mode === 'model' && !command(input.text);
     const steps: Step[] = [];
     let failure: Failure | undefined;
-    let action: Proposal | undefined;
     let replied = false;
     let before!: Cart;
     let known: string[] = [];
-    let meant!: Meant;
     let screen: { screenDishIds?: string[]; openDishId?: string } = {};
     const version = await this.settle(session, user, port, (state, version) => this.read(async db => {
       const shopper = await lockProfile(db, owner);
@@ -171,9 +173,6 @@ export class Table {
       known = recent.map(order => order.id);
       const next = onTheTable(state, version, input, before, (live.length ? live : recent.slice(-1)).map(order => order.id),
         input.screenDishIds.length ? await cityDishes(db, shopper.city) : [], shopper, now);
-      // Read with Genie's own rules, so that both agree on what was meant. Words for the planner never start a new search by themselves.
-      const { fresh, more } = parseIntent(input.text, next);
-      meant = { fresh: fresh && !planned, more };
       // Genie hears what is on the table in screen order, unless it has put sets of dishes there itself.
       const seen = (next.choices ?? []).filter(choice => !choice.items).map(choice => choice.dish_id);
       screen = seen.length === next.choices?.length ? { screenDishIds: seen, ...(input.openDishId && seen.includes(input.openDishId) && { openDishId: input.openDishId }) } : {};
@@ -188,8 +187,7 @@ export class Table {
     closed.addEventListener('abort', retire, { once: true });
     const thoughts: Thoughts = {
       began() { failure = undefined; send('step', { tool: null }); },
-      chose(call) { action = call; },
-      failed: error => { failure = this.why(error, planned); },
+      failed: error => { failure = this.why(error); },
     };
     const store = new Watched(this.commerce.db);
     const genie = new Controller(store, this.heard, this.hooks);
@@ -214,14 +212,9 @@ export class Table {
     }
     const { state, version: now } = await this.store.read(owner);
     if (now !== version + 1) throw stale();
-    const searched = steps.some(step => step.ok && step.tool === 'search_restaurants' && !step.lookup);
-    if (planned && !searched && input.kitchen && !state.filters?.restaurant_id) {
-      // The planner forgets whose menu is open. After a question it still is, so a "yes" that follows is about the same table.
-      state.filters = { ...state.filters, restaurant_id: input.kitchen };
-      await this.store.save(owner, now, state);
-    }
-    const tracked = planned ? action?.name === 'track_order' || action?.name === 'cancel_order' : steps.at(-1)?.tool === 'track_order';
-    return this.answer(owner, input, { state, version: now, steps, failure, before, known, meant, searched, tracked });
+    // Without a model, Genie says so by itself whenever words are left that only a model could read.
+    if (state.away && this.provider === disabled) failure = 'off';
+    return this.answer(owner, input, { state, version: now, steps, failure: state.away ? failure : undefined, before, known });
   }
 
   private async retire(owner: string, own: number) {
@@ -236,11 +229,11 @@ export class Table {
   }
 
   private async answer(owner: string, input: Question, turn: {
-    state: State; version: number; steps: Step[]; failure?: Failure; before: Cart; known: string[]; meant: Meant;
-    /** Genie looked for dishes, or for an order. */
-    searched: boolean; tracked: boolean;
+    state: State; version: number; steps: Step[]; failure?: Failure; before: Cart; known: string[];
   }) {
-    const { state, version, steps, before, known, meant, searched, tracked } = turn;
+    const { state, version, steps, before, known } = turn;
+    const searched = steps.some(step => step.ok && step.tool === 'search_restaurants' && !step.lookup);
+    const { turned, pending } = state;
     const { clock } = this.commerce;
     const words = state.message ?? '';
     const did = (tool: ToolName) => steps.some(step => step.ok && step.tool === tool);
@@ -251,24 +244,24 @@ export class Table {
       const changed = now.cart.id !== before.cart_id || now.cart.revision !== before.revision;
       const kitchen = state.filters?.restaurant_id ?? null;
       // A question leaves the dishes as they are. Only a search, a fresh start or another kitchen brings new ones.
-      const found = searched || meant.fresh || (kitchen !== null && kitchen !== input.kitchen);
-      const away = turn.failure ?? null;
-      // Genie looks for dishes by itself when its model is away. With dishes to look at, that isn't silence.
-      const failure = changed ? null : found && away === 'silent' ? 'paused' as const : away;
+      const found = searched || turned === 'fresh' || (kitchen !== null && kitchen !== input.kitchen);
+      const failure = changed ? null : turn.failure ?? null;
       // Without them nothing was understood, so only a new allergy counts from what they said.
       const asked = failure && !found ? input : { ...fromState(state), kitchen };
       const limits: Limits = { ...asked.limits, avoid: state.filters?.exclude_allergens ?? [] };
       const lead = did('place_order') ? 'tracking' as const
         : changed || did('preview_order') || steps.some(step => step.tool === 'place_order') ? 'bill' as const
         : found ? 'results' as const
-        : tracked && live.length ? 'tracking' as const : null;
+        : turned === 'orders' && live.length ? 'tracking' as const : null;
       const named = live.filter(order => order.lines.every(line => words.includes(line.dish.name)));
-      const order = state.pending?.kind === 'cancel' ? state.pending.order
+      // What Genie asks can be answered with a button, and so can what it hasn't done yet.
+      const asks = [...(pending?.kind === 'either' ? pending.options.map(option => option.label) : []), ...(state.rest ? [state.rest] : [])];
+      const order = pending?.kind === 'cancel' ? pending.order
         : (now.orders.find(order => !known.includes(order.id)) ?? (named.length === 1 ? named[0] : live[0]))?.id;
       return {
-        ...now, talk: talk(state, version), says: words, asks: [] as string[], away: state.away ?? null, sets: sets(state), steps, failure, lead,
+        ...now, talk: talk(state, version), says: words, asks, sets: sets(state), steps, failure, lead,
         order: lead === 'tracking' ? order ?? null : null, limits, topic: asked.topic, kitchen: asked.kitchen,
-        table: lead === 'results' ? await this.table(db, user, input, state, limits, asked.topic, meant.more) : null,
+        table: lead === 'results' ? await this.table(db, user, input, state, limits, asked.topic, turned === 'more') : null,
       };
     });
   }

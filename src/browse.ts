@@ -40,7 +40,7 @@ const kindOf: Record<string, Kind> = { ALLERGEN_CONFLICT: 'avoid', MISSING_ALLER
 type Match = SearchOutput['matches'][number];
 /** A dish that is what they asked for, from a kitchen that is open, and what stands in the way of ordering it. */
 export type Found = { meal: Match; issues: string[]; about: Case };
-export type Asked = Pick<Guard, 'kitchens'>;
+export type Asked = Pick<Guard, 'kitchens' | 'besides'>;
 
 const spoken = (label: string) => label.replaceAll('_', ' ');
 /** Words that neither a name nor a label here can answer. Leaving one out without a word would be a lie. */
@@ -108,6 +108,8 @@ export type Nothing = {
   why: Why | null; opens: Date | null;
   /** A dish that comes near to what nobody has. It fits every limit. */
   instead: Match | null;
+  /** Words that the menu can't answer. */
+  silent?: string[];
 };
 /**
  * Why nobody can order what they asked for, or null when somebody can. `later` is set when every kitchen is closed and `now` is
@@ -123,7 +125,7 @@ export function nothingFits(rows: Row[], user: Principal, input: SearchInput, no
   if (input.city && normalize(input.city) !== normalize(city)) return { ...nothing, code: 'OUTSIDE_DELIVERY_CITY',
     says: `Your account is set to ${city}, so only kitchens in ${city} can deliver to you.` };
 
-  if (silent.length) return { ...nothing, code: 'MENU_DOES_NOT_SAY', says: unsaid(silent[0]!, hi) ?? noWord(silent[0]!, hi) };
+  if (silent.length) return { ...nothing, silent, code: 'MENU_DOES_NOT_SAY', says: unsaid(silent[0]!, hi) ?? noWord(silent[0]!, hi) };
 
   const kitchens = [...new Map(rows.map(({ r }) => [r.id, r])).values()];
   const named = input.restaurant_id ? kitchens.find(r => r.id === input.restaurant_id) : undefined;
@@ -142,7 +144,7 @@ export function nothingFits(rows: Row[], user: Principal, input: SearchInput, no
   if (!found.length) {
     const opens = nextOpening(closed, now);
     const { query = '', cuisine = '', with: all = [], with_any: any = [], quantity } = search;
-    const others = sift(rows, user, { ...limitsOf(search), restaurant_id: input.restaurant_id, quantity }, now).found.filter(({ issues }) => !issues.length);
+    const others = sift(rows, user, { ...limitsOf(search), restaurant_id: input.restaurant_id, quantity }, now).found.filter(({ meal, issues }) => !issues.length && !asked.besides?.includes(meal.dish_id));
     const like = taste ?? (heat(search.ranges?.spice_level) === 'mild' ? 'mild' : null);
     const instead = closeTo([query, cuisine, ...all, ...any].join(' '), others.map(({ meal }) => meal), like) ?? null;
     return { ...nothing, code: opens ? 'RESTAURANT_CLOSED' : 'NOT_AVAILABLE', opens, instead,
@@ -177,12 +179,12 @@ export function qualify(rows: Row[], user: Principal, input: SearchInput, now: D
       (offset > 0 || end < matches.length ? 'partial' : 'complete'),
     total_matches: matches.length, next_offset: end < matches.length ? end : null,
     matches: matches.slice(offset, end), ...(nothing && { nothing_fits: publicReason(nothing, found, user, input) }),
-    ...(guard.catalog && { catalog: catalogOf(rows, input, now) }),
+    ...(guard.catalog && { catalog: catalogOf(rows, user, input, now) }),
   };
 }
 
 /** The same for programs, which need the numbers and the names of the limits as well as the words. */
-function publicReason({ code, says, why, opens, instead }: Nothing, found: Found[], user: Principal, input: SearchInput): NonNullable<SearchOutput['nothing_fits']> {
+function publicReason({ code, says, why, opens, instead, silent }: Nothing, found: Found[], user: Principal, input: SearchInput): NonNullable<SearchOutput['nothing_fits']> {
   const { price } = within(user, settled(input));
   const cap = (user.budget_paise ?? Infinity) / 100;
   const { ranges: { total_inr, eta_minutes } = {} } = input;
@@ -204,18 +206,20 @@ function publicReason({ code, says, why, opens, instead }: Nothing, found: Found
     code, message: says, limits: (why?.because ?? []).flatMap(inTheWay),
     ...(why?.labels.length && { conflicting_allergens: why.labels.map(label => label.replaceAll(' ', '_')) }),
     ...(change && change.kind !== 'avoid' && first && { enough: change.kind === 'price' ? { max_price_inr: first.total_inr } : { max_eta_minutes: first.eta_minutes } }),
-    ...(opens && { opens_at: opens.toISOString() }),
+    ...(silent && { unanswered: silent }), ...(opens && { opens_at: opens.toISOString() }),
     closest: near.map(({ meal, issues }) => ({ ...meal, issues })), ...(instead && { instead }),
   };
 }
 
-function catalogOf(rows: Row[], input: SearchInput, now: Date): SearchOutput['catalog'] {
+function catalogOf(rows: Row[], user: Principal, input: SearchInput, now: Date): SearchOutput['catalog'] {
   const query = normalize(input.query ?? '');
   const here = rows.filter(({ r }) => !input.restaurant_id || r.id === input.restaurant_id);
   return {
     local_time: new Intl.DateTimeFormat('en-GB', { dateStyle: 'medium', timeStyle: 'short', timeZone: 'Asia/Kolkata' }).format(now),
-    kitchens: [...new Map(here.map(({ r }) => [r.id, r])).values()].map(r => ({ restaurant_id: r.id, restaurant_name: r.name, open_hours: r.open_hours,
-      enabled: r.is_open, is_open: isOpen(r, now) })),
+    kitchens: [...new Map(here.map(({ r }) => [r.id, r])).values()].map(r => {
+      const { city: _city, ...facts } = kitchenFacts(r, user, now);
+      return { ...facts, enabled: r.is_open };
+    }),
     labels: query ? here.filter(({ d }) => goesBy(d.name, query)).map(({ r, d }) => ({ dish_name: d.name, allergens: listedAllergens(d), veg_type: d.veg_type,
       jain_friendly: d.jain_friendly, spice_level: d.spice_level, price_inr: d.price_paise / 100, restaurant_id: r.id })) : [],
   };

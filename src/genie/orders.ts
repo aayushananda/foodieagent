@@ -40,7 +40,7 @@ export function statusOf(order: Receipt, hi = false) {
 }
 
 /** The orders that these words are about, or null when nothing singles one out. */
-function about(orders: Receipt[], text: string): Receipt[] | null {
+export function about(orders: Receipt[], text: string): Receipt[] | null {
   const words = ' ' + plainWords(text) + ' ';
   const spots = placesIn(text.replace(/\border\b/g, 'one'), orders.length).flatMap(spot => orders[spot - 1] ?? []);
   if (spots.length) return spots;

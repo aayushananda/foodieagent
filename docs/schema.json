@@ -699,6 +699,16 @@
                 },
                 "additionalProperties": false
               },
+              "unanswered": {
+                "description": "Words that the menu has no fact for, such as \"protein\". Leave them out to see the rest.",
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 128,
+                  "pattern": "^[^\\0]+$"
+                }
+              },
               "opens_at": {
                 "description": "When the first kitchen that has it opens.",
                 "type": "string",
@@ -1059,6 +1069,12 @@
                       "maxLength": 128,
                       "pattern": "^[^\\0]+$"
                     },
+                    "cuisine": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 128,
+                      "pattern": "^[^\\0]+$"
+                    },
                     "open_hours": {
                       "type": "string",
                       "minLength": 1,
@@ -1070,14 +1086,32 @@
                     },
                     "is_open": {
                       "type": "boolean"
+                    },
+                    "rating": {
+                      "type": "number",
+                      "minimum": 0,
+                      "maximum": 5
+                    },
+                    "price_band": {
+                      "type": "integer",
+                      "minimum": -9007199254740991,
+                      "maximum": 9007199254740991
+                    },
+                    "distance_km": {
+                      "type": "number",
+                      "minimum": 0
                     }
                   },
                   "required": [
                     "restaurant_id",
                     "restaurant_name",
+                    "cuisine",
                     "open_hours",
                     "enabled",
-                    "is_open"
+                    "is_open",
+                    "rating",
+                    "price_band",
+                    "distance_km"
                   ],
                   "additionalProperties": false
                 }

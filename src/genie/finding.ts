@@ -1,0 +1,140 @@
+import type { SearchInput } from '../contract.ts';
+import { plainWords } from '../names.ts';
+import { isKitchen, meaningOf, onScreen, present, sameKitchen, settled } from '../wants.ts';
+import { capital, heading, inOneLine } from '../wording.ts';
+import { doubts, exactly, minus, plus, theirKitchens, type Doubt } from './check.ts';
+import { anyKitchen } from './heard.ts';
+import { tidy } from './read.ts';
+import type { Find } from './plan.ts';
+import type { Choice, Kept, Option, Requirement } from './store.ts';
+
+// Turns a wish into the search on the table. What holds for every search is put back in, whatever got lost is found again, and
+// where two readings are left, the customer gets both of them as buttons.
+
+export type Asked = { search: SearchInput; parts?: Requirement[]; kept: Kept };
+const price = ['max_price_inr', 'under_inr'] as const;
+
+/** A new search with everything in it that holds until they change it: what they avoid, how they eat, and limits set by hand. */
+export function together(plan: Pick<Find, 'search' | 'parts' | 'free' | 'always'>, avoid: string[], before: Kept = {}): Asked {
+  const { search, always, free } = plan;
+  const kept: Kept = { ...before };
+  if (always || free.includes('diet')) { delete kept.veg_only; delete kept.jain_only; delete kept.eggs; }
+  if (always) Object.assign(kept, { veg: { veg_only: true }, vegan: { veg_only: true }, jain: { jain_only: true }, eggetarian: { eggs: true } }[always]);
+  // The newest number counts.
+  if (free.includes('price') || price.some(name => search[name] !== undefined)) delete kept.max_price_inr;
+  if (free.includes('minutes') || search.max_eta_minutes !== undefined) delete kept.max_eta_minutes;
+  const { eggs: _eggs, ...limits } = kept;
+  return { kept, ...(plan.parts && { parts: plan.parts }), search: settled({ ...limits, ...search, exclude_allergens: [...avoid, ...search.exclude_allergens ?? [], ...(always === 'vegan' ? ['dairy', 'egg'] as const : [])] as SearchInput['exclude_allergens'] }) };
+}
+
+/** The search on the table without what holds for every search. A follow-up starts from this. */
+export function ownPart(search: SearchInput, kept: Kept = {}): SearchInput {
+  const { exclude_allergens: _avoid, restaurant_id: _kitchen, ...own } = search;
+  if (kept.max_price_inr !== undefined && own.max_price_inr === kept.max_price_inr) delete own.max_price_inr;
+  if (kept.max_eta_minutes !== undefined && own.max_eta_minutes === kept.max_eta_minutes) delete own.max_eta_minutes;
+  if (kept.veg_only) delete own.veg_only;
+  if (kept.jain_only) delete own.jain_only;
+  return own;
+}
+
+const simple = (text: string) => text.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
+const there = /\b(?:there|here|this|that|same|their|they|them|it|its|kitchen|restaurant|place|wahi|wahin|wahan|yahi|yahan|us|usi|is|isi|inka|unka|unke)\b/;
+/** Drops every kitchen that a model has made up. Theirs is in their words, in the last search, or in front of them while they say "there". */
+export function realKitchens(search: SearchInput, text: string, around: { last: SearchInput; kitchen?: string; choices: Pick<Choice, 'restaurant_name'>[]; bill?: string | null }): SearchInput {
+  const said = ' ' + simple(text) + ' ';
+  const before = [...around.last.with ?? [], ...around.last.with_any ?? [], ...around.last.without ?? [], ...(around.kitchen ? [around.kitchen] : [])].filter(isKitchen);
+  const close = [...around.choices.map(choice => choice.restaurant_name), ...(around.bill ? [around.bill] : []), ...before];
+  // "From any kitchen" leaves the one they were looking at.
+  const stays = !anyKitchen.test(said);
+  const real = (word: string) => !isKitchen(word) || said.includes(' ' + simple(word) + ' ') || said.includes(' ' + simple(word).replace(/ \d+$/, '') + ' ') ||
+    (stays && (before.some(name => sameKitchen(name, word)) || (there.test(said) && close.some(name => sameKitchen(name, word)))));
+  return present({ ...search, with: search.with?.filter(real), with_any: search.with_any?.filter(real), without: search.without?.filter(real) });
+}
+
+/** The heading always says something about the taste. A button and a question only do when it matters. */
+const anyTaste = / of any taste\b/g;
+/** Every group of the heading by itself, the way a button says it: "With dairy", "Under ₹300", "Paneer". */
+function groupsOf({ search, parts }: Pick<Asked, 'search' | 'parts'>): string[] {
+  const { limits, topic } = onScreen(search);
+  return heading(limits, parts ? { ...topic, parts } : topic).map(group => inOneLine([group]).replace(anyTaste, '').replace(/^Something\s*/, '').replace(/^no (?=\w)/, 'without ')).filter(Boolean);
+}
+export const doesNotMatter = "Doesn't matter";
+/** What makes the difference between two searches, as the labels of two buttons. */
+export function apart(one: Pick<Asked, 'search' | 'parts'>, two: Pick<Asked, 'search' | 'parts'>): [string, string] {
+  const [a, b] = [groupsOf(one), groupsOf(two)];
+  const only = (some: string[], others: string[]) => capital(some.filter(group => !others.includes(group)).join(', '));
+  return [only(a, b) || doesNotMatter, only(b, a) || doesNotMatter];
+}
+
+export type Either = { asks: string; options: Option[] };
+const small = (label: string) => (/^(?:Jain|South|North|Chinese|Indian)\b/.test(label) ? label : label.slice(0, 1).toLowerCase() + label.slice(1));
+/** Both readings of a message as one short question. Null when they come to the same. */
+export function either(one: Asked, two: Asked, hi: boolean): Either | null {
+  const [a, b] = apart(one, two);
+  if (a === b) return null;
+  const options = [{ label: a, search: one.search, ...(one.parts && { parts: one.parts }) }, { label: b, search: two.search, ...(two.parts && { parts: two.parts }) }];
+  if (a === doesNotMatter) return either(two, one, hi);
+  if (b === doesNotMatter) return { options, asks: hi ? `${a} chahiye, ya koi farak nahi padta?` : `Should it be ${small(a)}, or doesn't that matter?` };
+  return { options, asks: hi ? `Aapka matlab ${small(a)} ya ${small(b)}?` : `Did you mean ${small(a)} or ${small(b)}?` };
+}
+
+/**
+ * Holds a model's search against the customer's own words. What they said clearly is put back in. What could be meant another way
+ * comes back as a question, and so does a number that has no place yet.
+ */
+export function inTheirWords(text: string, asked: Asked, hi: boolean): Asked & { question?: Either; spare?: number } {
+  let search = theirKitchens(text, exactly(text, asked.search));
+  let doubt: Doubt = doubts(text, search, asked.parts);
+  if (Object.keys(doubt.bounds).length) search = settled({ ...search, ...doubt.bounds });
+  // "Without nuts" is plain enough. Nobody has to ask about it, and leaving it out could hurt somebody. The search itself says it
+  // when the menu knows nothing about a word, such as "light".
+  for (const term of doubt.missing) if (term.wants !== null || term.sort || term.meaning!.is === 'unsaid') search = plus(search, term);
+  doubt = doubts(text, search, asked.parts);
+  const now = { ...asked, search };
+  const [turned] = doubt.turned;
+  if (turned) {
+    const question = either({ ...now, search: plus(minus(search, turned), turned, turned.wants !== false) }, { ...now, search: plus(minus(search, turned), turned, turned.wants === false) }, hi);
+    if (question) return { ...now, question };
+  }
+  const [missing] = doubt.missing;
+  if (missing) {
+    const question = either({ ...now, search: doubt.missing.reduce((all, term) => plus(all, term), search) }, now, hi);
+    if (question) return { ...now, question };
+  }
+  return { ...now, ...(doubt.spare.length && { spare: doubt.spare[0] }) };
+}
+
+/** A search as part of a sentence: "something with dairy, under ₹300". What they avoid goes without saying. */
+export function titleOf(search: SearchInput): string {
+  const { limits, topic } = onScreen({ ...search, exclude_allergens: undefined });
+  return small(inOneLine(heading(limits, topic)).replace(anyTaste, '').replace(/^Something, /, 'Something '));
+}
+
+/** Something the menu can answer, in the place of words that it can't. */
+export function instead(silent: string[], { search, parts, kept }: Asked, avoid: string[], hi: boolean): Either {
+  const gone = new Set(silent.map(word => plainWords(word)));
+  const left = (words?: string[]) => words?.filter(word => !gone.has(plainWords(word)));
+  const rest = present({ ...search, with: left(search.with), with_any: left(search.with_any), without: left(search.without) }) as SearchInput;
+  const wants = (words?: string[]) => (words ?? []).filter(word => gone.has(plainWords(word)));
+  const one = (label: string, more: SearchInput, asks: string): Either => ({ asks, options: [{ label, search: settled({ ...rest, ...more }), ...(parts && { parts }) }] });
+  // A label knows dairy, and not cheese.
+  const part = [...wants(search.with), ...wants(search.with_any)].map(meaningOf).find(m => m.is === 'allergen');
+  const whole = part?.is === 'allergen' ? part.labels[0]! : null;
+  if (whole && !avoid.includes(whole)) {
+    const name = whole.replaceAll('_', ' ');
+    return one(`With ${name}`, { with: [...rest.with ?? [], name] }, hi ? `${capital(name)} wali dishes dikhaun?` : `Shall I show you dishes with ${name}?`);
+  }
+  if (wants(search.without).some(word => /^(?:onions?|garlic|pyaa?z|lahsun|lehsun)$/.test(plainWords(word)))) return one('Jain dishes', { jain_only: true }, hi ? 'Jain dishes inke bina banti hain. Woh dikhaun?' : 'Jain dishes are made without onion and garlic. Shall I show you those?');
+  const own = ownPart(rest, kept);
+  if (Object.keys(own).length || parts) return one('Show them anyway', {}, hi ? `Phir bhi ${titleOf(rest)} dikhaun?` : `Shall I show you ${titleOf(rest)} anyway?`);
+  return one('Best rated first', { sort_by: 'dish_rating', sort_order: 'desc' }, hi ? 'Sabse achhi rating wali dishes dikhaun?' : 'Shall I show you the best rated dishes?');
+}
+
+const starts = { find: /^(?:show|find|search|suggest|recommend|dikha\w*|dhoond\w*|give me something|i (?:also )?want something)\b/, change: /^(?:add|remove|delete|swap|replace|cancel|empty|make it|hata\w*|daal\w*|nikaal\w*)\b/ };
+/** The part of a message that is a thing of its own and hasn't been done yet. */
+export function leftOver(text: string, did: 'find' | 'look' | 'change'): string | undefined {
+  const parts = tidy(text).replace(/[.!?]+$/, '').split(/\s*(?:[,;.]|\b(?:and then|and also|then|and|also|phir|aur phir|aur|plus)\b)\s*/).filter(Boolean);
+  if (parts.length < 2) return undefined;
+  const others = parts.filter(part => (did !== 'find' && starts.find.test(part)) || (did !== 'change' && starts.change.test(part)));
+  return others.length && others.length < parts.length ? others.join(' and ') : undefined;
+}

@@ -29,7 +29,7 @@ async function changesNothing(app: App, table: On, text: string) {
 }
 /** Notes what the model is asked, and leaves the thinking to the offline planner. */
 function overheard(t: TestContext, planner: Partial<Provider> = {}) {
-  const heard: { message: string; recent: string[][]; lastKitchen?: string }[] = [];
+  const heard: { message: string; talk?: string[][]; last?: { with?: string[] } }[] = [];
   const provider: Provider = { ...offlinePlanner, ...planner, propose(request, owner) {
     heard.push(JSON.parse(request.intent));
     return (planner.propose ?? offlinePlanner.propose)(request, owner);
@@ -79,14 +79,16 @@ test('while a menu is open, a question keeps it open, and a yes still counts', a
   // A price needs no planner. For anything else, it knows whose menu it is, and what was said before.
   assert.equal(heard.length, 0);
   await changesNothing(app, table, 'hello');
-  assert.deepEqual([heard.at(-1)!.lastKitchen, heard.at(-1)!.recent.map(([you]) => you)], [menu.kitchen!.name, ['what does the first one cost?']]);
+  assert.equal(heard.length, 0);
+  await changesNothing(app, table, 'which of them goes with a rainy evening?');
+  assert.deepEqual([heard.at(-1)!.last, heard.at(-1)!.talk!.map(([you]) => you)], [{ with: [menu.kitchen!.name] }, ['what does the first one cost?', 'hello']]);
   const bill = await about(app, table, 'put the first one in my basket');
   assert.deepEqual([bill.brings, bill.lead, bill.kitchen, bill.cart.lines.length], [false, 'bill', 'R001', 1]);
   assert.match(bill.says, /Say yes to place it/);
   assert.deepEqual((await app.ask('yes', table)).answer.orders.map(o => o.lines[0]!.dish.id), [table.screenDishIds[0]]);
   // From the opening, what was said before no longer counts.
-  await app.ask('hello', { fresh: true });
-  assert.deepEqual([heard.at(-1)!.recent, heard.at(-1)!.lastKitchen], [[], undefined]);
+  await app.ask('what goes with a rainy evening?', { fresh: true });
+  assert.deepEqual([heard.at(-1)!.talk, heard.at(-1)!.last], [undefined, undefined]);
 });
 
 test('without the planner, a question about a label leaves everything as it is too', async t => {
@@ -94,29 +96,37 @@ test('without the planner, a question about a label leaves everything as it is t
   const { dishes } = await app.search();
   const table: On = { limits: nothing, topic: {}, kitchen: null, screenDishIds: six({ dishes } as Laid).map(d => d.id) };
   assert.match(await changesNothing(app, table, 'does the second one contain dairy?'), /label .*dairy|dairy .*label/);
-  assert.match(await changesNothing(app, table, 'does rasmalai contain dairy?'), /^Yes, .*dairy/);
+  // It isn't one of the dishes on the table, so its own label is looked up.
+  assert.equal(await changesNothing(app, table, 'does rasmalai contain dairy?'), 'Rasmalai has dairy on its label.');
   await changesNothing(app, table, 'what can you do');
   const found = await about(app, table, 'find something sweet');
   assert.deepEqual([found.brings, found.lead, found.limits.taste], [true, 'results', 'sweet']);
 });
 
-test('when the planner has used up its day, a search still finds dishes and nothing else happens', async t => {
+test("when the planner has used up its day, Genie says so and doesn't guess, and everything exact goes on", async t => {
   const { start } = overheard(t, { async propose() { throw new Problem('GENIE_DAILY', 'Genie has reached its limit for today.', 429); } });
   const { app } = await start();
-  const found = (await app.ask('find something spicy under 300', { fresh: true })).answer;
-  assert.deepEqual([found.failure, found.lead, found.limits], ['used-up', 'results', { ...nothing, price: 299, taste: 'spicy' }]);
+  const cannot = "Genie can't chat right now. Try a dish name, or use the limits above.";
+  const lost = (await app.ask('find something spicy under 300', { fresh: true })).answer;
+  assert.deepEqual([lost.says, lost.failure, lost.lead, lost.table, lost.limits], [cannot, 'used-up', null, null, nothing]);
+  const found = (await app.ask('spicy paneer', { fresh: true })).answer;
+  assert.deepEqual([found.failure, found.lead, found.limits, found.topic], [null, 'results', { ...nothing, taste: 'spicy' }, { with: ['paneer'] }]);
   const dishes = six(found.table!);
-  assert.ok(dishes.length === 6 && dishes.every(d => d.price <= 300 && d.spice >= 3));
+  assert.ok(dishes.length === 6 && dishes.every(d => d.spice >= 3 && /paneer/i.test(d.name)));
   const table: On = { limits: found.limits, topic: found.topic, kitchen: null, screenDishIds: dishes.map(d => d.id) };
   // A price is on the menu, so that needs no planner.
   await changesNothing(app, table, 'what does the second one cost?');
-  for (const text of ['put the first one in my basket', 'any vegetarian advice for me?']) {
-    const { failure, lead, table: laid, limits, cart } = (await app.ask(text, table)).answer;
-    assert.deepEqual([failure, lead, laid, limits, cart.lines], ['used-up', null, null, table.limits, []], text);
+  for (const text of ['put a nice one of these in my basket', 'any vegetarian advice for me?']) {
+    const { says, failure, lead, table: laid, limits, cart } = (await app.ask(text, table)).answer;
+    assert.deepEqual([says, failure, lead, laid, limits, cart.lines], [cannot, 'used-up', null, null, table.limits, []], text);
   }
   // An allergy counts all the same, because it needs no model.
   const told = (await app.ask("I'm allergic to dairy", table)).answer;
-  assert.deepEqual([told.failure, told.limits], ['used-up', { ...table.limits, avoid: ['dairy'] }]);
+  assert.deepEqual([told.failure, told.limits], [null, { ...table.limits, avoid: ['dairy'] }]);
+  const late = (await app.ask('I have trouble with wheat, my stomach is allergic', table)).answer;
+  assert.deepEqual(late.limits.avoid, ['gluten']);
+  const bill = (await app.ask('add the first one', table)).answer;
+  assert.deepEqual([bill.failure, bill.lead, bill.cart.lines.map(l => l.dish.id)], [null, 'bill', [dishes[0]!.id]]);
 });
 
 test('all questions share the spare attempts that Genie allows itself', async t => {
@@ -144,6 +154,6 @@ test('questions are counted in the same log as before, without a word of what wa
   const log = await readFile(process.env.GENIE_TURN_LOG, 'utf8');
   const [row, ...rest] = log.trim().split('\n').map(line => turnRow.parse(JSON.parse(line)));
   // The last one is Genie's own summary at the end of every turn.
-  assert.deepEqual([row!.kind, row!.requests, row!.tools, rest], ['search', 1, ['view_cart','search_restaurants','search_restaurants','view_cart'], []]);
+  assert.deepEqual([row!.kind, row!.requests, row!.tools, rest], ['search', 1, ['view_cart','search_restaurants','view_cart'], []]);
   assert.ok(row!.firstMs !== null && row!.input > 0 && !log.includes('spicy'));
 });

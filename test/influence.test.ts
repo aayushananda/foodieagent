@@ -1,51 +1,81 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { harness } from './genie-helpers.ts';
-import { Gateway } from '../src/genie/client.ts';
-import { Conversations } from '../src/genie/store.ts';
-import { searchInput } from '../src/contract.ts';
+import type { SearchInput } from '../src/contract.ts';
 import type { Proposal } from '../src/genie/provider.ts';
 
-const read = (args: Proposal['args']) => ({ name: 'search_restaurants', args });
-test('identical unconstrained requests admit either read at MCP but only the exact planner match in chat', async t => {
-  const intents: string[] = [];
-  for (const answer of [read({ limit: 3 }), read({ limit: 2 }),
-    { name: 'add_to_cart', args: { dish_id: 'B', quantity: 1 } }, read({ restaurant_id: 'other', limit: 3 })]) {
-    const executed: object[] = [];
-    const named = 'restaurant_id' in answer.args;
-    const h = await harness({ synthetic: true, hooks: { onSearch: args => executed.push(args) },
-      provider: { label: 'Offline intervention', async propose(request) {
-        assert.deepEqual(request.functions.map(f => f.name), ['search_restaurants']);
-        if (named) assert.equal(JSON.parse(request.intent).requirements['requested restaurant code'], 'unit');
-        else intents.push(request.intent);
-        return answer;
-      } } });
-    t.after(h.cleanup);
-    if (named) {
-      await h.db.query(`INSERT INTO restaurants SELECT 'other','Elsewhere',city,cuisine,lat,lng,rating,open_hours,is_open,price_band
-        FROM restaurants WHERE id='unit'`);
-      await h.db.query("UPDATE dishes SET restaurant_id='other' WHERE id='B'");
-    }
-    const repo = new Conversations(h.db);
-    const { version } = await repo.read(h.owner);
-    const direct = new Gateway(h.port, repo, { owner: h.owner, token: h.token }, version, () => {});
-    for (const limit of [2, 3]) {
-      const args = searchInput.parse({ limit });
-      assert.equal((await direct.call('search_restaurants', args)).matches.length, 2);
-    }
-    if (named) assert.equal((await direct.call('search_restaurants', answer.args)).matches[0]?.restaurant_name, 'Elsewhere');
-    const result = await h.web.say(named ? 'Find a meal from Kitchen' : 'Find a meal');
-    const agreed = answer.args.limit === 3 && !named;
-    if (named) {
-      assert.deepEqual(JSON.parse(JSON.stringify(executed)), [{ limit: 1 }], 'one look at the names of all kitchens');
-    } else assert.deepEqual(executed, agreed ? [{ limit: 3 }] : []);
-    assert.deepEqual(h.web.tools, agreed || named ? ['view_cart', 'search_restaurants'] : ['view_cart']);
-    assert.equal(result.choices.length, agreed ? 2 : 0);
-    if (!agreed) assert.match(result.message!, /haven't changed anything/);
-    assert.equal(result.cart.revision, 0);
-    assert.deepEqual(await h.effects(), { edits: 0, quotes: 0, orders: 0 });
+// What a model can and can't do. It says what a message means, and the customer's own words decide how far that goes.
+
+const find = (args: object = {}): Proposal => ({ name: 'find', args: { ...args } });
+const change = (args: object): Proposal => ({ name: 'change', args: { ...args } });
+
+test('a search keeps what the customer said and loses what only the model said', async t => {
+  let answer = find();
+  let asked = 0;
+  const searches: SearchInput[] = [];
+  const h = await harness({ copy: true, budget: 2000, hooks: { onSearch: q => searches.push(q) }, provider: { label: 'Offline', async propose() { asked++; return answer; } } });
+  t.after(h.cleanup);
+  await h.web.signup({ city: 'Pune', diet: 'nonveg', allergens: [], budget: 2000 });
+  const cases: [say: string, model: object, search: Partial<SearchInput>, gone?: (keyof SearchInput)[]][] = [
+    // The model forgets something. It comes back from the words.
+    ['could I get some paneer that is not too costly, 300 at most', { with: ['paneer'] }, { with: ['paneer'], max_price_inr: 300 }],
+    ['could I get paneer, only I want it without any gluten', { with: ['paneer'] }, { with: ['paneer'], exclude_allergens: ['gluten'] }],
+    ['I would love a dosa within 25 minutes', { with: ['dosa'] }, { with: ['dosa'], max_eta_minutes: 25 }],
+    // The model turns a number or a comparison around.
+    ['I would love a dosa under 300', { with: ['dosa'], limits: ['price<=300'] }, { with: ['dosa'], under_inr: 300 }, ['max_price_inr']],
+    ['I would love a dosa up to 300', { with: ['dosa'], limits: ['price<300'] }, { with: ['dosa'], max_price_inr: 300 }, ['under_inr']],
+    ['I would love a dosa up to 300', { with: ['dosa'], limits: ['price<=500'] }, { with: ['dosa'], max_price_inr: 300 }],
+    // The model makes something up: a limit, a kitchen, a time, a diet for good, and an allergen to leave out.
+    ['what about a nice dosa for me', { with: ['dosa'], limits: ['price<=120', 'minutes<=5'], count: 4 }, { with: ['dosa'] }, ['max_price_inr', 'max_eta_minutes', 'quantity']],
+    ['what about a nice dosa for me', { with: ['dosa', 'Dosa Darbar 101'], open_at: '02:00', always: ['jain'] }, { with: ['dosa'], jain_only: true }, ['restaurant_id', 'open_at']],
+    ['what about a nice dosa for me', { with: ['dosa'], without: ['dairy', 'egg'] }, { with: ['dosa'] }, ['exclude_allergens']],
+  ];
+  for (const [say, model, want, gone = []] of cases) {
+    // An allergen that they leave out outlasts a new search, so it has to go by name.
+    await h.web.say('Reset chat exclusions');
+    await h.web.say('New search');
+    answer = find(model);
+    const before = searches.length;
+    const { message } = await h.web.say(say);
+    const search = searches.at(-1)!;
+    assert.ok(searches.length > before, `${say}: ${message}`);
+    assert.deepEqual(Object.fromEntries(Object.keys(want).map(key => [key, search[key as keyof SearchInput]])), want, `${say} ${JSON.stringify(model)}`);
+    for (const key of gone) assert.equal(search[key], undefined, `${say} ${JSON.stringify(model)}: ${key}`);
   }
-  assert.equal(intents.length, 3);
-  assert.equal(new Set(intents).size, 1);
-  assert.deepEqual(JSON.parse(intents[0]!).requirements, { 'maximum suggestions to show': 3 });
+  // A diet that only the model took for good is gone with the next wish.
+  answer = find({ with: ['dosa'] });
+  await h.web.say('what about another nice dosa for me');
+  assert.equal(searches.at(-1)!.jain_only, undefined);
+  assert.equal(asked, cases.length + 1, 'one question for each message');
+});
+
+test('a wish read the other way round becomes a question, and both answers are buttons', async t => {
+  let answer = find();
+  const h = await harness({ copy: true, budget: 2000, provider: { label: 'Offline', propose: async () => answer } });
+  t.after(h.cleanup);
+  await h.web.signup({ city: 'Pune', diet: 'nonveg', allergens: [], budget: 2000 });
+  answer = find({ without: ['dairy'] });
+  const asked = await h.web.say('I would like something with dairy in it');
+  assert.equal(asked.message, 'Did you mean with dairy or without dairy?');
+  assert.deepEqual([asked.pending, asked.choices.length, asked.avoid], ['either', 0, []], 'nothing counts before they have answered');
+  const chosen = await h.web.say('With dairy');
+  assert.ok(chosen.choices.length === 6 && chosen.choices.every(d => d.allergens.includes('dairy')));
+  // The model asks by itself when it can't tell.
+  answer = { name: 'ask', args: { one: { with: ['paneer'] }, two: { with: ['spicy'] } } };
+  const both = await h.web.say('hmm paneer or rather something hot');
+  assert.match(both.message!, /^Did you mean /);
+  assert.equal(both.pending, 'either');
+});
+
+test('a model that wants to change something without being asked gets nowhere', async t => {
+  let answer = find();
+  const h = await harness({ synthetic: true, budget: 1000, provider: { label: 'Offline', propose: async () => answer } });
+  t.after(h.cleanup);
+  await h.web.say('Find a meal');
+  for (const call of [change({ do: 'add', dish: 'S1' }), change({ do: 'order' }), change({ do: 'empty' }), change({ do: 'swap', dish: 'S1', line: 'B1' }), { name: 'place_order', args: {} }, { name: 'add_to_cart', args: { dish_id: 'B', quantity: 1 } }]) {
+    answer = call;
+    const result = await h.web.say('Find a meal that my aunt would like');
+    assert.equal(result.cart.revision, 0, JSON.stringify(call));
+    assert.deepEqual(await h.effects(), { edits: 0, quotes: 0, orders: 0 }, JSON.stringify(call));
+  }
 });

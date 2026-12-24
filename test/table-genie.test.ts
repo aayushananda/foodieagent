@@ -69,7 +69,7 @@ test('a kitchen by name, a dish that fits nothing, more of the same, and two dis
   const place = (await app.ask('paneer from Tadka Cafe 73', { fresh: true })).answer;
   assert.deepEqual([place.lead, place.table?.kitchen?.name, place.kitchen], ['results', 'Tadka Cafe 73', place.table?.kitchen?.id]);
   // A menu comes whole. The page shows what they asked for from it.
-  assert.deepEqual([place.table!.dishes.length, place.topic], [25, { query: 'paneer' }]);
+  assert.deepEqual([place.table!.dishes.length, place.topic], [25, { with: ['paneer'] }]);
   assert.match(place.table!.dishes[0]!.name, /paneer/i);
 
   const none = (await app.ask('kadai paneer under 50', { fresh: true })).answer;
@@ -77,7 +77,7 @@ test('a kitchen by name, a dish that fits nothing, more of the same, and two dis
   assert.ok(none.table!.dishes.length && none.table!.dishes.every(d => /^Kadai Paneer/.test(d.name)));
   const cheapest = Math.min(...none.table!.dishes.map(d => d.price));
   assert.equal(none.says, `The cheapest kadai paneer that's open now costs ₹${cheapest}, and you want to pay less than ₹50.`);
-  assert.deepEqual([none.table!.why!.says, none.limits.price, none.topic], [none.says, 49, { query: 'kadai paneer' }]);
+  assert.deepEqual([none.table!.why!.says, none.limits.price, none.topic], [none.says, 49, { with: ['kadai paneer'] }]);
 
   const first = (await app.ask('something spicy', { fresh: true })).answer;
   const shown = six(first.table!).map(d => d.id);
@@ -101,11 +101,15 @@ test('the table has one taste at a time, so a new one replaces the old one', asy
     (await app.ask(text, { limits: last.limits, topic: last.topic })).answer;
   const hot = (await app.ask('something spicy under 300 without peanut', { fresh: true })).answer;
   const sweet = await then('something sweet', hot);
-  assert.deepEqual([sweet.limits, sweet.topic], [{ ...nothing, price: 299, taste: 'sweet', avoid: ['peanut'] }, {}]);
-  assert.ok(six(sweet.table!).every(d => d.cuisine === 'Desserts' && d.price <= 300 && !d.allergens.includes('peanut')), sweet.says);
+  // A price that was said for the last wish is over with it. What they avoid stays.
+  assert.deepEqual([sweet.limits, sweet.topic], [{ ...nothing, taste: 'sweet', avoid: ['peanut'] }, {}]);
+  assert.ok(six(sweet.table!).every(d => d.cuisine === 'Desserts' && !d.allergens.includes('peanut')), sweet.says);
   const again = await then('something spicy', sweet);
-  assert.deepEqual([again.limits, again.topic], [hot.limits, {}]);
+  assert.deepEqual([again.limits, again.topic], [{ ...hot.limits, price: null }, {}]);
   assert.ok(six(again.table!).every(d => d.spice >= 3 && d.cuisine !== 'Desserts'), again.says);
+  // A price that they set by hand on the bar stays for the next wish.
+  const byHand = (await app.ask('something spicy', { limits: { ...sweet.limits, price: 250 }, topic: sweet.topic })).answer;
+  assert.deepEqual(byHand.limits, { ...sweet.limits, taste: 'spicy', price: 250 });
   // Asked for in one breath, it stays both.
   const both = await then('something sweet and spicy', hot);
   assert.match(both.says, /both sweet and spicy/);
@@ -127,32 +131,27 @@ test('without Genie, or when Genie has said enough today, only words are missing
   let error: Error = new Error('timeout');
   const broken: Provider = { label: 'Broken', async propose() { throw error; } };
   const { app } = await open(t, { provider: broken });
-  // Genie looks for dishes by itself when its model is away. The limits and the allergy still hold.
-  const found = (await app.ask('something spicy under 300 without dairy', { fresh: true })).answer;
-  assert.deepEqual([found.lead, found.limits], ['results', { ...nothing, price: 299, taste: 'spicy', avoid: ['dairy'] }]);
+  const cannot = "Genie can't chat right now. Try a dish name, or use the limits above.";
+  // Without a model nobody guesses what a sentence means. The allergy in it still holds.
+  const lost = (await app.ask('something spicy under 300 without dairy', { fresh: true })).answer;
+  assert.deepEqual([lost.says, lost.failure, lost.lead, lost.table, lost.limits], [cannot, 'silent', null, null, { ...nothing, avoid: ['dairy'] }]);
+  // A dish and what it should be like is exact enough.
+  const found = (await app.ask('spicy biryani', { limits: { ...lost.limits, price: 500 } })).answer;
+  assert.deepEqual([found.failure, found.lead, found.limits, found.topic], [null, 'results', { ...nothing, price: 500, taste: 'spicy', avoid: ['dairy'] }, { with: ['biryani'] }]);
   const spicy = six(found.table!);
-  assert.ok(spicy.length === 6 && spicy.every(d => d.price <= 300 && d.spice >= 3 && !d.allergens.includes('dairy')));
-  // With dishes to look at it isn't silence. It is a short break.
-  assert.equal(found.failure, 'paused');
-  // Anything that would change the order needs the model, and doesn't happen without it.
-  const add = async () => {
-    const { answer } = await app.ask('add the first one', { limits: found.limits, topic: found.topic, screenDishIds: spicy.map(d => d.id) });
-    assert.deepEqual([answer.lead, answer.table, answer.limits, answer.cart.lines], [null, null, found.limits, []]);
-    return answer.failure;
-  };
-  assert.equal(await add(), 'silent');
-  error = new Problem('GENIE_BUSY', 'Genie is busy right now.', 429);
-  assert.equal(await add(), 'paused');
-  error = new Problem('GENIE_DAILY', 'Genie has reached its limit for today.', 429);
-  assert.equal(await add(), 'used-up');
-  // The day is still used up when Genie finds something by itself.
-  const more = (await app.ask('something sweet under 200', { fresh: true, limits: { ...nothing, avoid: ['dairy'] } })).answer;
-  assert.deepEqual([more.failure, more.lead, more.limits.price, more.limits.taste, more.limits.avoid], ['used-up', 'results', 199, 'sweet', ['dairy']]);
-  assert.ok(six(more.table!).length === 6 && more.table!.dishes.every(d => !d.allergens.includes('dairy')));
+  const say = (text: string) => app.ask(text, { limits: found.limits, topic: found.topic, screenDishIds: spicy.map(d => d.id) }).then(({ answer }) => answer);
+  // Anything that leaves room for doubt never touches the order.
+  for (const [thrown, failure] of [[error, 'silent'], [new Problem('GENIE_BUSY', 'Genie is busy right now.', 429), 'paused'], [new Problem('GENIE_DAILY', 'Genie has reached its limit for today.', 429), 'used-up']] as const) {
+    error = thrown;
+    const answer = await say('get me whatever you think is best here');
+    assert.deepEqual([answer.says, answer.failure, answer.lead, answer.table, answer.limits, answer.cart.lines], [cannot, failure, null, null, found.limits, []]);
+  }
+  const added = await say('add the first one');
+  assert.deepEqual([added.failure, added.lead, added.cart.lines.length], spicy.length ? [null, 'bill', 1] : [null, null, 0]);
 
   const off = await open(t, { provider: disabled });
   const dosa = (await off.app.ask('dosa')).answer;
-  assert.deepEqual([dosa.lead, dosa.failure, dosa.table!.dishes[0]!.name.includes('Dosa')], ['results', 'off', true]);
+  assert.deepEqual([dosa.lead, dosa.failure, dosa.table!.dishes[0]!.name.includes('Dosa')], ['results', null, true]);
   const { dishes } = await off.app.search();
   await off.app.order(dishes[0]!.id, 1);
   const placed = await off.app.place((await off.app.review()).review);
@@ -177,8 +176,10 @@ test('something new stops the answer before it, and leaving stops it too', async
   const shown = six({ dishes } as Laid).map(d => d.id);
   const hold = () => { held = true; return new Promise<void>(resolve => { waiting = resolve; }); };
 
+  // This one is for the model. Without anything else happening, it adds the dish.
+  const adds = 'The first one is a good idea, so put it in';
   const ready = hold();
-  const old = app.ask('add the first one', { screenDishIds: shown });
+  const old = app.ask(adds, { screenDishIds: shown });
   await ready;
   held = false;
   const next = (await app.ask('something spicy', { screenDishIds: shown })).answer;
@@ -189,7 +190,7 @@ test('something new stops the answer before it, and leaving stops it too', async
   // They leave while Genie is thinking. Stopping also reports what the order looks like now.
   const away = new AbortController();
   const again = hold();
-  const left = app.ask('add the first one', { screenDishIds: shown }, away.signal).catch(() => null);
+  const left = app.ask(adds, { screenDishIds: shown }, away.signal).catch(() => null);
   await again;
   held = false;
   away.abort();
@@ -203,4 +204,5 @@ test('something new stops the answer before it, and leaving stops it too', async
   assert.deepEqual(rows, [{ busy: 'false' }]);
   await app.start();
   assert.equal((await app.ask('something sweet')).answer.lead, 'results');
+  assert.deepEqual((await app.ask(adds, { screenDishIds: shown })).answer.cart.lines.map(l => l.dish.id), [shown[0]]);
 });

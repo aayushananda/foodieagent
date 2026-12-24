@@ -1,4 +1,5 @@
 import { Client, StreamableHTTPClientTransport } from '@modelcontextprotocol/client';
+import { AjvJsonSchemaValidator } from '@modelcontextprotocol/client/validators/ajv';
 import { tools, type ToolName, type SearchInput } from '../contract.ts';
 import { toolCalled } from './metrics.ts';
 import { Problem } from '../errors.ts';
@@ -7,6 +8,19 @@ import type { Conversations, Result, Session } from './store.ts';
 
 export type Progress = (tool: ToolName, status: 'working' | 'done' | 'blocked' | 'uncertain') => void;
 export type Hooks = { onSearch?: (args: SearchInput) => void; onCall?: (name: ToolName, recovery: boolean) => void; onHttp?: () => void; afterResponse?: (name: ToolName) => void };
+
+// Every connection would compile the checks for all eight tools again, and there is one connection for each call.
+// The tools don't change while this process runs, so each check is compiled once.
+const ajv = new AjvJsonSchemaValidator();
+const checks = new Map<string, ReturnType<typeof ajv.getValidator>>();
+const once: Pick<AjvJsonSchemaValidator, 'getValidator'> = {
+  getValidator<T>(schema: Parameters<typeof ajv.getValidator>[0]) {
+    const key = JSON.stringify(schema);
+    const check = checks.get(key) ?? ajv.getValidator<T>(schema);
+    checks.set(key, check);
+    return check as ReturnType<typeof ajv.getValidator<T>>;
+  },
+};
 
 export class Gateway {
   private url: URL;
@@ -31,7 +45,7 @@ export class Gateway {
     const parsed = tools[name].inputSchema.parse(args);
     const token = await this.repo.permit(this.session, this.version, name, parsed, guard);
     const client = new Client({ name: 'twiggy-genie', version: '1.0.0' },
-      { versionNegotiation: { mode: { pin: '2026-07-28' } } });
+      { versionNegotiation: { mode: { pin: '2026-07-28' } }, jsonSchemaValidator: once });
     const transport = new StreamableHTTPClientTransport(this.url, {
       authProvider: { token: async () => token }, requestInit: { redirect: 'error' },
       fetch: (url, init) => {

@@ -3,7 +3,7 @@ import type { Diet, LimitsKey, TwiggyApp } from '../types.ts';
 import { together } from '../lib/limits.ts';
 import { clamp } from '../lib/words.ts';
 
-export type Editing = LimitsKey | 'kitchen' | 'add';
+export type Editing = LimitsKey | 'kitchen' | 'wish' | 'add';
 export interface Choice {
   label: string;
   on: boolean;
@@ -22,7 +22,7 @@ export function useLimitsEdit(app: TwiggyApp, zoom: number, openCard: () => void
   const { mine, limits: ask } = app;
   const limits = together(mine, ask);
   const chips =
-    (chosen === 'kitchen' && !!app.kitchen) || chosen === 'taste' || chosen === 'diet' || chosen === 'avoid' || chosen === 'add';
+    (chosen === 'kitchen' && !!app.kitchen) || (chosen === 'wish' && !!app.wish) || chosen === 'taste' || chosen === 'diet' || chosen === 'avoid' || chosen === 'add';
   const slider: 'price' | 'minutes' | null = chips
     ? null
     : chosen === 'minutes' && limits.minutes != null
@@ -45,11 +45,17 @@ export function useLimitsEdit(app: TwiggyApp, zoom: number, openCard: () => void
       { label: `Only ${app.kitchen}`, on: true, pick: () => undefined },
       { label: 'Every kitchen', on: false, pick: () => (app.openKitchen(null), open('price')) },
     );
+  if (chosen === 'wish' && app.wish)
+    choices.push(
+      { label: `Only ${app.wish}`, on: true, pick: () => undefined },
+      { label: 'Any dish', on: false, pick: () => (app.anyDish(), open('price')) },
+    );
   if (chosen === 'taste')
     choices.push(
       { label: 'Spicy', on: limits.taste === 'spicy', pick: () => app.setLimit({ taste: 'spicy' }) },
       { label: 'Sweet', on: limits.taste === 'sweet', pick: () => app.setLimit({ taste: 'sweet' }) },
-      { label: 'Any taste', on: !limits.taste, pick: () => app.setLimit({ taste: null }) },
+      ...(app.mild && !limits.taste ? [{ label: 'Mild', on: true, pick: () => undefined }] : []),
+      { label: 'Any taste', on: !limits.taste && !app.mild, pick: () => app.setLimit({ taste: null }) },
     );
   if (chosen === 'diet')
     for (const [label, diet] of DIETS)

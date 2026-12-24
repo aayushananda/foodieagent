@@ -164,6 +164,9 @@ export class Controller {
     let requested = 1;
     let notice = '';
 
+    const away = (code: string) => (code === 'GENIE_DAILY' ? pick('Genie has reached its limit for today.', 'Aaj ki Genie limit khatam ho gayi.') : pick('Genie is busy right now.', 'Genie abhi busy hai.')) +
+      pick(' You can still pick dishes and order them yourself.', ' Aap khud dishes chun kar order kar sakte hain.');
+
     async function mutate<N extends Write['name']>(name: N, args: Record<string, unknown>): Promise<Result<N>> {
       next.writing = { name, args };
       await save();
@@ -237,8 +240,7 @@ export class Controller {
         } catch (error) {
           if (!(error instanceof Problem) || !['GENIE_BUSY','GENIE_DAILY','PROVIDER_UNAVAILABLE'].includes(error.code)) throw error;
           note({ fallback: error.code === 'GENIE_DAILY' ? 'daily' : error.code === 'GENIE_BUSY' ? 'busy' : 'unavailable' });
-          notice = error.code === 'GENIE_DAILY' ? 'Genie has reached its limit for today. ' : 'Genie is busy right now. ';
-          notice += 'You can still browse and order from the menu. ';
+          notice = away(error.code);
         }
       }
       const result = await api.call('search_restaurants', proposed, { bound: binding(cart), rankByDish: labelled || !!any, ...(any && { names: any }), ...(hi && { hi }) });
@@ -500,8 +502,7 @@ export class Controller {
             delete next.approved;
             if (['GENIE_DAILY','GENIE_BUSY','PROVIDER_UNAVAILABLE'].includes(reason)) {
               note({ fallback: reason === 'GENIE_DAILY' ? 'daily' : reason === 'GENIE_BUSY' ? 'busy' : 'unavailable' });
-              notice = reason === 'GENIE_DAILY' ? pick('Genie has reached its limit for today. ','Aaj ki Genie limit khatam ho gayi. ') :
-                pick('Genie is busy right now. ','Genie abhi busy hai. ');
+              notice = away(reason);
               const fallback = parseIntent(text, previous);
               if (fallback.search && !fallback.edit && !rules.labelQuestion) {
                 const { restaurant_id, exclude_allergens, ...search } = fallback.filters;
@@ -510,7 +511,7 @@ export class Controller {
                 next.parts = fallback.parts;
                 return find(filters, 0, fallback.any ?? []);
               }
-              return pick('You can still pick dishes and order them yourself.', 'Aap khud dishes chun kar order kar sakte hain.');
+              return '';
             }
             if (reason === 'CONTEXT_LIMIT' || reason === 'REQUEST_LIMIT') break;
           }
@@ -643,6 +644,11 @@ export class Controller {
           return find(filters);
         }
       }
+      if (rules.declared && !intent.search && !intent.edit && !intent.choice && !intent.name && !intent.cuisine && blocked(cart.lines, rules.avoid).length) {
+        // A dish on the bill has to go first, and the bill has the button for that. So they stay where they are.
+        next.choices = choices;
+        return pick("I'll leave that out in this chat.", 'Theek hai, yeh is chat mein nahi dikhaunga.');
+      }
       if (intent.search || (!intent.edit && !intent.choice && (intent.name || intent.cuisine || intent.any || changed))) return find(filters);
       if (!intent.edit && !intent.choice) {
         // A word or two that could be a dish. The search knows whether anyone has it.
@@ -708,12 +714,16 @@ export class Controller {
         next.pending = { kind: 'cheaper', quantity: requested };
         next.message = pick(`That would make ${rupees(amount)}, which is ${over} over your limit. I haven't changed your order. Shall I look for something cheaper?`,
           `Total ${rupees(amount)} hoga, aapki limit se ${over} zyada. Order nahi badla. Kuch sasta dhoondun?`);
+      } else if (!edited && error instanceof Problem && ['GENIE_BUSY', 'GENIE_DAILY', 'PROVIDER_UNAVAILABLE'].includes(error.code)) {
+        notice = error.code === 'PROVIDER_UNAVAILABLE' ? refusal(error.code, hi)! : away(error.code);
+        next.message = '';
       } else {
         next.message = edited ? pick('Your order has changed, but I couldn\'t show you the total. Say “checkout” to see it.', 'Order badal gaya hai, par total nahi dikha saka. Dekhne ke liye “checkout” bolein.')
           : error instanceof Problem && refusal(error.code, hi) || pick("Something went wrong, and I haven't done that. Please try again.", 'Kuch gadbad ho gayi, yeh nahi hua. Dobara try karein.');
       }
     }
-    next.message = notice + next.message;
+    if (notice) next.away = notice;
+    next.message = [notice, next.message].filter(Boolean).join(' ');
     if (rules.declared && !next.writing) {
       const labels = rules.avoid.filter(a => a !== unverified && rules.labels.includes(a) && !user.allergens.includes(a));
       if (labels.length) {

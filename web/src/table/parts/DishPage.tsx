@@ -1,7 +1,7 @@
 import type { Dish, TwiggyApp } from '../types.ts';
 import { TABLE } from '../data/pictures.ts';
 import type { Layout } from '../lib/layout.ts';
-import { fixLabel, together, whyNot } from '../lib/limits.ts';
+import { fixLabel, together, verdict, whyNot } from '../lib/limits.ts';
 import { list, minutes, px, rupees } from '../lib/words.ts';
 import { DietMark } from './Dabba.tsx';
 
@@ -34,26 +34,28 @@ interface Props {
   at: Layout;
   qty: number;
   onQty: (n: number) => void;
+  onLimits: () => void;
   onNext: () => void;
 }
 
 /** One dish up close. One sentence says whether it fits, and the label is always spelled out. */
-export function DishPage({ className, app, at, qty, onQty, onNext }: Props) {
+export function DishPage({ className, app, at, qty, onQty, onLimits, onNext }: Props) {
   const d = app.dish;
   if (!d) return <section className={className} aria-label="Dish" />;
   const { dish: t, phone } = at;
-  const l = together(app.mine, app.limits);
+  // They chose this one themselves, so it doesn't have to be spicy or sweet any more. Every other limit still counts.
+  const l = { ...together(app.mine, app.limits), taste: null };
   const no = whyNot(d, l);
   const { title, portion } = splitName(d.name);
   const spare = [
     l.price != null && l.price > d.price && rupees(l.price - d.price),
     l.minutes != null && l.minutes > d.minutes && minutes(l.minutes - d.minutes),
   ].filter((s): s is string => !!s);
-  const any = l.price != null || l.minutes != null || !!l.taste || l.diet !== 'any' || l.avoid.length > 0;
+  const any = l.price != null || l.minutes != null || l.diet !== 'any' || l.avoid.length > 0;
   const fits = `Fits${phone && spare.length ? '' : ' all your limits'}${spare.length ? `, with ${list(spare)} to spare` : ''}.`;
   const label = labelOf(d);
   const clear = l.avoid.filter((a) => !d.allergens.includes(a));
-  const fix = no ? fixLabel(no, app.mine) : '';
+  const { kind, needs } = no ?? {};
   const total = rupees(d.price * qty);
   return (
     <section className={className} aria-label={d.name} style={{ background: TABLE[d.picture] }}>
@@ -98,7 +100,7 @@ export function DishPage({ className, app, at, qty, onQty, onNext }: Props) {
             >
               <path d={no ? 'M4 4l10 10M14 4L4 14' : 'M3 9.5l4 4L15 4.5'} />
             </svg>
-            <span>{no ? `${no.text}.` : fits}</span>
+            <span>{no ? verdict(d, l) : fits}</span>
           </p>
         )}
         <p className="tw-lab">
@@ -134,15 +136,14 @@ export function DishPage({ className, app, at, qty, onQty, onNext }: Props) {
               </button>
             </>
           )}
-          {no && fix && (
-            <button type="button" className="tw-go" onClick={() => app.loosen(no.kind as 'price' | 'minutes' | 'taste', no.needs)}>
-              {fix}
+          {kind && (
+            <button
+              type="button"
+              className="tw-go"
+              onClick={() => (kind === 'price' || kind === 'minutes' ? app.loosen(kind, needs ?? null) : onLimits())}
+            >
+              {fixLabel(kind, needs ?? null, app.mine)}
             </button>
-          )}
-          {no && !fix && (
-            <p>
-              <b>{no.kind === 'avoid' ? "Genie won't add this while you avoid it." : "It doesn't match what you eat."}</b>
-            </p>
           )}
           {!app.clash && (
             <button type="button" className="tw-ln" onClick={onNext}>

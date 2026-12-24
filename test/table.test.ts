@@ -58,21 +58,22 @@ test('six different dishes stand on the table, the rest are near misses, and no 
   const everything = await app.search();
   assert.equal(everything.dishes.length, 30);
   assert.equal(everything.checked, 500);
-  assert.equal(everything.next, 30);
+  assert.deepEqual([everything.more, everything.why], [true, null]);
   for (let at = 0; at < 30; at += 6) {
     const table = everything.dishes.slice(at, at + 6);
     assert.equal(kinds(table).size, 6);
     for (const kitchen of new Set(table.map(d => d.kitchen_id))) assert.ok(table.filter(d => d.kitchen_id === kitchen).length <= 2);
   }
-  const later = await app.search({}, { offset: 30 });
+  const later = await app.search({}, { skip: everything.dishes.map(d => d.id) });
   assert.equal(new Set([...everything.dishes, ...later.dishes].map(d => d.id)).size, 60);
   assert.deepEqual(Object.keys(everything.dishes[0]!).sort(),
     ['allergens','cuisine','id','jain','kitchen','kitchen_id','mark','minutes','name','price','rating','spice']);
 
   const cheap = await app.search({ price: 100, taste: 'spicy', avoid: ['dairy'], diet: 'eggetarian' });
-  const fits = (d: Plate) => d.price <= 100 && d.spice >= 3;
+  const fits = (d: Plate) => d.price <= 100;
   assert.equal(cheap.dishes.length, 6);
   assert.ok(cheap.dishes.some(d => !fits(d)));
+  assert.ok(cheap.dishes.every(d => d.spice >= 3), 'a dish they did not ask for never takes a place');
   assert.ok(cheap.dishes.every((d, i) => !fits(d) || i === 0 || fits(cheap.dishes[i - 1]!)), 'the ones that fit come first');
   assert.ok(cheap.dishes.every(d => !d.allergens.includes('dairy') && d.mark !== 'nonveg'), 'a near miss never breaks a diet or an allergy');
   // Everything a real search returns for the same limits is allowed here, and nothing else counts as a fit.

@@ -249,7 +249,10 @@ export function createTwiggy() {
     changeMine({ type: 'mine', mine });
     settle();
   }
-  const loosen = (kind: 'price' | 'minutes' | 'taste', to: number | null) => changeMine({ type: 'loosen', kind, to });
+  function loosen(kind: 'price' | 'minutes', to: number | null) {
+    changeMine({ type: 'loosen', kind, to });
+    settle();
+  }
   function saveAddress(text: string) {
     const address = text.trim();
     const old = state.me?.address ?? '';
@@ -351,8 +354,11 @@ export function createTwiggy() {
       if (asking !== text) return;
     }
     const { scene, dish } = state;
-    // What they can see right now, so that "the first one" means the same to both.
-    const seen = scene === 'dish' ? (dish ? [dish] : []) : scene === 'bill' ? besideOf(state) : scene === 'tracking' ? [] : dishesOf(state);
+    // What they can see right now, so that "the first one" means the same to both. "It" is the dish whose page is open.
+    const table = scene === 'bill' ? besideOf(state) : scene === 'tracking' ? [] : dishesOf(state);
+    const open = scene === 'dish' ? dish : null;
+    // One that was opened from the bill isn't on the table, so it is the only one they see.
+    const seen = open && !table.some((d) => d.id === open.id) ? [open] : table;
     const from: Scene = scene === 'opening' ? 'results' : scene;
     const run = take(false);
     asking = text;
@@ -366,7 +372,7 @@ export function createTwiggy() {
       const { limits, topic, found } = state;
       const question = {
         text, fresh, seen: state.seen, limits: limitsTo({ ...limits, minutes: force(state).minutes }), topic,
-        kitchen: found?.kitchen?.id ?? null, shown: seen.map((d) => d.id),
+        kitchen: found?.kitchen?.id ?? null, screenDishIds: seen.map((d) => d.id), ...(open && { openDishId: open.id }),
       };
       const answer = await api.ask(question, (tool, lookup) => {
         // A look at a label or at the opening hours is part of the thinking. Only a search or a menu brings other dishes.
@@ -464,23 +470,34 @@ export function createTwiggy() {
   async function turnOver(found: Found) {
     const run = take();
     const page = found.page + 1;
-    let { dishes, next } = found;
+    let { dishes, more: left } = found;
     send({ type: 'busy', busy: 'Getting more dishes', looking: true });
     try {
-      if (page * 6 >= dishes.length && next) {
-        const { offset, limits, topic } = next;
-        const laid = await api.search({ limits: limitsTo({ ...limits, minutes: force({ mine: state.mine, limits }).minutes }), topic, offset });
+      if ((page + 1) * 6 > dishes.length && left) {
+        const { limits, topic } = state;
+        const laid = await api.search({ limits: limitsTo({ ...limits, minutes: force(state).minutes }), topic, skip: dishes.map((d) => d.id) });
         if (!laid || run !== turn) return;
-        const rest = foundFrom(state, laid, { limits, topic, kitchen: null });
-        dishes = [...dishes, ...rest.dishes.filter((d) => !dishes.some((old) => old.id === d.id))];
-        next = rest.next;
+        dishes = [...dishes, ...foundFrom(state, laid, { limits, topic, kitchen: null }).dishes];
+        left = laid.more;
       }
       await blink();
-      if (run === turn) send({ type: 'more', dishes, next, page: page * 6 < dishes.length ? page : 0 });
+      if (run === turn) send({ type: 'more', dishes, more: left, page: page * 6 < dishes.length ? page : found.page });
     } catch (error) {
       if (run === turn) failed(error, more);
     }
   }
+  /** Back to the first six, once there are no more. */
+  const restart = () => {
+    if (state.found && !state.busy) void deal(turnBack(state.found));
+  };
+  async function turnBack({ dishes, more: left }: Found) {
+    const run = take();
+    send({ type: 'busy', busy: 'Getting the first dishes again', looking: true });
+    await blink();
+    if (run === turn) send({ type: 'more', dishes, more: left, page: 0 });
+  }
+  /** Any dish will do again. The limits stay. */
+  const anyDish = () => void look({ limits: state.limits, topic: {}, kitchen: state.found?.kitchen ?? null });
 
   // ---- one dish
   const thrifty = () => !!(globalThis.navigator as { connection?: { saveData?: boolean } } | undefined)?.connection?.saveData;
@@ -678,6 +695,8 @@ export function createTwiggy() {
     if (a.do !== 'open') say(null);
     switch (a.do) {
       case 'loosen': return loosen(a.kind, a.to);
+      // The screens open the card.
+      case 'limits': return;
       case 'avoid': return saveMine({ ...state.mine, avoid: [...new Set([...state.mine.avoid, ...a.names])] });
       case 'forget': return setLimit({ avoid: state.limits.avoid.filter((name) => name !== a.name) });
       case 'open': return openDish(a.dish);
@@ -730,7 +749,7 @@ export function createTwiggy() {
     },
     start,
     does: {
-      go, ask: (words: string) => void ask(words), setLimit, saveMine, loosen, openKitchen, more, openDish, nextDish, add, setQty, place, cancel, act,
+      go, ask: (words: string) => void ask(words), setLimit, saveMine, loosen, openKitchen, anyDish, more, restart, openDish, nextDish, add, setQty, place, cancel, act,
       submit, signOut, saveAddress, chooseCity: (city: CityId) => chooseCity(city),
       recheck() {
         send({ type: 'recheck' });

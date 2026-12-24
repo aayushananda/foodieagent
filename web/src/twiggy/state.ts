@@ -6,18 +6,21 @@ import type { Bill, CityId, Limits, Scene, Step, Turn } from '../table/types.ts'
 import { cityOf } from '../table/data/cities.ts';
 import { stepFor } from '../table/data/tools.ts';
 import { answer } from '../table/lib/answers.ts';
-import { mustGo, NONE, together, whyNot } from '../table/lib/limits.ts';
+import { fixLabel, mustGo, NONE, together, whyNot } from '../table/lib/limits.ts';
 import { clockTime, list, rupees, shortName } from '../table/lib/words.ts';
+import { nowhere, tidy as tidyUp, type Why } from '../../../src/why.ts';
 import type { Again, Answer, Laid, Me, Person, Receipt, Review, Topic, Tray } from './api.ts';
 import {
-  allergensFrom, arrange, arrives, basketFrom, cityNamed, codeOf, dishFrom, FAILED, limitsFrom, orderFrom, plain, saidBy, savedFrom,
-  searchSteps, turnFrom, UNLISTED, type Basket, type Placed, type TableDish, type TableLine,
+  allergensFrom, arrange, arrives, basketFrom, cityNamed, dishFrom, FAILED, isAsked, limitsFrom, orderFrom, saidBy, savedFrom,
+  searchSteps, turnFrom, UNLISTED, wishIn, type Basket, type Placed, type TableDish, type TableLine,
 } from './convert.ts';
 import { welcome } from './welcome.ts';
 
 /** What a button in a note or under Genie's words does. */
 export type Act =
-  | { do: 'loosen'; kind: 'price' | 'minutes' | 'taste'; to: number | null }
+  | { do: 'loosen'; kind: 'price' | 'minutes'; to: number | null }
+  /** Opens the "My limits" card. The screens do that themselves. */
+  | { do: 'limits' }
   | { do: 'avoid'; names: string[] }
   | { do: 'forget'; name: string }
   | { do: 'open'; dish: string }
@@ -65,15 +68,17 @@ export interface Search {
 export interface Found {
   dishes: TableDish[];
   page: number;
-  /** Where the server's list goes on. It has to be asked for with the limits this list was made with. */
-  next: { offset: number; limits: Limits; topic: Topic } | null;
+  /** The server has more of them. */
+  more: boolean;
   kitchen: Search['kitchen'];
   /** Set when nothing can be ordered right now. It holds the time when the first kitchen opens. */
   closed: { opens: string | null } | null;
+  /** Why none of these can be ordered, in the server's words, and what would help. `instead` is close to what nobody has. */
+  why: { says: string; change: Why['change']; instead: TableDish | null } | null;
+  /** The limits that this answer is about. While one is being moved, the dishes themselves have to say why. */
+  about: string;
   /** The words for these dishes when they aren't simply about which of them fit. */
   words: string | null;
-  /** The dish that Genie named. */
-  named: string | null;
   /** The price they asked for, when it was higher than their own cap. */
   wanted: number | null;
 }
@@ -149,7 +154,7 @@ export type Action =
   | { type: 'went'; scene: Scene }
   | { type: 'city'; city: CityId }
   | { type: 'limits'; change: Partial<Limits> }
-  | { type: 'loosen'; kind: 'price' | 'minutes' | 'taste'; to: number | null }
+  | { type: 'loosen'; kind: 'price' | 'minutes'; to: number | null }
   | { type: 'mine'; mine: Limits }
   | { type: 'address'; address: string }
   | { type: 'account'; address: string; profile: number }
@@ -159,7 +164,7 @@ export type Action =
   | { type: 'found'; found: Found; topic: Topic; checked: number; you: string; id: string }
   | { type: 'failed'; note: Notice; back?: Pick<State, 'limits' | 'topic' | 'found'> }
   | { type: 'answered'; answer: Answer; you: string; id: string; from: Scene }
-  | { type: 'more'; dishes: TableDish[]; next: Found['next']; page: number }
+  | { type: 'more'; dishes: TableDish[]; more: boolean; page: number }
   | { type: 'dish'; dish: TableDish }
   | { type: 'wish'; dish: TableDish; qty: number; due: number; at: string; open?: boolean }
   | { type: 'sending'; dish: string }
@@ -258,7 +263,7 @@ export function reduce(s: State, a: Action): State {
     case 'started': {
       const allergens = s.allergens.length ? s.allergens : allergensFrom(a.allergens);
       if (!a.me) return { ...s, allergens, me: null, was: s.me?.key ?? s.was };
-      const { person: who, talk, orders } = a.me;
+      const { person: who, talk } = a.me;
       const last = s.me?.key ?? s.was;
       // Someone else gets a clean table. The same person carries on where they were.
       const next = caughtUp(!last || last === who.key ? s : begin(s.city), a.me);
@@ -267,7 +272,7 @@ export function reduce(s: State, a: Action): State {
         me: { ...next.me!, name: a.kept.name || who.name },
         mine: { ...next.mine, minutes: a.kept.minutes ?? null },
         city: a.kept.city ?? next.city,
-        turns: next.turns.length ? next.turns : talk.words.map((words, i) => ({ id: `r${i}`, you: '', genie: plain(words, orders), steps: [] })),
+        turns: next.turns.length ? next.turns : talk.words.map((words, i) => ({ id: `r${i}`, you: '', genie: words, steps: [] })),
       };
     }
     case 'caught up':
@@ -294,15 +299,13 @@ export function reduce(s: State, a: Action): State {
         limits: { ...s.limits, ...a.change },
         found: found && (found.words || found.wanted) ? { ...found, words: null, wanted: null } : found,
         touched: s.touched && { ...s.touched, ...a.change },
-        // Another taste is another question. The name of a dish they asked for before no longer counts.
-        topic: 'taste' in a.change ? {} : s.topic,
+        topic: 'taste' in a.change ? retasted(s.topic, a.change.taste ?? null) : s.topic,
       };
     }
     case 'loosen': {
       const { kind, to } = a;
       const looser = (v: number | null) => (v == null || to == null ? null : Math.max(v, to));
       const found = s.found && { ...s.found, words: null, wanted: null };
-      if (kind === 'taste') return { ...s, found, limits: { ...s.limits, taste: null } };
       return { ...s, found, limits: { ...s.limits, [kind]: looser(s.limits[kind]) }, mine: { ...s.mine, [kind]: looser(s.mine[kind]) } };
     }
     case 'mine':
@@ -349,7 +352,7 @@ export function reduce(s: State, a: Action): State {
     case 'answered':
       return answered(s, a);
     case 'more':
-      return s.found ? { ...moveOn(s), ...IDLE, found: { ...s.found, dishes: a.dishes, next: a.next, page: a.page, words: null, wanted: null } } : s;
+      return s.found ? { ...moveOn(s), ...IDLE, found: { ...s.found, dishes: a.dishes, more: a.more, page: a.page, words: null, wanted: null } } : s;
     case 'dish':
       return { ...leave(s, 'dish'), dish: a.dish };
 
@@ -439,18 +442,19 @@ export function reduce(s: State, a: Action): State {
 /** What they did with a button belongs to the last thing they asked for. */
 const withStep = (turns: Turn[], step: Step) => turns.map((t, i) => (i ? t : { ...t, steps: [...t.steps, step] }));
 
-/** What the server found, in the order in which it should be shown. */
-export function foundFrom(s: Pick<State, 'mine'>, laid: Laid, search: Search, named: string | null = null): Found {
-  const { limits, topic } = search;
-  const menu = laid.dishes.map(dishFrom);
-  const about = (d: TableDish) => !!topic.query && d.name.toLowerCase().includes(topic.query.toLowerCase());
-  // What they asked for by name stays in front while they look through a menu.
-  const front = laid.kitchen && !laid.fixed ? menu.filter(about) : [];
-  const dishes = front.length ? [...front, ...menu.filter((d) => !front.includes(d))] : menu;
+/** Another taste, for the same dish. Sweets are food of their own, so nobody who wants one still wants the biryani. */
+function retasted({ min_spice: _least, max_spice: _most, ...topic }: Topic, taste: Limits['taste']): Topic {
+  return taste === 'sweet' ? {} : topic;
+}
+/** What the server found, in the order in which it should be shown. Every dish is what they asked for. */
+export function foundFrom(s: Pick<State, 'mine'>, laid: Laid, { limits, topic }: Search): Found {
+  const both = together(s.mine, limits);
+  const all = laid.dishes.map(dishFrom);
+  const whole = !!laid.kitchen;
   return {
-    dishes: arrange(dishes, laid.fixed || front.length, together(s.mine, limits), named), page: 0,
-    next: laid.next === null ? null : { offset: laid.next, limits, topic: laid.topic },
-    kitchen: laid.kitchen, closed: laid.closed ? { opens: laid.opens } : null, words: null, named, wanted: null,
+    dishes: arrange(whole ? all.filter((d) => isAsked(d, topic, limits.taste)) : all, both, whole), page: 0, more: laid.more,
+    kitchen: laid.kitchen, closed: laid.closed ? { opens: laid.opens } : null,
+    why: laid.why && { ...laid.why, instead: laid.why.instead && dishFrom(laid.why.instead) }, about: spelled(both), words: null, wanted: null,
   };
 }
 
@@ -464,9 +468,9 @@ function answered(s: State, { answer: a, you, id, from }: Extract<Action, { type
     { ...moveOn(s), me, mine, city, profile, basket: newer(s, a.cart), limits, topic: a.topic, seen: a.talk.version, ...IDLE },
     a.orders,
   );
-  const table = a.table ? unmoved(s, foundFrom({ mine }, a.table, { limits, topic: a.topic, kitchen: a.table.kitchen }, a.table.named)) : relisted(s, limits, a.topic);
+  const table = a.table ? unmoved(s, foundFrom({ mine }, a.table, { limits, topic: a.topic, kitchen: a.table.kitchen })) : relisted(s, limits);
   const six = table?.dishes.slice(table.page * 6, table.page * 6 + 6) ?? [];
-  const words = saidBy(a, six, both);
+  const words = saidBy(a);
   const wanted = limits.price != null && mine.price != null && limits.price > mine.price ? limits.price : null;
   // Genie is away, and found these dishes with fixed rules. The conversation keeps this, because the note goes away by itself.
   const away = a.failure && a.table ? FAILED[a.failure] : null;
@@ -499,9 +503,9 @@ function answered(s: State, { answer: a, you, id, from }: Extract<Action, { type
 
 const spelled = (l: Limits) => JSON.stringify({ ...l, avoid: [...l.avoid].sort() });
 /** Genie changed a limit without looking for dishes. What is on the table stays, and "More dishes" starts a list that fits. */
-function relisted(s: State, limits: Limits, topic: Topic): Found | null {
+function relisted(s: State, limits: Limits): Found | null {
   if (!s.found?.dishes.length || s.found.kitchen || spelled(limits) === spelled(s.limits)) return s.found;
-  return { ...s.found, dishes: dishesOf(s), page: 0, next: { offset: 0, limits, topic } };
+  return { ...s.found, dishes: dishesOf(s), page: 0, more: true };
 }
 const ids = (dishes: TableDish[]) => dishes.map((d) => d.id).join();
 /** An answer with the dishes that are on the table already, in the same order. They stay the same objects, so only the words change. */
@@ -619,7 +623,7 @@ export function clashOf(s: State): string | null {
 }
 
 const NOTHING: TableDish[] = [];
-const NONE_FOUND: Found = { dishes: NOTHING, page: 0, next: null, kitchen: null, closed: null, words: null, named: null, wanted: null };
+const NONE_FOUND: Found = { dishes: NOTHING, page: 0, more: false, kitchen: null, closed: null, why: null, about: '', words: null, wanted: null };
 export function dishesOf(s: Pick<State, 'scene' | 'city' | 'found' | 'busy'>): TableDish[] {
   // The two from the opening stay on the table until something else has been found.
   if (s.scene === 'opening' || (!s.found && s.busy)) return welcome(s.city);
@@ -631,28 +635,43 @@ export function dishesOf(s: Pick<State, 'scene' | 'city' | 'found' | 'busy'>): T
 /** Every dish the screens can show right now, those they are looking at first. */
 export const known = (s: State): TableDish[] => [
   ...(s.scene === 'dish' && s.dish ? [s.dish] : []), ...shownLines(s).map((l) => l.dish), ...dishesOf(s), ...(s.found?.dishes ?? []),
-  ...(s.menu?.dishes ?? []), ...(s.dish ? [s.dish] : []),
+  ...(s.found?.why?.instead ? [s.found.why.instead] : []), ...(s.menu?.dishes ?? []), ...(s.dish ? [s.dish] : []),
 ];
 
 /** What Genie says, and the one thing worth offering. */
-export function speech(s: Pick<State, 'found' | 'limits' | 'mine' | 'city'>, six: TableDish[]): { says: string; offer: Button | null } {
+export function speech(s: Pick<State, 'found' | 'limits' | 'mine' | 'city' | 'topic'>, six: TableDish[]): { says: string; offer: Button | null } {
+  const { mine, limits, found } = s;
+  if (!found) return { says: '', offer: null };
   const both = force(s);
-  const reply = answer(six, both, s.mine);
-  const words = s.found?.words;
-  const { closed, kitchen } = s.found ?? NONE_FOUND;
-  const says = words ?? (closed ? closedWords(kitchen?.name ?? `Every kitchen in ${cityOf(s.city).name}`, closed.opens) : s.found ? reply.says : '');
-  const { wanted } = s.found ?? NONE_FOUND;
-  if (wanted != null && s.mine.price != null && wanted > s.mine.price)
-    return { says: `Your cap is ${rupees(s.mine.price)}, so I kept to that. ${says}`, offer: { label: `Raise my cap to ${rupees(wanted)}`, act: { do: 'loosen', kind: 'price', to: wanted } } };
-  if (s.limits.avoid.includes(UNLISTED)) return { says, offer: { label: 'That was a mistake', act: { do: 'forget', name: UNLISTED } } };
-  if (reply.fix) {
-    const { reason, label } = reply.fix;
-    return { says, offer: { label, act: { do: 'loosen', kind: reason.kind as 'price' | 'minutes' | 'taste', to: reason.needs } } };
+  const { closed, kitchen, words, wanted } = found;
+  const { says: now, why, instead } = reasonOf(s, found, both, six);
+  const shut = closed && closedWords(kitchen?.name ?? `Every kitchen in ${cityOf(s.city).name}`, closed.opens);
+  const says = words ?? (shut ? (why || !six.length ? `${shut} ${now}`.trim() : shut) : now);
+  const change = why?.change;
+  if (wanted != null && mine.price != null && wanted > mine.price) {
+    // What they asked for may still be too little for anything on the menu.
+    const to = Math.max(tidyUp('price', wanted), change?.kind === 'price' ? change.to : 0);
+    return { says: `Your cap is ${rupees(mine.price)}, so I kept to that. ${says}`, offer: { label: `Raise my cap to ${rupees(to)}`, act: { do: 'loosen', kind: 'price', to } } };
   }
-  const named = six.find((d) => d.id === s.found?.named);
-  if (named && words) return { says, offer: { label: `See ${shortName(named.name)}`, act: { do: 'open', dish: named.id } } };
-  const once = s.limits.avoid.filter((a) => !s.mine.avoid.includes(a));
+  if (limits.avoid.includes(UNLISTED)) return { says, offer: { label: 'That was a mistake', act: { do: 'forget', name: UNLISTED } } };
+  if (change?.kind === 'avoid') return { says, offer: { label: fixLabel('avoid', null, mine), act: { do: 'limits' } } };
+  if (change) return { says, offer: { label: fixLabel(change.kind, change.to, mine), act: { do: 'loosen', kind: change.kind, to: change.to } } };
+  if (instead) return { says, offer: { label: `See ${shortName(instead.name)}`, act: { do: 'open', dish: instead.id } } };
+  const once = limits.avoid.filter((a) => !mine.avoid.includes(a));
   return { says, offer: once.length ? { label: `Always avoid ${list(once)}`, act: { do: 'avoid', names: once } } : null };
+}
+/** Which of these dishes can be ordered, or why none of them can. */
+function reasonOf(s: Pick<State, 'topic'>, found: Found, both: Limits, six: TableDish[]) {
+  const { kitchen, dishes } = found;
+  const wish = wishIn(s.topic, both.taste);
+  // The server's words are about exactly these limits. While one is being moved, the dishes on the table say enough.
+  if (!kitchen && found.about === spelled(both) && found.why) return { says: found.why.says, why: found.why, instead: found.why.instead };
+  if (!kitchen) return { ...answer(six, both, wish), instead: null };
+  // A menu is here as a whole, so nobody has to be asked.
+  const where = { kitchen: kitchen.name };
+  if (!dishes.length) return { says: nowhere(wish, where, null, null), why: null, instead: null };
+  const all = answer(dishes, both, wish, where);
+  return { ...(all.why ? all : answer(six, both, wish)), instead: null };
 }
 
 const closedWords = (who: string, opens: string | null) =>

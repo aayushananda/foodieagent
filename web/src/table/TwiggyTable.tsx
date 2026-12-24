@@ -4,7 +4,7 @@ import { cityOf } from './data/cities.ts';
 import { TABLE } from './data/pictures.ts';
 import { img, preload } from './lib/images.ts';
 import { layout, ownLine } from './lib/layout.ts';
-import { NONE, together, whyNot } from './lib/limits.ts';
+import { lidOf, NONE, reasons as reasonsFor, together } from './lib/limits.ts';
 import { calm, flood, flyLid, pencilAt, setDown, write } from './lib/motion.ts';
 import { Rest, useStable, useWarm } from './lib/rest.tsx';
 import { isPhone, useStage } from './lib/stage.ts';
@@ -16,7 +16,7 @@ import { useSlots, type Wanted } from './lib/useSlots.ts';
 import { sentence, shortName } from './lib/words.ts';
 import { Beside } from './parts/Beside.tsx';
 import { BillPaper } from './parts/BillPaper.tsx';
-import { AccountCard, accountCardHeight, LimitsCard, limitsCardHeight } from './parts/Cards.tsx';
+import { AccountCard, accountCardHeight, LimitsCard, limitsCardHeight, onlyNow } from './parts/Cards.tsx';
 import { Dabba } from './parts/Dabba.tsx';
 import { DishPage, longLines, nameLines, splitName } from './parts/DishPage.tsx';
 import { Header } from './parts/Header.tsx';
@@ -196,10 +196,10 @@ export function TwiggyTable({ app: live, back = true }: Props) {
   }
   if (scene === 'tracking') order?.lines.slice(0, 3).forEach((l, n) => wanted.push({ dish: l.dish, role: { at: 'packed', n } }));
   const slots = useSlots(wanted, looking);
-  const reasons = slots.map((s) => (s.dish && /hero|side|grid|away/.test(s.role.at) ? whyNot(s.dish, inForce) : null));
+  const reasons = slots.map((s) => (s.dish && /hero|side|grid|away/.test(s.role.at) ? reasonsFor(s.dish, inForce) : []));
   const lids = slots.map(
     (s, i) =>
-      !s.dish || !!reasons[i] || (looking && /hero|side|grid|away/.test(s.role.at)) || (s.role.at === 'packed' && (order?.stage ?? 0) < 4),
+      !s.dish || !!reasons[i]!.length || (looking && /hero|side|grid|away/.test(s.role.at)) || (s.role.at === 'packed' && (order?.stage ?? 0) < 4),
   );
 
   // ---- the paper keeps its words while it slides away
@@ -211,8 +211,9 @@ export function TwiggyTable({ app: live, back = true }: Props) {
   );
 
   // ---- where everything sits
+  const now = onlyNow(app.limits, app.mine);
   const cardHeight = useLast(
-    card === 'account' ? accountCardHeight(app.person ? 2 : app.account.fields.length) : limitsCardHeight(app.allergens.length),
+    card === 'account' ? accountCardHeight(app.person ? 2 : app.account.fields.length) : limitsCardHeight(app.allergens.length, now),
     !!card,
   );
   const name = dish ? nameLines(splitName(dish.name).title) : [''];
@@ -221,7 +222,7 @@ export function TwiggyTable({ app: live, back = true }: Props) {
     w: stage.w,
     h: stage.h,
     scene,
-    words: sentence(inForce, app.kitchen),
+    words: sentence(inForce, app, app.kitchen),
     addLink: edit.canAdd,
     chips: edit.slider ? [] : edit.choices.map((c) => c.label),
     shut: onGrid.map((_, n) => lids[slots.findIndex((s) => s.role.at === 'grid' && s.role.n === n)] ?? true),
@@ -430,6 +431,7 @@ export function TwiggyTable({ app: live, back = true }: Props) {
               onType={type}
               onAsk={() => ask()}
               onGenie={() => show('genie')}
+              onLimits={openLimits}
               onEverything={() => ask('Show everything')}
             />,
           )}
@@ -442,6 +444,7 @@ export function TwiggyTable({ app: live, back = true }: Props) {
               at={at}
               qty={count.id === dish?.id ? count.n : 1}
               onQty={(n) => setCount({ id: dish?.id ?? '', n })}
+              onLimits={openLimits}
               onNext={() => {
                 press.current = [stage.w, stage.h * 0.8];
                 app.nextDish();
@@ -467,7 +470,7 @@ export function TwiggyTable({ app: live, back = true }: Props) {
             <ul>
               {slots.map((s, i) => {
                 const spot = at.spot(s.role, i);
-                const [word, small] = (!looking && reasons[i]?.lid) || ['', ''];
+                const [word, small] = looking ? ['', ''] : lidOf(reasons[i]!);
                 return (
                   <Dabba
                     key={i}
@@ -489,7 +492,7 @@ export function TwiggyTable({ app: live, back = true }: Props) {
                     hush={looking && s.role.at === 'grid'}
                     reachable={/hero|side|grid|held|with/.test(s.role.at)}
                     place={s.role.at === 'away' ? -1 : s.role.n}
-                    why={scene === 'results' ? (reasons[i]?.text ?? '') : ''}
+                    why={scene === 'results' ? reasons[i]!.map((r) => r.text).join('. ') : ''}
                     nameWidth={s.role.at === 'grid' ? at.nameWidth : 190}
                     smallName={at.small}
                     onOpen={openSlot}
@@ -528,7 +531,9 @@ export function TwiggyTable({ app: live, back = true }: Props) {
             at={card === 'limits' ? at.card : at.cardAway}
             allergens={app.allergens}
             draft={draft}
+            now={now}
             onChange={setDraft}
+            onForget={app.setLimit}
             onSave={() => {
               app.saveMine(draft);
               close();

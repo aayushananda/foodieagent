@@ -210,7 +210,8 @@ export function createApi(slow: (waiting: boolean) => void) {
 
   return {
     start: () => patiently(read<{ allergens: string[]; me: Me | null }>(request('/api/table/start'))),
-    search: (want: { limits: Limits; topic: Topic; offset?: number }) =>
+    /** `skip` has the dishes they have seen already, so that none comes twice. */
+    search: (want: { limits: Limits; topic: Topic; skip?: string[] }) =>
       newest('search', JSON.stringify(want), KEEP.search, (signal) => patiently(read<Laid>(request('/api/table/search', want), signal))),
     menu: (kitchen: string) =>
       newest('menu', kitchen, KEEP.menu, (signal) => patiently(read<Laid>(request(`/api/table/menu/${encodeURIComponent(kitchen)}`), signal))),

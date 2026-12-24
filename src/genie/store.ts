@@ -33,6 +33,8 @@ export type State = {
   any?: string[];
   dialogue?: [string,string][]; lastKitchen?: string;
   approved?: Write; saveLabels?: string[];
+  /** What the last message says about Genie being away. The screens have their own words for that. */
+  away?: string;
   nextOffset?: number | null;
   filters?: SearchInput; parts?: Requirement[]; pending?: Pending; bound?: Bound; choices?: Choice[]; writing?: Write;
   history?: { role: 'user' | 'genie'; text: string }[]; orders?: string[];

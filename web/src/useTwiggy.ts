@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState, useSyncExternalStore } from 'react';
 import type { Field, Note, TwiggyApp } from './table/types.ts';
 import { guess } from './table/lib/guess.ts';
 import { createTwiggy } from './twiggy/actions.ts';
+import { headingOf } from './twiggy/convert.ts';
 import { besideOf, billOf, clashOf, dishesOf, orderOf, phaseOf, SLEEPY, speech } from './twiggy/state.ts';
 
 const EMAIL: Field = { name: 'email', label: 'Email', type: 'email', autoComplete: 'email' };
@@ -20,17 +21,19 @@ export function useTwiggy(): TwiggyApp {
   const [twiggy] = useState(createTwiggy);
   useEffect(() => twiggy.start(), [twiggy]);
   const s = useSyncExternalStore(twiggy.subscribe, twiggy.read);
-  const { act, more, submit, switchMode, dismiss, ...does } = twiggy.does;
+  const { act, more, restart, submit, switchMode, dismiss, ...does } = twiggy.does;
 
   // Each of these stays the same object until something it is made from has changed, so the screens only redraw what moved.
-  const { mine, limits, found, basket, wishes, placed, menu, city } = s;
+  const { mine, limits, topic, found, basket, wishes, placed, menu, city } = s;
   const opening = s.scene === 'opening';
   const waiting = !found && !!s.busy;
   const dishes = useMemo(() => dishesOf(s), [opening, waiting, city, found]);
   const { says, offer } = useMemo(() => {
     const { says, offer } = speech(s, dishes);
-    return { says, offer: offer && { label: offer.label, run: () => act(offer.act) } };
-  }, [dishes, found, limits, mine, city, act]);
+    return { says, offer: offer && { label: offer.label, run: () => act(offer.act), ...(offer.act.do === 'limits' && { opens: 'limits' as const }) } };
+  }, [dishes, found, limits, topic, mine, city, act]);
+  const heading = useMemo(() => headingOf(topic), [topic]);
+  const left = !!found && (found.more || found.dishes.length > (found.page + 1) * 6);
   const phase = phaseOf(s);
   const bill = useMemo(() => billOf(s, phase), [phase, basket, wishes, placed]);
   const goesWith = useMemo(() => besideOf(s), [menu, basket, wishes, placed, mine.diet, mine.avoid, limits.diet, limits.avoid]);
@@ -51,7 +54,9 @@ export function useTwiggy(): TwiggyApp {
     genie: { busy: s.busy, looking: s.looking, says, offer, turns: s.turns },
     guess: (text) => guess(text, s.allergens),
     kitchen: found?.kitchen?.name ?? null,
-    more: found && (found.dishes.length > 6 || found.next) ? more : null,
+    ...heading,
+    more: left ? more : null,
+    restart: found?.page && !left ? restart : null,
     dish: s.dish,
     clash: clashOf(s),
     orders: s.orders,

@@ -57,6 +57,8 @@ export interface Why {
 
 const number = new Intl.NumberFormat('en-IN', { maximumFractionDigits: 2 });
 const money = (n: number) => '₹' + number.format(n);
+/** Every price is in whole rupees, so "under 300" is kept as 299. In words it stays what they said. */
+export const asSaid = (price: number, under = false) => (under || price % 10 !== 9 ? { under, price } : { under: true, price: price + 1 });
 export const join = (words: string[], and = 'and') =>
   words.length < 2 ? words[0] ?? '' : words.slice(0, -1).join(', ') + ' ' + and + ' ' + words.at(-1)!;
 /** The catalogue adds "(Regular)" to most names. Nobody says that. */
@@ -75,6 +77,7 @@ export function wishFor(o: { names?: string[]; cuisine?: string | null; taste?: 
   }
   const { names = [], cuisine, taste } = o;
   const sweet = taste === 'sweet' || cuisine?.toLowerCase() === 'desserts';
+  if (sweet && !names.length && taste === 'spicy') return { one: 'spicy sweet', any: hi ? 'kuch meetha aur teekha' : 'anything both sweet and spicy' };
   if (names.length) {
     const name = join(names, hi ? 'ya' : 'or');
     const like = taste && taste !== 'sweet' ? taste + ' ' : '';
@@ -135,11 +138,12 @@ type Told = { kind: Kind; value: number; labels: string[]; rest: Kind[]; only: b
 function english({ kind, value, labels, rest, only, w, wish, where }: Told) {
   const { many } = wish;
   const { avoid, portions = 1 } = w;
+  const cap = asSaid(w.price ?? 0, w.under);
   const what = [
     rest.includes('diet') && w.diet !== 'eggetarian' ? (w.diet === 'jain' ? 'Jain ' : 'vegetarian ') : '', wish.one,
     rest.includes('diet') && w.diet === 'eggetarian' ? ' without meat' : '',
     rest.includes('avoid') ? ' without ' + join(avoid, 'or') : '',
-    rest.includes('price') ? (w.under ? ' under ' : ' up to ') + money(w.price!) : '',
+    rest.includes('price') ? (cap.under ? ' under ' : ' up to ') + money(cap.price) : '',
     rest.includes('minutes') ? ' within ' + w.minutes + ' minutes' : '',
     where.kitchen ? ' at ' + where.kitchen : where.here ? ' here' : where.later ? ' then' : many ? ' that are open now' : " that's open now",
   ].join('');
@@ -148,7 +152,7 @@ function english({ kind, value, labels, rest, only, w, wish, where }: Told) {
   switch (kind) {
     case 'price':
       return (portions > 1 ? `${portions} portions of the ` : 'The ') + `${only ? 'only' : 'cheapest'} ${what} ${many || portions > 1 ? 'cost' : 'costs'} ${money(value)}, and ` +
-        (w.under ? `you want to pay less than ${money(w.price!)}.` : `your limit is ${money(w.price!)}.`);
+        (cap.under ? `you want to pay less than ${money(cap.price)}.` : `your limit is ${money(cap.price)}.`);
     case 'minutes':
       return `The ${only ? 'only' : 'quickest'} ${what} ${many ? 'take' : 'takes'} ${value} minutes, and your limit is ${w.minutes}.`;
     case 'avoid':
@@ -160,14 +164,15 @@ function english({ kind, value, labels, rest, only, w, wish, where }: Told) {
 }
 function hinglish({ kind, value, labels, rest, w, wish, where }: Told) {
   const { avoid, portions = 1 } = w;
+  const cap = asSaid(w.price ?? 0, w.under);
   // Most of these words have a gender in Hindi, and nobody has written it down for every dish. These sentences don't need it.
   const place = (where.kitchen ? where.kitchen + ' mein ' : where.here ? 'Yahan ' : where.later ? 'Tab ' : 'Abhi ') +
-    (rest.includes('price') ? money(w.price!) + ' tak ' : '') + (rest.includes('minutes') ? w.minutes + ' minute ke andar ' : '');
+    (rest.includes('price') ? money(cap.price) + (cap.under ? ' se kam mein ' : ' tak ') : '') + (rest.includes('minutes') ? w.minutes + ' minute ke andar ' : '');
   const what = (rest.includes('diet') ? { any: '', jain: 'Jain ', vegetarian: 'veg ', eggetarian: 'bina meat ke ' }[w.diet] : '') +
     (rest.includes('avoid') ? 'bina ' + join(avoid, 'ya') + ' ke ' : '') + wish.one;
   switch (kind) {
     case 'price':
-      return `${place}${portions > 1 ? portions + ' ' : ''}${what} ka sabse kam daam ${money(value)} hai, aur aapki limit ${money(w.price!)}${w.under ? ' se kam' : ''} hai.`;
+      return `${place}${portions > 1 ? portions + ' ' : ''}${what} ka sabse kam daam ${money(value)} hai, aur aapki limit ${money(cap.price)}${cap.under ? ' se kam' : ''} hai.`;
     case 'minutes':
       return `${place}${what} mein kam se kam ${value} minute lagenge, aur aapki limit ${w.minutes} minute hai.`;
     case 'avoid':
@@ -179,16 +184,17 @@ function hinglish({ kind, value, labels, rest, w, wish, where }: Told) {
 }
 
 /** Everything that is wrong with one dish, such as "has dairy and costs ₹40 more than your limit". */
-export function against(c: Case, w: Within, hi = false): string {
-  const all = c.breaks.map(kind => {
+export function against(c: Case, w: Pick<Within, 'price' | 'under' | 'minutes' | 'diet'>, hi = false): string {
+  const over = c.price - asSaid(w.price ?? 0, w.under).price;
+  const all = (['avoid', 'diet', 'price', 'minutes'] as const).filter(kind => c.breaks.includes(kind)).map(kind => {
     switch (kind) {
       case 'avoid': return hi ? 'ismein ' + join(c.has, 'aur') + ' hai' : 'has ' + join(c.has);
       case 'diet':
         if (w.diet === 'eggetarian') return hi ? 'ismein meat ya fish hai' : 'has meat or fish';
         return hi ? `yeh ${w.diet === 'jain' ? 'Jain' : 'vegetarian'} nahi hai` : `isn't ${w.diet === 'jain' ? 'marked Jain' : 'vegetarian'}`;
       case 'price':
-        if (c.price === w.price) return hi ? 'yeh poore ' + money(c.price) + ' ka hai' : 'costs exactly ' + money(c.price);
-        return hi ? `yeh aapki limit se ${money(c.price - w.price!)} zyada hai` : `costs ${money(c.price - w.price!)} more than your limit`;
+        if (!over) return hi ? 'yeh poore ' + money(c.price) + ' ka hai' : 'costs exactly ' + money(c.price);
+        return hi ? `yeh aapki limit se ${money(over)} zyada hai` : `costs ${money(over)} more than your limit`;
       case 'minutes': {
         const late = c.minutes - w.minutes!;
         return hi ? `ise ${late} minute zyada lagenge` : `takes ${late} minute${late === 1 ? '' : 's'} longer than your limit`;

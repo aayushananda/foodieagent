@@ -26,10 +26,11 @@ export function guess(text: string, allergens: string[]): Partial<Limits> {
   const price =
     /(?:₹|rs\.?|under|below|within|upto|up to|less than|max)\s*₹?\s*(\d{2,4})/.exec(rest) ??
     /(\d{2,4})\s*(?:rs|rupees|rupaye|ke andar|se kam|tak|ke neeche)/.exec(rest);
-  if (price) l.price = clamp(+price[1]!, 50, 5000);
+  // "Under 300" leaves out exactly ₹300, and "up to 300" doesn't.
+  if (price) l.price = clamp(+price[1]! - (/\b(?:under|below|less than|se kam|ke neeche)\b/.test(price[0]) ? 1 : 0), 50, 5000);
   if (/spicy|teekha|tikha|teekhi|chatpata/.test(t)) l.taste = 'spicy';
   if (/sweet|dessert|meetha|mitha|meethe/.test(t)) l.taste = 'sweet';
-  if (/\bveg\b|vegetarian|shakahari/.test(t)) l.diet = 'vegetarian';
+  if (/\bveg\b|vegetarian|shakahari/.test(t) && !/non[ -]?veg/.test(t)) l.diet = 'vegetarian';
   if (/\bjain\b/.test(t)) l.diet = 'jain';
   const avoid = allergens.filter((a) => {
     const one = a.toLowerCase().replace(/s$/, '');

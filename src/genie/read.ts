@@ -318,10 +318,13 @@ export function dishesIn(raw: string): { dishes: { name: string; quantity: numbe
 
 const notATaste = /\bsweet (?:corn|potato(?:es)?|lime|and sour|n sour|chilli|chili|chutney|lassi)\b/g;
 /** Sweet, spicy or mild, when they ask for it. "Sweet corn soup" is a soup. */
+const spicyWords = /\b(?:spicy|spicier|teekh[aei]|tikh[aei]|mirch(?:i)?(?: wal[aei])?|masaledar|chatpat[aei]|hot and spicy|fiery)\b/;
+/** "Sweet and spicy" asks for both. */
+export const alsoSpicy = (raw: string) => tasteIn(raw) === 'sweet' && spicyWords.test(tidy(raw).replace(notATaste, ' '));
 export function tasteIn(raw: string): 'sweet' | 'spicy' | 'mild' | null {
   const text = tidy(raw).replace(notATaste, ' ');
   if (/\b(?:not (?:too |so |very )?(?:spicy|hot)|less spicy|mild|kam (?:teekha|tikha|mirch|spicy)|(?:zyada )?(?:teekha|tikha|spicy) (?:nahi|na ho|mat)|no spice|without (?:any )?spice|bina mirch\w*)\b/.test(text)) return 'mild';
   if (/\b(?:sweets?|sweet ?tooth|sweet dish(?:es)?|desserts?|deserts?|meeth[aei]|mith[aei]|mithai|mitha)\b/.test(text)) return 'sweet';
-  if (/\b(?:spicy|spicier|teekh[aei]|tikh[aei]|mirch(?:i)?(?: wal[aei])?|masaledar|chatpat[aei]|hot and spicy|fiery)\b/.test(text)) return 'spicy';
+  if (spicyWords.test(text)) return 'spicy';
   return null;
 }

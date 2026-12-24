@@ -261,12 +261,11 @@ export class Table {
         : changed || did('preview_order') || steps.some(step => step.tool === 'place_order') ? 'bill' as const
         : found ? 'results' as const
         : tracked && live.length ? 'tracking' as const : null;
-      const numbered = live.filter(order => words.includes('#' + order.id.slice(0, 8)));
-      const named = numbered.length ? numbered : live.filter(order => order.lines.every(line => words.includes(line.dish.name)));
+      const named = live.filter(order => order.lines.every(line => words.includes(line.dish.name)));
       const order = state.pending?.kind === 'cancel' ? state.pending.order
         : (now.orders.find(order => !known.includes(order.id)) ?? (named.length === 1 ? named[0] : live[0]))?.id;
       return {
-        ...now, talk: talk(state, version), says: words, sets: sets(state), steps, failure, lead,
+        ...now, talk: talk(state, version), says: words, away: state.away ?? null, sets: sets(state), steps, failure, lead,
         order: lead === 'tracking' ? order ?? null : null, limits, topic: asked.topic, kitchen: asked.kitchen,
         table: lead === 'results' ? await this.table(db, user, input, state, limits, asked.topic, meant.more) : null,
       };

@@ -42,6 +42,8 @@ export interface Dish {
 export interface Offer {
   label: string;
   run: () => void;
+  /** It opens the "My limits" card, which only the screens can do. */
+  opens?: 'limits';
 }
 
 export interface Step {
@@ -162,8 +164,16 @@ export interface TwiggyApp {
   kitchen: string | null;
   /** Opens a kitchen's whole menu on the results page (get_menu), or goes back to every kitchen with null. */
   openKitchen: (name: string | null) => void;
+  /** What they asked for by name, such as "biryani" or "Chinese food". Every dish on the table is one, or it isn't there. */
+  wish: string | null;
+  /** They asked for something mild. */
+  mild: boolean;
+  /** Any dish will do again. Their limits stay. */
+  anyDish: () => void;
   /** Swaps in the next six, or null when there are no more. */
   more: (() => void) | null;
+  /** Goes back to the first six. Null until there are no more. */
+  restart: (() => void) | null;
 
   /** This ask only. The screens always apply it together with `mine`, and the stricter one wins. */
   limits: Limits;
@@ -173,7 +183,7 @@ export interface TwiggyApp {
   mine: Limits;
   saveMine: (limits: Limits) => void;
   /** Loosens one limit after an explicit tap, including the standing one when that is what's in the way. */
-  loosen: (kind: 'price' | 'minutes' | 'taste', to: number | null) => void;
+  loosen: (kind: 'price' | 'minutes', to: number | null) => void;
   /** Allergen names exactly as the catalogue spells them. */
   allergens: string[];
 

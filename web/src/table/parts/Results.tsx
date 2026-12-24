@@ -2,7 +2,7 @@ import { useRef, type FormEvent, type KeyboardEvent, type PointerEvent, type Rea
 import type { LimitsEdit } from './useLimitsEdit.ts';
 import type { TwiggyApp } from '../types.ts';
 import type { Layout } from '../lib/layout.ts';
-import { clamp, dietWord, px, rupees } from '../lib/words.ts';
+import { begins, clamp, dietWord, px, rupees, upTo } from '../lib/words.ts';
 import { filled } from './Ink.tsx';
 
 interface Props {
@@ -15,18 +15,28 @@ interface Props {
   onType: (text: string) => void;
   onAsk: () => void;
   onGenie: () => void;
+  onLimits: () => void;
   onEverything: () => void;
 }
 
 /** The ask is one sentence. Every limit in it is a word you can press, and the sums can be dragged. */
-export function Results({ className, app, at, w, edit, text, onType, onAsk, onGenie, onEverything }: Props) {
+export function Results({ className, app, at, w, edit, text, onType, onAsk, onGenie, onLimits, onEverything }: Props) {
   const { results: r, phone } = at;
   const { limits: l } = edit;
   const parts: ReactNode[] = [
     <span key="taste">
-      <Word on={edit.on === 'taste'} onPress={() => edit.open('taste')}>
-        {l.taste ?? 'of any taste'}
-      </Word>
+      {begins(l, app).map(({ word, is }, i) => (
+        <span key={word}>
+          {i > 0 && ' '}
+          {is ? (
+            <Word on={edit.on === is} onPress={() => edit.open(is)}>
+              {word}
+            </Word>
+          ) : (
+            word
+          )}
+        </span>
+      ))}
       {app.kitchen && (
         <>
           {' from '}
@@ -46,9 +56,9 @@ export function Results({ className, app, at, w, edit, text, onType, onAsk, onGe
   if (l.price != null)
     parts.push(
       <span key="price">
-        under{' '}
+        {upTo(l.price)[0]}{' '}
         <Sum kind="price" edit={edit}>
-          {rupees(l.price)}
+          {upTo(l.price)[1]}
         </Sum>
       </span>,
     );
@@ -78,13 +88,14 @@ export function Results({ className, app, at, w, edit, text, onType, onAsk, onGe
   const { busy, looking } = app.genie;
   const offer = busy ? null : app.genie.offer;
   const more = busy ? null : app.more;
+  const restart = busy ? null : app.restart;
   // an answer in words only, such as a question back, stands where the food would
   const alone = !looking && !app.dishes.length;
   const long = !busy && !alone && app.genie.says.length > (phone ? 105 : 160);
   return (
     <section className={className} aria-label="Dishes" aria-busy={looking} style={{ background: '#fff' }}>
       <h2 className="tw-say" style={{ top: px(r.say), fontSize: px(r.saySize) }}>
-        Something {parts.map((p, i) => (i ? [', ', p] : p))}
+        {parts.map((p, i) => (i ? [', ', p] : p))}
         {edit.canAdd && (
           <button type="button" className="tw-ln tw-add" onClick={() => edit.open('add')}>
             Add a limit
@@ -119,13 +130,18 @@ export function Results({ className, app, at, w, edit, text, onType, onAsk, onGe
         </p>
         <div className="tw-lnk">
           {offer && (
-            <button type="button" className="tw-ln" onClick={offer.run}>
+            <button type="button" className="tw-ln" onClick={offer.opens ? onLimits : offer.run}>
               {offer.label}
             </button>
           )}
           {more && (
             <button type="button" className="tw-ln" onClick={more}>
               More dishes
+            </button>
+          )}
+          {restart && (
+            <button type="button" className="tw-ln" onClick={restart}>
+              Back to the first six
             </button>
           )}
           {alone ? (

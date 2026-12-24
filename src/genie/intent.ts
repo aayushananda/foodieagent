@@ -1,5 +1,5 @@
 import type { Cart, Constraints, SearchInput } from '../contract.ts';
-import { cuisineIn, dishesIn, tasteIn } from './read.ts';
+import { alsoSpicy, cuisineIn, dishesIn, tasteIn } from './read.ts';
 import type { State } from './store.ts';
 
 export function limits(filters: SearchInput): Constraints {
@@ -110,7 +110,7 @@ export function parseIntent(raw: string, previous: State) {
     if (quantity && !parts) filters.quantity = quantity;
   }
   if (meat) delete filters.veg_only;
-  if (taste === 'spicy') { delete filters.max_spice; filters.min_spice = 3; }
+  if (taste === 'spicy' || alsoSpicy(text)) { delete filters.max_spice; filters.min_spice = 3; }
   const spice = text.match(/spice(?: level)?\s*(?:>=|at least)?\s*([0-5])/);
   if (spice) { delete filters.max_spice; filters.min_spice = Number(spice[1]); }
   if (taste === 'mild') {

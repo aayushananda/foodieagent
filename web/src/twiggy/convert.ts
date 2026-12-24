@@ -5,12 +5,17 @@ import { pictureFor } from '../table/data/pictures.ts';
 import { stepFor, TOOLS, type Tool } from '../table/data/tools.ts';
 import { rank } from '../table/lib/answers.ts';
 import { whyNot } from '../table/lib/limits.ts';
-import { clockTime, dietWord, list, rupees } from '../table/lib/words.ts';
-import type { Answer, Asked, Laid, Person, Receipt, Tray } from './api.ts';
+import { clockTime, dietWord, list, rupees, upTo } from '../table/lib/words.ts';
+import { goesBy } from '../../../src/names.ts';
+import { join, wishFor, type Wish } from '../../../src/why.ts';
+import type { Answer, Asked, Laid, Person, Receipt, Topic, Tray } from './api.ts';
 
 /** The screens know a kitchen by its name. Two kitchens are only the same when their ids are. */
 export interface TableDish extends Dish {
   kitchenId: string;
+  cuisine: string;
+  /** How spicy it is, from 0 to 5. */
+  spice: number;
 }
 export interface TableLine extends Line {
   dish: TableDish;
@@ -43,6 +48,8 @@ export function dishFrom(d: Laid['dishes'][number]): TableDish {
     name: d.name,
     kitchen: d.kitchen,
     kitchenId: d.kitchen_id,
+    cuisine: d.cuisine,
+    spice: d.spice,
     price: d.price,
     minutes: d.minutes,
     rating: d.rating || null,
@@ -72,15 +79,35 @@ export const savedTo = (l: Limits) => ({
 
 export const cityNamed = (name: string) => (CITIES.find((c) => c.name === name) ?? CITIES[0]!).id;
 
+/** The dishes they asked for by name. Any of these will do. */
+export const namesIn = (t: Topic) => t.parts?.map((part) => part.name) ?? t.any ?? (t.query ? [t.query] : []);
+const isMild = (t: Topic) => t.max_spice !== undefined && t.max_spice < spicy;
+/** What they asked for, for a sentence about it. */
+export const wishIn = (t: Topic, taste: Limits['taste']): Wish =>
+  wishFor({ names: namesIn(t), cuisine: t.cuisine, taste: taste ?? (isMild(t) ? 'mild' : (t.min_spice ?? 0) >= spicy ? 'spicy' : null) });
+/** The same for the heading. A long list is cut short, because it has to fit on one line of a phone. */
+export function headingOf(t: Topic): { wish: string | null; mild: boolean } {
+  const parts = t.parts?.map((part) => (part.quantity > 1 ? `${part.quantity} ` : '') + part.name);
+  const names = parts ? join(parts) : join(namesIn(t), 'or');
+  // Sweets are a taste on this table. They are only here when the food has to be spicy as well.
+  const wish = names || (t.cuisine === 'Desserts' ? 'sweets' : t.cuisine ? wishFor({ cuisine: t.cuisine }).any : '');
+  return { wish: wish ? (wish.length > 26 ? `${wish.slice(0, 25).trimEnd()}…` : wish) : null, mild: isMild(t) };
+}
+/** Whether a dish is what they asked for. The server checks this for a search, and the browser for a menu, which comes whole. */
+export function isAsked(d: TableDish, t: Topic, taste: Limits['taste']): boolean {
+  const names = namesIn(t);
+  return (!names.length || names.some((name) => goesBy(d.name, name))) && (!t.cuisine || d.cuisine === t.cuisine) &&
+    (!taste || d.taste.includes(taste)) && d.spice >= (t.min_spice ?? 0) && d.spice <= (t.max_spice ?? 5);
+}
+
 /**
- * The dishes in the order they should be shown, six at a time. The server decides who shares a table, and fills it
- * with the nearest ones. Inside a table the best fit stands first. A whole menu is put in order here.
+ * The dishes in the order they should be shown, six at a time. The server decides who shares a table. Inside a table the best
+ * fit stands first. A whole menu is put in order here.
  */
-export function arrange(dishes: TableDish[], fixed: number, limits: Limits, named?: string | null): TableDish[] {
-  const all = [...dishes.slice(0, fixed), ...rank(dishes.slice(fixed), limits)] as TableDish[];
-  const first = all.find((d) => d.id === named) ?? null;
+export function arrange(dishes: TableDish[], limits: Limits, whole: boolean): TableDish[] {
+  if (whole) return rank(dishes, limits);
   const tables: TableDish[] = [];
-  for (let at = 0; at < all.length; at += 6) tables.push(...(rank(all.slice(at, at + 6), limits, first) as TableDish[]));
+  for (let at = 0; at < dishes.length; at += 6) tables.push(...rank(dishes.slice(at, at + 6), limits));
   return tables;
 }
 
@@ -139,64 +166,44 @@ const tail = (o: Pick<Receipt, 'id'>) => o.id.slice(-4).toUpperCase();
 /** Short enough to read out loud, such as "BLR 8F16". */
 export const codeOf = (o: Pick<Receipt, 'id' | 'city'>) => `${cityOf(cityNamed(o.city)).short} ${tail(o)}`;
 
-/** Genie's words, without the parts that only made sense on the old screens or name an order by its raw id. */
-export function plain(words: string, orders: Pick<Receipt, 'id' | 'city'>[]): string {
-  return words
-    .replace(/#([0-9a-f]{8})\b/g, (_, head: string) => {
-      const order = orders.find((o) => o.id.startsWith(head));
-      return order ? codeOf(order) : 'an earlier one';
-    })
-    .replace(/ ₹[\d,]{11,}(?:\.\d+)? left\./, '')
-    .replace(/\bPreferences\b/g, 'My limits');
-}
-
 export const FAILED = {
   off: "Genie can't answer right now. You can still look around and order.",
   'used-up': 'Genie has answered all it can today. You can still look around and order.',
   paused: 'Genie needs a short break. Ask again in a minute, or keep looking around.',
   silent: "Genie didn't answer. Nothing was ordered.",
 } as const;
-/** What Genie itself says in these cases. The words above take its place. */
-const UNSAID = new RegExp(`(?:${[
-  'Genie has reached its limit for today', 'Genie is busy right now', 'You can still browse and order from the menu',
-  'You can still use the menu and basket', 'Menu aur basket abhi bhi available hain', 'The model did not respond safely',
-  'I could not complete that request', 'Check your basket(?: before continuing)?',
-].join('|')})\\. ?`, 'g');
 const NTH = ['The first', 'The second', 'The third'];
 
-/** What Genie says about the dishes that are on the table now. When it's away but found some by itself, a note says the rest. */
-export function saidBy(answer: Answer, six: Dish[], limits: Limits): string {
-  const all = plain(answer.says, answer.orders);
-  const words = answer.failure ? all.replace(UNSAID, '') : all;
-  if (answer.failure && !answer.table) return `${FAILED[answer.failure]} ${words}`.trim();
-  if (answer.sets.length) {
-    const each = answer.sets.map((s, i) => `${NTH[i]} is ${s.name} from ${s.kitchen}, ${rupees(s.total)}, in ${s.minutes} minutes.`);
-    return `${words} ${each.join(' ')}`;
-  }
-  // Genie counts the three it picked. The table shows every one that fits, and each of them can be chosen.
-  const open = six.filter((d) => !whyNot(d, limits)).length;
-  return answer.table && open > 1 ? words.replace(/^Here are \d+ options\./, `Here are ${open} options.`) : words;
+/** What Genie says. When it's away but found some dishes by itself, a note says the rest. */
+export function saidBy({ says, failure, table, away, sets }: Answer): string {
+  // What Genie itself says about being away stands in front. The words above take its place.
+  const words = failure && away && says.startsWith(away) ? says.slice(away.length).trim() : says;
+  if (failure && !table) return `${FAILED[failure]} ${words}`.trim();
+  if (!sets.length) return words;
+  const each = sets.map((s, i) => `${NTH[i]} is ${s.name} from ${s.kitchen}, ${rupees(s.total)}, in ${s.minutes} minutes.`);
+  return `${words} ${each.join(' ')}`;
 }
 
 const inWords = (l: Limits) =>
   [
     dietWord(l),
     l.taste,
-    l.price != null && `up to ${rupees(l.price)}`,
+    l.price != null && upTo(l.price).join(' '),
     l.minutes != null && `within ${l.minutes} minutes`,
     l.avoid.length > 0 && `no ${list(l.avoid, 'or')}`,
   ].filter((s): s is string => !!s);
 
-/** The two lines that explain a search: what was asked for, and how many of the dishes fit. */
-export function searchSteps(o: { city: string; limits: Limits; topic?: { query?: string; cuisine?: string }; kitchen?: string | null; checked: number; six: Dish[] }): Step[] {
+/** The two lines that explain a search: what was asked for, and how many of the dishes on the table fit. */
+export function searchSteps(o: { city: string; limits: Limits; topic?: Topic; kitchen?: string | null; checked: number; six: Dish[] }): Step[] {
   const fit = o.six.filter((d) => !whyNot(d, o.limits)).length;
-  const about = [o.topic?.query, o.topic?.cuisine].filter((s): s is string => !!s);
+  const { wish, mild } = headingOf(o.topic ?? {});
+  const about = [wish, mild && 'mild'].filter((s): s is string => !!s);
   return [
     o.kitchen ? stepFor('get_menu', o.kitchen) : stepFor('search_restaurants', [o.city, ...about, ...inWords(o.limits)].join(', ')),
     {
       icon: 'check',
-      title: `Checked ${o.checked} dishes, ${fit} of these fit`,
-      detail: 'Every limit has to hold. A dish that breaks one keeps its lid on.',
+      title: `Checked ${o.checked} dishes`,
+      detail: (o.six.length ? `${fit} of the ${o.six.length} on your table ${fit === 1 ? 'fits' : 'fit'}. ` : '') + 'A dish that breaks a limit keeps its lid on.',
     },
   ];
 }

@@ -160,7 +160,7 @@ async function evening(mode: Mode, size: Size) {
     // Now they say that they never eat dairy. That dish has to go before anything can be ordered.
     await limits(() => page.getByText('Dairy', { exact: true }).click());
     await says(/^Take it off$/);
-    await page.getByText(/ has dairy on its label\.$/).waitFor();
+    await page.locator('#tw-why', { hasText: / has dairy on its label\.$/ }).waitFor();
     assert.equal(await button(/^Place order/).count(), 0);
     await shot('7-take-it-off');
     await main.click();

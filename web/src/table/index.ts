@@ -2,7 +2,7 @@ export { TwiggyTable } from './TwiggyTable.tsx';
 export { CITIES, cityOf } from './data/cities.ts';
 export { matchesPicture, pictureFor, type Picture } from './data/pictures.ts';
 export { stepFor, TOOLS, type Tool } from './data/tools.ts';
-export { answer, miss, rank } from './lib/answers.ts';
+export { answer, rank } from './lib/answers.ts';
 export { guess, isHinglish } from './lib/guess.ts';
 export { images, preload } from './lib/images.ts';
 export { clockTime, rupees } from './lib/words.ts';

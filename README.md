@@ -119,7 +119,7 @@ Every MCP tool also accepts JSON at `POST /api/<tool_name>`. Use IDs from result
 
 | Tool | Example input and effect |
 | --- | --- |
-| `search_restaurants` | `{"under_inr":300,"max_eta_minutes":30,"min_spice":3}` finds qualifying meals. Optional `quantity` prices that many portions. Follow `next_offset` until null. |
+| `search_restaurants` | `{"under_inr":300,"max_eta_minutes":30,"min_spice":3}` finds qualifying meals. Optional `quantity` prices that many portions. Follow `next_offset` until null. When nothing qualifies, `nothing_fits` says why: a sentence for the customer, the inputs in the way, the nearest dishes and the smallest price or time that would be enough. |
 | `get_menu` | `{"restaurant_id":"R001"}` returns all items, including eligibility and issues for one portion. |
 | `add_to_cart` | `{"dish_id":"D0001","quantity":1}` adds one serving if allowed. Use a unique `operation_id` for retryable edits. |
 | `view_cart` | `{}` returns stable line IDs, current totals, revision, ETA and issues. |

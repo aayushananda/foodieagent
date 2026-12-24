@@ -2,11 +2,12 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import {
-  allergensFrom, arrange, arrives, basketFrom, changed, dishFrom, FAILED, limitsFrom, limitsTo, NO_CAP, orderFrom, plain, refusal,
+  allergensFrom, arrange, arrives, basketFrom, changed, dishFrom, FAILED, headingOf, isAsked, limitsFrom, limitsTo, NO_CAP, orderFrom, refusal,
   saidBy, savedFrom, savedTo, searchSteps, turnFrom, UNLISTED, type TableDish,
 } from '../web/src/twiggy/convert.ts';
-import type { Answer, Laid, Receipt, Tray } from '../web/src/twiggy/api.ts';
+import type { Answer, Laid, Receipt, Topic, Tray } from '../web/src/twiggy/api.ts';
 import { mustGo, NONE } from '../web/src/table/lib/limits.ts';
+import type { Limits } from '../web/src/table/types.ts';
 
 type Plate = Laid['dishes'][number];
 const plate = (id: string, more: Partial<Plate> = {}): Plate => ({
@@ -26,7 +27,7 @@ const tray = (lines: Tray['lines'], more: Partial<Tray> = {}): Tray => ({
 test('a dish keeps exactly what its label lists, and gets its picture and taste once', () => {
   const dish = dishFrom(plate('D1'));
   assert.deepEqual(dish, {
-    id: 'D1', name: 'Kadai Paneer (Regular)', kitchen: 'Tadka Cafe 73', kitchenId: 'R073', price: 272, minutes: 27, rating: 4.4,
+    id: 'D1', name: 'Kadai Paneer (Regular)', kitchen: 'Tadka Cafe 73', kitchenId: 'R073', cuisine: 'North Indian', spice: 4, price: 272, minutes: 27, rating: 4.4,
     picture: 'paneer', mark: 'veg', taste: ['spicy'], jain: false, allergens: ['dairy','tree nut'],
   });
   assert.deepEqual(dishFrom(plate('D2', { name: 'Gulab Jamun', cuisine: 'Desserts', spice: 0, allergens: [] })).taste, ['sweet']);
@@ -69,45 +70,41 @@ test('a bill changes its version with every edit and every change of limits', ()
   assert.equal(changed(basketFrom(tray(lines)), empty), 'no Kadai Paneer (Regular)');
 });
 
-test('the best fit stands first at each table, and a dish asked for by name before all others', () => {
+test('the best fit stands first at each table, and a whole menu is put in order as one', () => {
   const dish = (id: string, minutes: number, price = 100): TableDish => dishFrom(plate(id, { minutes, price }));
   const eight = [40, 20, 30, 10, 50, 60, 5, 15].map((minutes, i) => dish('D' + i, minutes));
   const ids = (list: TableDish[]) => list.map(d => d.id).join(' ');
-  assert.equal(ids(arrange(eight, 8, NONE)), 'D3 D1 D2 D0 D4 D5 D6 D7');
-  assert.equal(ids(arrange(eight, 8, NONE, 'D5')), 'D5 D3 D1 D2 D0 D4 D6 D7');
-  // A whole menu is put in order as one, after the dishes that were asked for.
-  assert.equal(ids(arrange(eight, 0, NONE)), 'D6 D3 D7 D1 D2 D0 D4 D5');
-  assert.equal(ids(arrange(eight, 1, { ...NONE, minutes: 20 })), 'D6 D3 D7 D1 D2 D0 D4 D5');
+  assert.equal(ids(arrange(eight, NONE, false)), 'D3 D1 D2 D0 D4 D5 D6 D7');
+  assert.equal(ids(arrange(eight, NONE, true)), 'D6 D3 D7 D1 D2 D0 D4 D5');
+  assert.equal(ids(arrange(eight, { ...NONE, minutes: 20 }, true)), 'D6 D3 D7 D1 D2 D0 D4 D5');
 });
 
-test("Genie's words never show a raw id, a made-up budget or the wrong number of dishes", () => {
-  const orders = [receipt()];
-  assert.equal(plain('#12ab34cd · Kadai Paneer — preparing. #99999999 · Dal — delivered.', orders),
-    'BOM F16A · Kadai Paneer — preparing. an earlier one · Dal — delivered.');
-  assert.equal(plain('Review ₹544 · 27 min. ₹2,14,74,292.47 left. Reply yes to place this order.', []),
-    'Review ₹544 · 27 min. Reply yes to place this order.');
-  assert.equal(plain('Review ₹544 · 27 min. ₹56 left. Reply yes to place this order.', []), 'Review ₹544 · 27 min. ₹56 left. Reply yes to place this order.');
-  // Genie still calls that card by its old name.
-  assert.equal(plain('Only Preferences can change your saved allergy.', []), 'Only My limits can change your saved allergy.');
-  assert.equal(plain('Search preferences reset.', []), 'Search preferences reset.');
-  const answer = { says: 'Here are 3 options. Which would you like?', orders, sets: [], failure: null, table: {} } as unknown as Answer;
-  const six = [1, 2, 3, 4, 5, 6].map(n => dishFrom(plate('D' + n, { price: n * 100 })));
-  assert.equal(saidBy(answer, six, NONE), 'Here are 6 options. Which would you like?');
-  assert.equal(saidBy(answer, six, { ...NONE, price: 400 }), 'Here are 4 options. Which would you like?');
-  assert.equal(saidBy({ ...answer, failure: 'used-up', table: null,
-    says: 'The model did not respond safely. Check your basket before continuing. I’ll exclude dairy in this chat.' }, [], NONE),
-    FAILED['used-up'] + ' I’ll exclude dairy in this chat.');
-  // Genie's own apology gives way to the words of the screens. With dishes on the table, the note has those.
-  const sorry = 'Genie has reached its limit for today. You can still browse and order from the menu. ';
-  assert.equal(saidBy({ ...answer, failure: 'used-up', says: sorry + 'Here are 3 options. Which would you like?' }, six, { ...NONE, price: 400 }),
-    'Here are 4 options. Which would you like?');
-  for (const words of ['Genie has reached its limit for today. You can still use the menu and basket.', 'Genie is busy right now. Menu aur basket abhi bhi available hain.',
-    'I could not complete that request. Check your basket.', '']) {
-    assert.equal(saidBy({ ...answer, failure: 'used-up', table: null, says: words }, [], NONE), FAILED['used-up']);
-  }
-  assert.equal(saidBy({ ...answer, failure: 'paused', table: null, says: 'Genie is busy right now. I’ll exclude dairy here, would you like to save that to your profile?' }, [], NONE),
-    FAILED.paused + ' I’ll exclude dairy here, would you like to save that to your profile?');
-  assert.match(saidBy({ ...answer, sets: [{ name: '2 × Dosa + 1 × Idli', kitchen: 'Dosa Co 25', total: 300, minutes: 20 }] }, six, NONE),
+test('a menu only shows what they asked for, and the heading says what that is', () => {
+  const dosa = dishFrom(plate('D1', { name: 'Masala Dosa (Regular)', cuisine: 'South Indian', spice: 2 }));
+  const jamun = dishFrom(plate('D2', { name: 'Gulab Jamun', cuisine: 'Desserts', spice: 0 }));
+  const kept = (topic: Topic, taste: Limits['taste'] = null) => [dosa, jamun].filter(d => isAsked(d, topic, taste)).map(d => d.id).join();
+  assert.deepEqual([kept({}), kept({ query: 'dosa' }), kept({ any: ['idli', 'gulab jamun'] }), kept({ cuisine: 'Desserts' }), kept({}, 'sweet'), kept({}, 'spicy')],
+    ['D1,D2', 'D1', 'D2', 'D2', 'D2', '']);
+  assert.deepEqual([kept({ min_spice: 2 }), kept({ max_spice: 1 }), kept({ parts: [{ name: 'dosa', quantity: 2 }, { name: 'idli', quantity: 1 }] })], ['D1', 'D2', 'D1']);
+  assert.deepEqual([headingOf({}), headingOf({ query: 'biryani' }), headingOf({ cuisine: 'Street Food', max_spice: 2 })],
+    [{ wish: null, mild: false }, { wish: 'biryani', mild: false }, { wish: 'street food', mild: true }]);
+  assert.equal(headingOf({ parts: [{ name: 'dosa', quantity: 2 }, { name: 'gulab jamun', quantity: 1 }] }).wish, '2 dosa and gulab jamun');
+  // A name that wouldn't fit on one line of a phone is cut short.
+  assert.equal(headingOf({ any: ['hyderabadi chicken biryani', 'mutton biryani'] }).wish, 'hyderabadi chicken biryan…');
+});
+
+test("Genie's own apology gives way to the words of the screens", () => {
+  const away = 'Genie has reached its limit for today. You can still pick dishes and order them yourself.';
+  const found = 'Gulab Jamun gets to you first.';
+  const answer = { says: found, away: null, sets: [], failure: null, table: {} } as unknown as Answer;
+  assert.equal(saidBy(answer), found);
+  // With dishes on the table, a note says that Genie is away.
+  assert.equal(saidBy({ ...answer, failure: 'used-up', away, says: away + ' ' + found }), found);
+  assert.equal(saidBy({ ...answer, failure: 'used-up', away, table: null, says: away }), FAILED['used-up']);
+  assert.equal(saidBy({ ...answer, failure: 'silent', table: null, says: '' }), FAILED.silent);
+  // What it did understand is never lost.
+  assert.equal(saidBy({ ...answer, failure: 'paused', away, table: null, says: away + " I'll leave out dairy in this chat." }), FAILED.paused + " I'll leave out dairy in this chat.");
+  assert.match(saidBy({ ...answer, sets: [{ name: '2 × Dosa + 1 × Idli', kitchen: 'Dosa Co 25', total: 300, minutes: 20 }] }),
     /The first is 2 × Dosa \+ 1 × Idli from Dosa Co 25, ₹300, in 20 minutes\.$/);
 });
 
@@ -116,7 +113,7 @@ test('each tool becomes one line in plain words, and a look that was repeated is
   const limits = { ...NONE, price: 300, taste: 'spicy' as const, avoid: ['tree nut', 'soy'] };
   assert.deepEqual(searchSteps({ city: 'Bengaluru', limits: { ...limits, avoid: [] }, topic: { query: 'paneer' }, checked: 500, six }).map(s => [s.title, s.detail]), [
     ['Looked for dishes', 'search_restaurants: Bengaluru, paneer, spicy, up to ₹300'],
-    ['Checked 500 dishes, 1 of these fit', 'Every limit has to hold. A dish that breaks one keeps its lid on.'],
+    ['Checked 500 dishes', '1 of the 2 on your table fits. A dish that breaks a limit keeps its lid on.'],
   ]);
   const before = basketFrom(tray([]));
   const basket = basketFrom(tray([{ quantity: 2, dish: plate('D1') }]));
@@ -129,7 +126,7 @@ test('each tool becomes one line in plain words, and a look that was repeated is
   assert.deepEqual([turn.you, turn.genie], ['dosa', 'Here']);
   assert.deepEqual(turn.steps.map(s => s.detail), [
     'view_cart: nothing in it yet', 'search_restaurants: Bengaluru, spicy, up to ₹300, no tree nut or soy',
-    'Every limit has to hold. A dish that breaks one keeps its lid on.', 'add_to_cart: 2 Kadai Paneer (Regular), ₹544',
+    '0 of the 2 on your table fit. A dish that breaks a limit keeps its lid on.', 'add_to_cart: 2 Kadai Paneer (Regular), ₹544',
     'preview_order: ₹544, arrives ' + basket.arrives, 'place_order: nothing was ordered',
   ]);
   assert.equal(turn.steps.at(-1)!.icon, 'fail');

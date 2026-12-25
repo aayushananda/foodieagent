@@ -156,8 +156,8 @@ export function tighter(a: Range = {}, b: Range = {}): Range {
 }
 export const present = <T extends object>(o: T) => Object.fromEntries(Object.entries(o).filter(([, value]) => value !== undefined && value !== false && !(Array.isArray(value) && !value.length))) as Partial<T>;
 
-/** These say that someone is hungry, and nothing about a dish. */
-const idle = new Set('food,dish,dishes,meal,meals,item,items,something,anything,khana,kuch,lunch,dinner,tasty,yummy,delicious,nice,good,to eat'.split(','));
+/** These say that someone is hungry, and nothing about a dish. "From any kitchen" is no kitchen of that name. */
+const idle = new Set('food,dish,dishes,meal,meals,item,items,something,anything,khana,kuch,lunch,dinner,tasty,yummy,delicious,nice,good,to eat,anywhere,any kitchen,any restaurant,kisi bhi kitchen'.split(','));
 /**
  * The same search with everything in its own place. "No dairy" is an allergen to leave out, "vegetarian" is a diet, and the most
  * they want to pay or wait are limits. What is left in the three lists and in the ranges is what they asked for.

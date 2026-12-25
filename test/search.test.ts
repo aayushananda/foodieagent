@@ -158,6 +158,13 @@ test('a dish without a label is never taken as free of anything', async t => {
   assert.match(here!.says, /^The closest medu vada .*(?:has egg and soy|doesn't say which allergens it has) and costs ₹\d+ more than your limit\.$/);
 });
 
+test('"from any kitchen" is no kitchen of that name', async t => {
+  const { find } = await shop(t);
+  const all = (await find({ with: ['paneer'] })).total_matches;
+  for (const word of ['any kitchen', 'Any Restaurant', 'kisi bhi kitchen', 'anywhere']) assert.equal((await find({ with: ['paneer', word] })).total_matches, all, word);
+  assert.notEqual((await find({ with: ['paneer', 'Dosa Junction 7'] })).total_matches, all);
+});
+
 test('a word means the same in every spelling, and nobody has to know its kind', () => {
   const kinds: [string, string][] = [['Doodh', 'allergen'], ['peanuts', 'allergen'], ['meetha', 'cuisine'], ['Teekha', 'taste'], ['bada', 'size'], ['non-veg', 'mark'], ['Kaju', 'allergen'], ['panner', 'name'], ['calories', 'unsaid']];
   for (const [word, kind] of kinds) assert.equal(meaningOf(word).is, kind, word);

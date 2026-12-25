@@ -12,7 +12,7 @@ This is the log of the audit that began on 24 December 2026. It lists every bug 
 | --- | --- |
 | "When nothing fits" and label questions in code | Done |
 | One general search, with Genie as a reader of requests | Done |
-| Requests by field, in the place of part D | 327 written. Checks 1 and 2 pass and are part of the normal tests. Check 3 needs the real model |
+| Requests by field, in the place of part D | 327 written. Checks 1 and 2 pass and are part of the normal tests. Check 3 asks the real model with [live-requests.ts](../scripts/live-requests.ts), once Groq is ready |
 | A. Answers against the menu | Done. 34,350 answers compared: 19,402 wrong before, 0 now |
 | B. The tools, the way the judges use them | Done. Fifteen tasks in [tasks.test.ts](../test/tasks.test.ts) |
 | C. The screens, as a customer | Done. Sixteen journeys at all four sizes, and every picture looked at |
@@ -446,6 +446,7 @@ The dishes were right in all of these, so the tests of the 327 requests had pass
 
 | Did | Saw | Now | Level |
 | --- | --- | --- | :-: |
+| "Any kitchen is fine actualy" | "There's no kitchen called Any Kitchen in Pune." | Every kitchen again | 2 |
 | "Which of these comes from the best kitchen?" | "The best kitchen is Butter Chicken" | "Butter Chicken is from the best kitchen, Masala Kitchen 17, rated 4.7 out of 5." | 2 |
 | "Which of these come from Chaat Point 23?" | "Gulab Jamun, Rasmalai and Rasmalai" | "Gulab Jamun and 2 Rasmalai are from Chaat Point 23." | 3 |
 | "Which of these are not rice dishes?" | "Chilli Paneer and Veg Manchurian are no rice. The others aren't." | "Chilli Paneer and Veg Manchurian aren't rice dishes. The others are." | 2 |

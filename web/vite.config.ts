@@ -17,9 +17,17 @@ const smaller: Plugin = {
   },
 };
 
+/** The screens speak English. What Genie says in Hinglish comes from the server, so those sentences don't have to be downloaded. */
+const english: Plugin = {
+  name: 'twiggy-english',
+  apply: 'build',
+  enforce: 'pre',
+  transform: (code, id) => (/\/src\/(?:why|wording)\.ts$/.test(id) ? code.replace(/\bhi \?(?=\s)/g, 'false ?').replace(/\bif \(hi\)/g, 'if (false)') : null),
+};
+
 export default defineConfig({
   // Nothing is written into the page as data, because the server only allows files of its own.
   // There is only one script, so the helper that loads others early would never do anything.
   build: { outDir: '../dist', emptyOutDir: true, assetsInlineLimit: 0, modulePreload: { polyfill: false } },
-  plugins: [smaller],
+  plugins: [english, smaller],
 });

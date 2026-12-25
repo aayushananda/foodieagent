@@ -56,10 +56,19 @@ export function GeniePanel({ app, open, onClose }: { app: TwiggyApp; open: boole
         )}
         {app.genie.turns.length ? (
           <ol className="tw-log">
-            {app.genie.turns.map((t) => (
+            {app.genie.turns.map((t, i) => (
               <li key={t.id}>
                 {t.you && <p className="me">{t.you}</p>}
                 <p className="ge">{t.genie}</p>
+                {i === 0 && t.asks && !app.genie.busy && (
+                  <div className="tw-pick">
+                    {t.asks.map((a) => (
+                      <button key={a} type="button" className="tw-ln" onClick={() => app.ask(a)}>
+                        {a}
+                      </button>
+                    ))}
+                  </div>
+                )}
                 <ol>
                   {t.steps.map((s, i) => (
                     <li key={i}>
@@ -155,7 +164,7 @@ export function PaperNote({ note, onClose }: { note: Note | null; onClose: () =>
               </button>
             )}
             <button type="button" className="tw-ln" onClick={onClose}>
-              OK
+              {note.no ?? 'OK'}
             </button>
           </span>
         </>

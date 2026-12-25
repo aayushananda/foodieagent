@@ -8,7 +8,7 @@ import { harness } from './genie-helpers.ts';
 
 export const evening = Date.parse('2026-12-21T19:30:00+05:30');
 export const nothing: Limits = { price: null, minutes: null, taste: null, diet: 'any', avoid: [] };
-export type Refused = { refused: { code: string; conflicting_allergens?: string[]; total_inr?: number } };
+export type Refused = { refused: { code: string; conflicting_allergens?: string[]; total_inr?: number; opens_at?: string | null } };
 export type Me = Standing & { talk: Talk };
 export type Review = Tray & { review: string; lasts: number };
 export type Placed = { order: string; orders: Receipt[]; again?: { challenge: string; total: number } };

@@ -1,6 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import type { Answer } from '../web/src/twiggy/api.ts';
+import { NONE, onlyNow } from '../web/src/table/lib/limits.ts';
 import { UNLISTED } from '../web/src/twiggy/convert.ts';
 import { speech } from '../web/src/twiggy/state.ts';
 import { menu, plate, visit } from './web-helpers.ts';
@@ -181,6 +182,43 @@ test('saved limits show at once, are sent once, and go back when they can not be
   assert.deepEqual([page.look().mine.price, page.db.person.budget, page.db.person.diet], [200, 200, 'veg']);
 });
 
+test('an answer that was found for other limits in the account is never used again', async t => {
+  const page = await everything(t);
+  assert.ok(page.look().six.some(d => d.price > 100));
+  // The page doesn't send these limits with a search, because the server knows them. So this is the same request as before.
+  page.saveMine({ ...page.look().mine, price: 100 });
+  await page.pass(400, 50);
+  assert.equal(page.to('search').length, 2);
+  assert.ok(page.look().six.length && page.look().six.every(d => d.price <= 100));
+});
+
+test('limits that change on another page count for the words and the dishes as soon as they are back', async t => {
+  const page = await everything(t);
+  page.hold('ask');
+  await asked(page, 'something for dinner', {});
+  assert.equal(says(page).says, found);
+  // With the bill or a dish in front of them, nothing is looked for. But Genie's words were about the old limits.
+  page.openDish('naan');
+  page.saveMine({ ...page.look().mine, price: 150 });
+  await page.pass(400, 50);
+  assert.equal(page.to('search').length, 1);
+  assert.equal(says(page).says, 'Three dishes fit. Sweet Lassi gets to you first, in 18 minutes.');
+  page.go('results');
+  await page.pass(10);
+  assert.equal(page.to('search').length, 2);
+  assert.ok(page.look().six.length && page.look().six.every(d => d.price <= 150));
+  assert.match(says(page).says, /^All three fit\./);
+  // Nothing is different the next time, so nobody looks again.
+  page.openDish('naan');
+  page.go('results');
+  await page.pass(400, 50);
+  assert.equal(page.to('search').length, 2);
+  // A cap that is higher than every price changes nothing Genie has said about these dishes.
+  await asked(page, 'and for lunch', {});
+  page.saveMine({ ...page.look().mine });
+  assert.equal(says(page).says, found);
+});
+
 test('the longest wait stays in this browser, and joins every search', async t => {
   const kept = new Map<string, string>();
   Object.assign(globalThis, { localStorage: { getItem: (key: string) => kept.get(key) ?? null, setItem: (key: string, value: string) => kept.set(key, value) } });
@@ -231,7 +269,7 @@ const found = 'Sweet Lassi gets to you first.';
 const cannot = "Genie can't chat right now. Try a dish name, or use the limits above.";
 const reply = (page: Page, more: Partial<Answer>): Answer => ({
   ...page.me(), says: found, asks: [], sets: [], steps: [{ tool: 'search_restaurants', ok: true }], failure: null, lead: 'results',
-  order: null, limits: { price: null, minutes: null, taste: null, diet: 'any', avoid: [] }, topic: {}, kitchen: null,
+  order: null, sure: false, limits: { price: null, minutes: null, taste: null, diet: 'any', avoid: [] }, topic: {}, kitchen: null,
   table: page.laid(menu.slice(0, 6)), ...more, talk: { version: 1, avoid: [], words: [], ...more.talk },
 });
 async function asked(page: Page, words: string, more: Partial<Answer>) {
@@ -518,6 +556,42 @@ test('Genie offers the one thing that helps', async t => {
   page.act(says(page).offer!.act);
   assert.deepEqual(page.look().limits.avoid, ['peanut']);
   assert.ok(!page.look().limits.avoid.includes(UNLISTED));
+});
+
+test('"Always avoid" says what it has saved, and can take it back', async t => {
+  const page = await everything(t);
+  page.hold('ask');
+  await asked(page, 'no peanuts or dairy please', { limits: { ...NONE, avoid: ['dairy', 'peanut'] }, talk: { version: 2, avoid: ['dairy', 'peanut'], words: [] } });
+  assert.deepEqual([page.look().mine.avoid, page.db.person.allergens, onlyNow(page.look().limits, page.look().mine).map(now => now.label)],
+    [[], [], ['No dairy', 'No peanut']], 'what is only said is only for now');
+  const { offer } = says(page);
+  assert.equal(offer?.label, 'Always avoid dairy and peanut');
+  page.act(offer!.act);
+  await page.pass(10);
+  assert.deepEqual([page.db.person.allergens, page.look().note?.text, page.look().note?.button?.label], [['dairy', 'peanut'], 'Saved in My limits: no dairy or peanut.', 'Undo']);
+  assert.deepEqual(onlyNow(page.look().limits, page.look().mine), []);
+  page.act(page.look().note!.button!.act);
+  await page.pass(10);
+  // It still counts for this chat, as they said.
+  assert.deepEqual([page.db.person.allergens, page.look().note, page.look().limits.avoid], [[], null, ['dairy', 'peanut']]);
+  assert.deepEqual(onlyNow(page.look().limits, page.look().mine).map(now => now.label), ['No dairy', 'No peanut']);
+});
+
+test('what they take off by hand is told to Genie, one thing after the other, and before the next question', async t => {
+  const page = await everything(t);
+  page.hold('ask', 'avoid');
+  await asked(page, 'no peanuts or dairy please', { limits: { ...NONE, avoid: ['dairy', 'peanut'] }, talk: { version: 2, avoid: ['dairy', 'peanut'], words: [] } });
+  page.setLimit(onlyNow(page.look().limits, page.look().mine)[0]!.without);
+  page.setLimit(onlyNow(page.look().limits, page.look().mine)[0]!.without);
+  page.ask('something light');
+  await page.pass(10);
+  // Only the first is on its way, with everything that has changed by now.
+  assert.deepEqual([page.to('avoid').map(call => call.body), page.to('ask').length], [[{ avoid: [], seen: 2 }], 1]);
+  page.to('avoid')[0]!.answer({ version: 3, avoid: [], words: [] });
+  await page.pass(10);
+  assert.deepEqual(page.to('avoid').map(call => call.body), [{ avoid: [], seen: 2 }]);
+  assert.deepEqual([page.to('ask').length, page.to('ask')[1]!.body.seen, page.to('ask')[1]!.body.limits.avoid], [2, 3, []]);
+  assert.deepEqual(page.db.person.allergens, [], 'and nothing of this is in their account');
 });
 
 test('with Genie away, the buttons still do everything', async t => {

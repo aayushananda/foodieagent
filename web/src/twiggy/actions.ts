@@ -6,13 +6,13 @@ import type { CityId, Dish, Limits, Scene } from '../table/types.ts';
 import { cityOf } from '../table/data/cities.ts';
 import { TOOLS, type Tool } from '../table/data/tools.ts';
 import { NONE, whyNot } from '../table/lib/limits.ts';
-import { clamp } from '../table/lib/words.ts';
+import { clamp, list } from '../table/lib/words.ts';
 import { createApi, Refusal, SignedOut, Silent, Unreachable, type Laid, type Placed, type Profile, type Topic, type Tray } from './api.ts';
-import { cityNamed, limitsTo, NO_CAP, refusal, savedTo, UNLISTED, type TableDish } from './convert.ts';
+import { cityNamed, closedNow, limitsTo, NO_CAP, refusal, savedTo, UNLISTED, type TableDish } from './convert.ts';
 import { recall, remember, rememberFor } from './kept.ts';
 import { liveOrders } from './orders.ts';
 import {
-  anew, begin, besideOf, deals, dishesOf, force, foundFrom, goodReview, known, reduce, sendable, shownLines, unreviewed, waiting,
+  anew, begin, besideOf, deals, dishesOf, force, foundFrom, goodReview, known, outdated, reduce, sendable, shownLines, unreviewed, waiting,
   type Act, type Action, type Button, type Failed, type Found, type Notice, type Search, type State, type Wish,
 } from './state.ts';
 import { welcome } from './welcome.ts';
@@ -66,7 +66,10 @@ export function createTwiggy() {
     suggest();
     live.follow(waiting(state));
     if (state.note !== old.note) fade();
-    if (state.scene === 'results' && !state.found && !state.busy && state.me) void look(everything());
+    if (state.scene !== 'results' || state.busy || !state.me) return;
+    if (!state.found) void look(everything());
+    // They changed a limit on another page, and come back to what was found before that.
+    else if (old.scene !== 'results' && outdated(state)) refine();
   }
 
   // ---- the server's clock. A visitor's can be wrong.
@@ -100,7 +103,7 @@ export function createTwiggy() {
     if (!(error instanceof Refusal)) return { text: NOTHING, tone: 'problem' };
     const { code, details } = error;
     const lines = shownLines(state);
-    const o = { labels: details.conflicting_allergens, kitchen: lines[0]?.dish.kitchen, total: details.total_inr, cap: details.cap_inr, basket: { lines } };
+    const o = { labels: details.conflicting_allergens, kitchen: lines[0]?.dish.kitchen, total: details.total_inr, cap: details.cap_inr, opens: details.opens_at, basket: { lines } };
     return { text: refusal(code, o), tone: 'problem' };
   }
   /** One press that solves what the server said about the bill. */
@@ -267,7 +270,7 @@ export function createTwiggy() {
     const lines = me && city !== old ? shownLines(state) : [];
     if (lines.length && !sure) {
       const text = `Your order is from ${cityOf(old).name}, so it can't come along to ${cityOf(city).name}.`;
-      return say({ text, tone: 'info', button: { label: 'Move without it', act: { do: 'move', city } } });
+      return say({ text, tone: 'info', button: { label: 'Move without it', act: { do: 'move', city } }, no: 'Stay here' });
     }
     for (const { dish } of lines) send({ type: 'wish', dish, qty: 0, due: 0, at: serverTime() });
     take();
@@ -366,6 +369,7 @@ export function createTwiggy() {
     try {
       await loading;
       await saving;
+      await telling;
       await sent();
       if (run !== turn) return;
       if (!state.me) return signedOut(() => void ask(text, fresh));
@@ -389,10 +393,12 @@ export function createTwiggy() {
         if (run !== turn) return;
       }
       const touched = !!state.touched && Object.keys(state.touched).length > 0;
+      const avoided = !!state.touched?.avoid;
       retries.question = () => void ask(text, fresh);
       send(answered);
       // They changed a limit in the meantime, so the dishes have to follow. What Genie said about something else still stands.
       if (touched) settle(answer.table ? null : state.found?.words);
+      if (avoided) tell();
     } catch (error) {
       if (run !== turn) return;
       failed(error, () => void ask(text, fresh));
@@ -408,7 +414,7 @@ export function createTwiggy() {
     await saving;
     if (!state.me) throw new SignedOut();
     if (kitchen) return api.menu(kitchen.id);
-    return api.search({ limits: limitsTo({ ...limits, minutes: force({ mine: state.mine, limits }).minutes }), topic });
+    return api.search({ limits: limitsTo({ ...limits, minutes: force({ mine: state.mine, limits }).minutes }), topic }, state.profile);
   }
   /** Looks for dishes without Genie. The lids go on at once and come off with the new dishes. */
   const look = (search: Search, you = '') => deal(lookFor(search, you));
@@ -456,7 +462,22 @@ export function createTwiggy() {
   }
   function setLimit(change: Partial<Limits>) {
     send({ type: 'limits', change });
+    if (change.avoid) tell();
     settle();
+  }
+  /**
+   * Genie has to know what they leave out or have again, or a reload would bring the old list back. A question tells it as well.
+   * These go one at a time, because each has to know what the one before has changed.
+   */
+  let telling = Promise.resolve();
+  let untold = false;
+  function tell() {
+    untold = true;
+    telling = telling.then(async () => {
+      if (!untold || !state.me || api.asking) return;
+      untold = false;
+      send({ type: 'told', seen: (await api.leaveOut(limitsTo(state.limits).avoid, state.seen)).version });
+    }).catch(mistake);
   }
   function openKitchen(name: string | null) {
     const limits = { ...state.limits, taste: null };
@@ -475,7 +496,7 @@ export function createTwiggy() {
     try {
       if ((page + 1) * 6 > dishes.length && left) {
         const { limits, topic } = state;
-        const laid = await api.search({ limits: limitsTo({ ...limits, minutes: force(state).minutes }), topic, skip: dishes.map((d) => d.id) });
+        const laid = await api.search({ limits: limitsTo({ ...limits, minutes: force(state).minutes }), topic, skip: dishes.map((d) => d.id) }, state.profile);
         if (!laid || run !== turn) return;
         dishes = [...dishes, ...foundFrom(state, laid, { limits, topic, kitchen: null }).dishes];
         left = laid.more;
@@ -503,9 +524,18 @@ export function createTwiggy() {
   const thrifty = () => !!(globalThis.navigator as { connection?: { saveData?: boolean } } | undefined)?.connection?.saveData;
   function show(dish: TableDish | undefined) {
     if (!dish) return;
-    send({ type: 'dish', dish });
+    const { kitchen, kitchenId } = dish;
+    // An answer can be minutes old, and the kitchen has opened since.
+    const later = (at?: { opens: string | null } | null) => !!at && !(at.opens && Date.parse(at.opens) <= Date.now() + ahead);
+    const { found } = state;
+    // When every kitchen is closed, this one is too. Its own menu knows when it opens.
+    const own = found?.kitchen?.id === kitchenId && found.closed?.opens;
+    send({ type: 'dish', dish, shut: later(found?.closed) ? closedNow(kitchen, own || null) : null });
     // The bill suggests more from this kitchen, so its menu had better be there by then.
-    if (!thrifty()) void api.menu(dish.kitchenId).catch(mistake);
+    if (thrifty()) return;
+    api.menu(kitchenId).then((laid) => {
+      if (laid) send({ type: 'shut', kitchen: kitchenId, shut: laid.closed && later(laid) ? closedNow(kitchen, laid.opens) : null });
+    }, mistake);
   }
   const openDish = (dish: string) => show(known(state).find((d) => d.id === dish));
   function nextDish() {
@@ -561,7 +591,9 @@ export function createTwiggy() {
         return signedOut();
       }
       if (error instanceof Refusal) {
-        send({ type: 'unsaved', dish: dish.id, note: noteFor(error) });
+        const note = noteFor(error);
+        send({ type: 'unsaved', dish: dish.id, note });
+        if (error.code === 'RESTAURANT_CLOSED') send({ type: 'shut', kitchen: dish.kitchenId, shut: note.text });
         return void refresh();
       }
       mistake(error);
@@ -697,7 +729,14 @@ export function createTwiggy() {
       case 'loosen': return loosen(a.kind, a.to);
       // The screens open the card.
       case 'limits': return;
-      case 'avoid': return saveMine({ ...state.mine, avoid: [...new Set([...state.mine.avoid, ...a.names])] });
+      case 'avoid': {
+        const { names, undo } = a;
+        const others = state.mine.avoid.filter((name) => !names.includes(name));
+        saveMine({ ...state.mine, avoid: undo ? others : [...others, ...names] });
+        // This is the only thing from the chat that a button puts in their account, so they hear about it, and can take it back.
+        if (!undo) say({ text: `Saved in My limits: no ${list(names, 'or')}.`, tone: 'info', button: { label: 'Undo', act: { ...a, undo: true } } });
+        return;
+      }
       case 'forget': return setLimit({ avoid: state.limits.avoid.filter((name) => name !== a.name) });
       case 'open': return openDish(a.dish);
       case 'say': return void ask(a.text);

@@ -1,8 +1,9 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { mustGo } from '../web/src/table/lib/limits.ts';
+import { clockTime } from '../web/src/table/lib/words.ts';
 import { clashOf, force } from '../web/src/twiggy/state.ts';
-import { visit } from './web-helpers.ts';
+import { menu, receipt, visit } from './web-helpers.ts';
 
 const last = <T>(list: T[]) => list.at(-1)!;
 
@@ -284,7 +285,7 @@ test('while nobody can tell whether an order was placed, the button checks that 
   ask('hello');
   await pass(10);
   const stream = last(to('ask')).open();
-  stream.send('answer', { ...me(), says: 'Hello.', sets: [], steps: [], failure: null, lead: null, order: null, topic: {}, kitchen: null, table: null,
+  stream.send('answer', { ...me(), says: 'Hello.', asks: [], sets: [], steps: [], failure: null, lead: null, order: null, sure: false, topic: {}, kitchen: null, table: null,
     limits: { price: null, minutes: null, taste: null, diet: 'any', avoid: [] } });
   await pass(10);
   assert.equal(look().note?.button?.label, 'Check again');
@@ -321,4 +322,88 @@ test('leaving the page sends a waiting change at once', async t => {
   window.dispatchEvent(new Event('pagehide'));
   await settle();
   assert.deepEqual([last(to('cart', 'POST')).body.quantity, last(to('cart', 'POST')).keepalive], [2, true]);
+});
+
+test('when Genie asks whether to cancel an order, its page has the same question, until they leave it', async t => {
+  const page = await visit(t, { orders: [receipt('1', 'PLACED'), receipt('2', 'PLACED')] });
+  const { look, pass, to, hold, me } = page;
+  const [, order] = look().orders;
+  hold('ask');
+  const say = async (words: string, more: object) => {
+    page.ask(words);
+    await pass(10);
+    const stream = last(to('ask')).open();
+    await pass(10);
+    stream.send('answer', { ...me(), says: words, asks: [], sets: [], steps: [], failure: null, lead: null, order: null, sure: false, topic: {}, kitchen: null, table: null,
+      limits: { price: null, minutes: null, taste: null, diet: 'any', avoid: [] }, ...more, talk: { version: 1, avoid: [], words: [] } });
+    stream.end();
+    await pass(10);
+  };
+  // "Which one?" has two buttons, and nothing else on the page moves.
+  await say('cancel my order', { asks: ['Kadai Paneer from Tadka Cafe 73, ordered at 7:30 pm', 'Kadai Paneer from Tadka Cafe 73, ordered at 7:31 pm'] });
+  assert.deepEqual([look().scene, look().sure, look().turns[0]!.asks?.length], ['results', null, 2]);
+  await say('the second', { lead: 'tracking', order: order!.id, sure: true });
+  assert.deepEqual([look().scene, look().order, look().sure], ['tracking', order!.id, { order: order!.id }]);
+  // Going elsewhere is a no. Coming back shows the order, without the question.
+  page.go('opening');
+  assert.equal(look().sure, null);
+  page.openOrder(order!.id);
+  assert.deepEqual([look().scene, look().sure], ['tracking', null]);
+  assert.equal(to('cancel').length, 0);
+  // A look at an order isn't a question about it.
+  await say('where is it', { lead: 'tracking', order: order!.id });
+  assert.deepEqual([look().scene, look().sure], ['tracking', null]);
+});
+
+test("a dish from a closed kitchen can be looked at, and its page says when the kitchen opens", async t => {
+  const page = await visit(t);
+  const { look, pass, go, db, dish, openDish, add, to } = page;
+  const { kitchen, kitchenId } = dish('paneer');
+  const soon = Date.now() + 2 * 60_000;
+  db.shut.set(kitchenId, new Date(soon).toISOString());
+  go('results');
+  await pass(10);
+  openDish('paneer');
+  await pass(10);
+  assert.equal(look().shut, `${kitchen} is closed right now. It opens at ${clockTime(soon)}.`);
+  // Another kitchen is open, and nothing of that stays.
+  openDish(menu.find(d => d.kitchen_id !== kitchenId)!.id);
+  assert.equal(look().shut, null);
+  await pass(10);
+  assert.equal(look().shut, null);
+
+  // The page still remembers the menu it read before the kitchen opened. By now that is old news.
+  db.shut.delete(kitchenId);
+  await pass(3 * 60_000, 30_000);
+  const menus = () => to('menu/' + kitchenId).length;
+  const before = menus();
+  openDish('paneer');
+  await pass(10);
+  assert.deepEqual([menus(), look().shut], [before, null]);
+
+  // It closes while they are looking at the dish, and only the server knows. One that was switched off doesn't say when it opens.
+  db.shut.set(kitchenId, null);
+  add(dish('paneer'), 1);
+  await pass(10);
+  assert.deepEqual([look().scene, look().shut, look().note?.text], ['dish', `${kitchen} is closed right now.`, `${kitchen} is closed right now.`]);
+  assert.equal(look().bill.lines.length, 0);
+});
+
+test('when every kitchen is closed, a dish says so before its own menu is there', async t => {
+  const page = await visit(t);
+  const { look, pass, hold, go, to, openDish, db, dish, laid } = page;
+  const { kitchen, kitchenId } = dish('paneer');
+  const [first, own] = [Date.now() + 60 * 60_000, Date.now() + 9 * 60 * 60_000];
+  db.shut.set(kitchenId, new Date(own).toISOString());
+  hold('search', 'menu');
+  go('results');
+  await pass(10);
+  last(to('search')).answer(laid(menu.slice(0, 6), { closed: true, opens: new Date(first).toISOString() }));
+  await pass(10);
+  openDish('paneer');
+  // The first kitchen to open is another one, so its time isn't this one's.
+  assert.equal(look().shut, `${kitchen} is closed right now.`);
+  page.reply(last(to('menu/' + kitchenId)));
+  await pass(10);
+  assert.equal(look().shut, `${kitchen} is closed right now. It opens at ${clockTime(own)}.`);
 });

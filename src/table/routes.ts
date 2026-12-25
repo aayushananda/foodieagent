@@ -29,6 +29,7 @@ const change = z.strictObject({
 const reviewing = z.strictObject({ limits, seen });
 const placing = z.strictObject({ review: z.uuid(), again: z.strictObject({ challenge: z.uuid(), total: inr }).optional(), seen });
 const cancelling = z.strictObject({ order: z.uuid() });
+const leavingOut = z.strictObject({ avoid: limits.shape.avoid, seen });
 
 // The server saying no is an answer like any other. It isn't a failed request, and a browser shouldn't report it as one.
 async function answer<T extends object>(res: Response, work: () => Promise<T>) {
@@ -194,6 +195,10 @@ export function tableRoutes(app: Express, auth: RequestHandler, visitor: Request
     } finally {
       res.end();
     }
+  });
+  app.post('/api/table/avoid', auth, json, async (req, res) => {
+    const input = leavingOut.parse(req.body);
+    res.json(await table.leaveOut(session(res), user(res), req.socket.localPort!, input));
   });
   app.post('/api/table/stop', auth, json, async (req, res) => {
     res.json(await table.stop(session(res), user(res), req.socket.localPort!));

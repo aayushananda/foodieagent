@@ -4,7 +4,7 @@
  */
 import type { Scene } from '../types.ts';
 import { isPhone } from './stage.ts';
-import { clamp } from './words.ts';
+import { clamp, shortName } from './words.ts';
 
 /**
  * hero, side   the two on the opening          held    the newest dish, beside the bill
@@ -46,7 +46,7 @@ export interface LayoutInput {
   addLink: boolean;
   /** What stands on the choices under the sentence. None when a budget or a time is being dragged. */
   chips: string[];
-  /** For each dish on the table: is its lid on, and does its name need two lines on a phone? */
+  /** For each dish on the table: is its lid on, and does its name need two lines? */
   shut: boolean[];
   long: boolean[];
   /** Lines in the big name on the dish page, and whether the order is from another kitchen, which adds a line of text. */
@@ -92,6 +92,12 @@ export function rowsOf(words: string[], size: number, room: number, edge = 0, ga
     used += wide + gap;
   }
   return rows;
+}
+
+/** What stands under a tin. A name has two lines there. When it needs three, the portion goes, because the dish's own page has it too. */
+export function nameUnder(name: string, width: number) {
+  const whole = shortName(name);
+  return rowsOf(whole.split(' '), 16, width - 2) > 2 ? whole.replace(/ \([^)]*\)$/, '') : whole;
 }
 
 export function layout(i: LayoutInput) {
@@ -222,8 +228,11 @@ export function layout(i: LayoutInput) {
     const shut = !!i.shut[n];
     if (!phone) {
       const p = (w - 66) / cols;
-      const d0 = Math.max(92, Math.min(p * 0.73, bottom - top - 84, 236));
-      const y = top + Math.max(20, (bottom - top - 70 - d0) / 2) + d0 / 2;
+      const free = bottom - top;
+      // a name of two lines must not reach Genie's words
+      const label = i.long.some(Boolean) ? 92 : 70;
+      const d0 = Math.max(92, Math.min(p * 0.73, free - 20 - label, 236));
+      const y = top + Math.max(Math.min(20, free - label - d0), (free - 70 - d0) / 2) + d0 / 2;
       const x = 40 + p * (n + 0.4);
       return { x, y, d: shut ? d0 * 0.86 : d0, turn: TURN[n % 6]!, z: 12 - n, label: { x, y: y + d0 / 2 + 24 } };
     }

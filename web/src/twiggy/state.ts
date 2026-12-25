@@ -23,7 +23,8 @@ export type Act =
   | { do: 'loosen'; kind: 'price' | 'minutes'; to: number | null }
   /** Opens the "My limits" card. The screens do that themselves. */
   | { do: 'limits' }
-  | { do: 'avoid'; names: string[] }
+  /** Saves these in "My limits", or takes them out of there again. */
+  | { do: 'avoid'; names: string[]; undo?: true }
   | { do: 'forget'; name: string }
   | { do: 'open'; dish: string }
   /** Says one of Genie's own answers. */
@@ -43,6 +44,8 @@ export interface Notice {
   text: string;
   tone: 'info' | 'problem';
   button?: Button;
+  /** Closes it, when "OK" could sound like a yes to the button. */
+  no?: string;
   /** It is about the last thing they asked or looked for, so the next one takes its place. */
   passing?: true;
 }
@@ -115,6 +118,8 @@ export interface State {
   found: Found | null;
   turns: Turn[];
   dish: TableDish | null;
+  /** What to say when the open dish's kitchen takes no orders right now. */
+  shut: string | null;
 
   /** The order as the server last had it, and the changes on top of it. */
   basket: Basket;
@@ -137,6 +142,8 @@ export interface State {
   /** The orders that are over. */
   over: string[];
   order: string | null;
+  /** The order that Genie has asked about cancelling. */
+  sure: { order: string } | null;
   note: Notice | null;
   /** The server takes long to answer. */
   slow: boolean;
@@ -147,9 +154,9 @@ const NOBODY = { mode: 'in', busy: false, error: null, needed: 0 } as const;
 const IDLE = { busy: null, looking: false, touched: null } as const;
 export const begin = (city: CityId, me: State['me'] = null): State => ({
   scene: 'opening', city, me, was: null, profile: -1, login: NOBODY, allergens: [], seen: 0,
-  limits: NONE, mine: NONE, topic: {}, ...IDLE, found: null, turns: [], dish: null,
+  limits: NONE, mine: NONE, topic: {}, ...IDLE, found: null, turns: [], dish: null, shut: null,
   basket: EMPTY, spent: null, wishes: [], menu: null, review: null, refused: null, stale: false, placing: false, placed: null,
-  orders: [], over: [], order: null, note: null, slow: false,
+  orders: [], over: [], order: null, sure: null, note: null, slow: false,
 });
 
 export type Action =
@@ -164,6 +171,7 @@ export type Action =
   | { type: 'mine'; mine: Limits }
   | { type: 'address'; address: string }
   | { type: 'account'; address: string; profile: number }
+  | { type: 'told'; seen: number }
   | { type: 'asking' }
   | { type: 'looking'; busy: string; search: Search }
   | { type: 'busy'; busy: string; looking: boolean }
@@ -171,7 +179,8 @@ export type Action =
   | { type: 'failed'; note: Notice; back?: Pick<State, 'limits' | 'topic' | 'found'> }
   | { type: 'answered'; answer: Answer; you: string; id: string; from: Scene }
   | { type: 'more'; dishes: TableDish[]; more: boolean; page: number }
-  | { type: 'dish'; dish: TableDish }
+  | { type: 'dish'; dish: TableDish; shut: string | null }
+  | { type: 'shut'; kitchen: string; shut: string | null }
   | { type: 'wish'; dish: TableDish; qty: number; due: number; at: string; open?: boolean }
   | { type: 'sending'; dish: string }
   | { type: 'saved'; dish: string; tray: Tray }
@@ -235,6 +244,7 @@ const moveOn = (s: State): State => (s.note?.passing ? { ...s, note: null } : s)
 function leave(s: State, scene: Scene): State {
   const next = { ...(scene === 'opening' ? moveOn(s) : s), scene };
   if (scene !== 'bill') next.placed = null;
+  next.sure = null;
   if (scene === 'opening') Object.assign(next, { limits: anew(s.limits), topic: {}, ...IDLE, found: null });
   return tidy(next);
 }
@@ -314,14 +324,19 @@ export function reduce(s: State, a: Action): State {
       const found = s.found && { ...s.found, ...UNSAID };
       return { ...s, found, limits: { ...s.limits, [kind]: looser(s.limits[kind]) }, mine: { ...s.mine, [kind]: looser(s.mine[kind]) } };
     }
-    case 'mine':
-      return { ...s, mine: a.mine };
+    case 'mine': {
+      const next = { ...s, mine: a.mine };
+      // What Genie said was about the old limits.
+      return s.found && spelled(force(next)) !== spelled(force(s)) ? { ...next, found: { ...s.found, ...UNSAID } } : next;
+    }
     case 'address':
       return { ...s, me: s.me && { ...s.me, address: a.address } };
     case 'account':
       // Every change to the account makes an older review worthless.
       return { ...s, me: s.me && { ...s.me, address: a.address }, profile: a.profile, basket: { ...s.basket, profile: a.profile } };
 
+    case 'told':
+      return { ...s, seen: Math.max(s.seen, a.seen) };
     case 'asking': {
       const first = s.scene === 'opening';
       // A question leaves the food as it is. Before anything has been dealt, the lids go on together with the new page.
@@ -360,7 +375,9 @@ export function reduce(s: State, a: Action): State {
     case 'more':
       return s.found ? { ...moveOn(s), ...IDLE, found: { ...s.found, dishes: a.dishes, more: a.more, page: a.page, ...UNSAID } } : s;
     case 'dish':
-      return { ...leave(s, 'dish'), dish: a.dish };
+      return { ...leave(s, 'dish'), dish: a.dish, shut: a.shut };
+    case 'shut':
+      return s.dish?.kitchenId === a.kitchen && s.shut !== a.shut ? { ...s, shut: a.shut } : s;
 
     case 'wish': {
       const kitchen = shownLines(s)[0]?.dish.kitchenId;
@@ -500,12 +517,14 @@ function answered(s: State, { answer: a, you, id, from }: Extract<Action, { type
     // On the bill, a new order gets its stamp first. The screens open tracking after that.
     const stamp = next.scene === 'bill' && live(order) && !s.orders.some((o) => o.id === order.id);
     if (stamp) return { ...next, order: order.id, placed: { ...order, number: s.basket.number }, wishes: [] };
-    return leave({ ...next, order: order.id, orders: listed ? next.orders : also(next.orders, order) }, 'tracking');
+    return { ...leave({ ...next, order: order.id, orders: listed ? next.orders : also(next.orders, order) }, 'tracking'), sure: a.sure ? { order: order.id } : null };
   }
   return a.lead === 'results' ? leave(next, 'results') : next;
 }
 
 const spelled = (l: Limits) => JSON.stringify({ ...l, avoid: [...l.avoid].sort() });
+/** The limits aren't the ones these dishes were looked for with, so others may fit by now. */
+export const outdated = (s: State) => !!s.found?.about && s.found.about !== spelled(force(s));
 /** Genie changed a limit without looking for dishes. What is on the table stays, and "More dishes" starts a list that fits. */
 function relisted(s: State, limits: Limits): Found | null {
   if (!s.found?.dishes.length || s.found.kitchen || spelled(limits) === spelled(s.limits)) return s.found;

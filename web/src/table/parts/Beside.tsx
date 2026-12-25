@@ -7,11 +7,11 @@ import { list, px, rupees } from '../lib/words.ts';
 export function Beside({ className, app, at }: { className: string; app: TwiggyApp; at: Layout }) {
   const { beside: b, phone } = at;
   const l = together(app.mine, app.limits);
-  const still = [
-    l.diet === 'any' ? '' : l.diet === 'jain' ? 'Jain' : l.diet === 'vegetarian' ? 'vegetarian' : 'free of meat',
-    l.avoid.length ? `free of ${list(l.avoid)}` : '',
-  ].filter(Boolean);
   const some = app.goesWith.length > 0 && !phone;
+  const [are, have, labels] = app.goesWith.length > 1 ? ['These are', 'These have', 'their labels'] : ['This is', 'This has', 'its label'];
+  // only what the label says. Nobody can promise more
+  const none = l.avoid.length ? `no ${list(l.avoid, 'or')} on ${labels}` : '';
+  const eat = l.diet === 'any' ? '' : l.diet === 'jain' ? 'Jain' : l.diet === 'vegetarian' ? 'vegetarian' : 'without meat';
   // an order holds one kitchen, so more of the same kitchen is what people need most here
   const menu = () => app.openKitchen(app.bill.kitchen);
   return (
@@ -23,9 +23,11 @@ export function Beside({ className, app, at }: { className: string; app: TwiggyA
         <p className="tw-sh2" style={{ top: px(b.sub) }}>
           {!some
             ? 'Nothing is bought until you place it.'
-            : still.length
-              ? `Everything here is still ${list(still)}.`
-              : `Also from ${app.bill.kitchen}.`}
+            : eat
+              ? `${are} ${eat}${none && `, with ${none}`}.`
+              : none
+                ? `${have} ${none}.`
+                : `Also from ${app.bill.kitchen}.`}
         </p>
       )}
       {some &&

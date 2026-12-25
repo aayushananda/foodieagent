@@ -1,5 +1,6 @@
 import type { PoolClient } from 'pg';
 import { cityDishes, menu, nearest, nothingFits, quickest, sift, type Row } from '../browse.ts';
+import type { Restaurant } from '../catalog.ts';
 import type { SearchOutput } from '../contract.ts';
 import { isOpen, kitchenFacts, mealFacts, nextOpening, type Clock } from '../policy.ts';
 import { stricter, type Principal } from '../profile.ts';
@@ -63,7 +64,8 @@ export async function lay(db: PoolClient, clock: Clock, user: Principal, want: W
   const now = await clock(db);
   if (want.kitchen) {
     const { dishes, ...kitchen } = await menu(db, clock, user, want.kitchen);
-    const opens = kitchen.is_open ? null : nextOpening([{ is_open: true, open_hours: kitchen.open_hours }], now);
+    // One that has been switched off has hours too, but it doesn't open again by itself.
+    const opens = kitchen.is_open ? null : nextOpening((await db.query<Restaurant>('SELECT is_open, open_hours FROM restaurants WHERE id=$1', [want.kitchen])).rows, now);
     // The whole menu. The page picks what they asked for and puts it in order, because that depends on limits they change by hand.
     const front = first.flatMap(id => dishes.filter(dish => dish.dish_id === id));
     return {

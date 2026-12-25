@@ -14,3 +14,16 @@ export function preload(names: string[]) {
     new Image().src = img(n);
   }
 }
+
+/** A picture that got lost with the connection is fetched again every few seconds. Until it's here, its place stays empty. */
+export function fetchLost() {
+  const heard = ({ type, target: image }: Event) => {
+    if (!(image instanceof HTMLImageElement)) return;
+    const lost = type === 'error';
+    image.style.visibility = lost ? 'hidden' : '';
+    if (lost) setTimeout(() => image.isConnected && !image.naturalWidth && (image.src = image.getAttribute('src')!), 3000);
+  };
+  // Neither event bubbles, so both are caught on their way down.
+  for (const type of ['error', 'load']) document.addEventListener(type, heard, true);
+  return () => ['error', 'load'].forEach((type) => document.removeEventListener(type, heard, true));
+}

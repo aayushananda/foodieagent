@@ -23,6 +23,8 @@ export const shortName = (name: string) => name.replace(/\s*\(regular\)\s*$/i, '
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'June', 'July', 'Aug', 'Sept', 'Oct', 'Nov', 'Dec'];
 export const billDate = (d: Date) => ({ day: `${d.getDate()} ${MONTHS[d.getMonth()]!}`, year: String(d.getFullYear()).slice(2) });
 
+/** Whether these answers fit on one line under Genie's words, next to the link to the conversation. */
+export const oneLine = (asks: string[], phone: boolean) => asks.join('').length + 3 * asks.length <= (phone ? 34 : 64);
 /** The heading in the pieces that stay together on a line. Every limit in it is a button, so "Urban Junction 109" is never broken in two. */
 export const pieces = (heading: Piece[][]): string[] =>
   heading.flatMap((group, i) => group.map(({ text }, n) => cut(text) + (n === group.length - 1 && i < heading.length - 1 ? ',' : '')));

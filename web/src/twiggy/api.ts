@@ -19,7 +19,7 @@ export type SignUp = { email: string; password: string; address: string; city: s
 /** The server said no. `code` is for choosing the words, never for showing. */
 export class Refusal extends Error {
   code: string;
-  details: { conflicting_allergens?: string[]; total_inr?: number; cap_inr?: number | null };
+  details: { conflicting_allergens?: string[]; total_inr?: number; cap_inr?: number | null; opens_at?: string | null };
   constructor({ code, ...details }: { code: string }) {
     super(code);
     this.code = code;
@@ -210,9 +210,12 @@ export function createApi(slow: (waiting: boolean) => void) {
 
   return {
     start: () => patiently(read<{ allergens: string[]; me: Me | null }>(request('/api/table/start'))),
-    /** `skip` has the dishes they have seen already, so that none comes twice. */
-    search: (want: { limits: Limits; topic: Topic; skip?: string[] }) =>
-      newest('search', JSON.stringify(want), KEEP.search, (signal) => patiently(read<Laid>(request('/api/table/search', want), signal))),
+    /**
+     * `skip` has the dishes they have seen already, so that none comes twice. The server adds the limits in their account by
+     * itself, so an answer only counts for one version of the account.
+     */
+    search: (want: { limits: Limits; topic: Topic; skip?: string[] }, profile: number) =>
+      newest('search', profile + JSON.stringify(want), KEEP.search, (signal) => patiently(read<Laid>(request('/api/table/search', want), signal))),
     menu: (kitchen: string) =>
       newest('menu', kitchen, KEEP.menu, (signal) => patiently(read<Laid>(request(`/api/table/menu/${encodeURIComponent(kitchen)}`), signal))),
 
@@ -295,6 +298,8 @@ export function createApi(slow: (waiting: boolean) => void) {
         }
       });
     },
+    /** What is left out in this chat. The answer has what Genie knows now. */
+    leaveOut: (avoid: string[], seen: number) => write<Me['talk']>(request('/api/table/avoid', { avoid, seen })),
     /** Ends what Genie is doing, on both sides, and says what the order and the orders look like now. */
     stop(): Promise<Me | null> {
       running.get('ask')?.stop.abort();

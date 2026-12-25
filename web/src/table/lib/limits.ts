@@ -1,6 +1,6 @@
 import type { Diet, Dish, Limits, Line } from '../types.ts';
 import { against, asSaid, tidy, type Case, type Kind } from '../../../../src/why.ts';
-import { list, minutes, rupees, shortName } from './words.ts';
+import { capital, dietWord, list, minutes, rupees, shortName, upTo } from './words.ts';
 
 export const NONE: Limits = { price: null, minutes: null, taste: null, diet: 'any', avoid: [] };
 export const STRICT: Record<Diet, number> = { any: 0, eggetarian: 1, vegetarian: 2, jain: 3 };
@@ -14,6 +14,22 @@ export const together = (mine: Limits, ask: Limits): Limits => ({
   diet: STRICT[mine.diet] >= STRICT[ask.diet] ? mine.diet : ask.diet,
   avoid: [...new Set([...mine.avoid, ...ask.avoid])],
 });
+
+/** A limit that counts for now and isn't saved, and the change that takes it away. */
+export interface Now {
+  label: string;
+  without: Partial<Limits>;
+}
+/** What they told Genie, or chose for this ask, that goes further than their saved limits. */
+export function onlyNow(asked: Limits, mine: Limits): Now[] {
+  const now: Now[] = asked.avoid
+    .filter((a) => !mine.avoid.includes(a))
+    .map((a) => ({ label: `No ${a}`, without: { avoid: asked.avoid.filter((other) => other !== a) } }));
+  if (STRICT[asked.diet] > STRICT[mine.diet]) now.push({ label: capital(dietWord(asked.diet)), without: { diet: 'any' } });
+  if (asked.price != null && asked.price < (mine.price ?? Infinity)) now.push({ label: capital(upTo(asked.price).join(' ')), without: { price: null } });
+  if (asked.minutes != null && asked.minutes < (mine.minutes ?? Infinity)) now.push({ label: `Within ${asked.minutes} min`, without: { minutes: null } });
+  return now;
+}
 
 export interface Reason {
   /** A taste is what they asked for and no limit, so nothing has to be loosened for it. */

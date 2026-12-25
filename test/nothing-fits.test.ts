@@ -163,13 +163,13 @@ test('a dish keeps the whole name it has on the menu, and a word such as "veg" i
   assert.match((await words('veg dum biryani'))!, /^No open kitchen in Bengaluru has veg dum biryani right now\./);
   assert.match((await words('veg thali'))!, /^No open kitchen in Bengaluru has veg thali right now\./);
   const manchurian = await app.search({ price: 100 }, { topic: { with: ['veg manchurian'] } });
-  assert.match(manchurian.why!.says, /^The cheapest veg manchurian that's open now costs ₹\d+, and your limit is ₹100\.$/);
+  assert.match(manchurian.why!.says, /^The cheapest veg Manchurian that's open now costs ₹\d+, and your limit is ₹100\.$/);
   // "Pao" is bread everywhere else.
-  assert.equal(understood({ with: ['kung pao chicken'] }), 'Kung pao chicken of any taste');
-  assert.equal(understood({ with: ['vada pao'] }), 'Vada pav of any taste');
+  assert.equal(understood({ with: ['kung pao chicken'] }), 'Kung Pao chicken');
+  assert.equal(understood({ with: ['vada pao'] }), 'Vada pav');
   assert.ok((await app.search({}, { topic: { with: ['kung pav chicken'] } })).dishes.every(d => /^Kung Pao Chicken/.test(d.name)));
   // A "veg biryani" isn't on the menu under that name. It is any biryani for a vegetarian.
-  assert.equal(understood({ with: ['veg biryani'] }), 'Biryani of any taste, vegetarian');
+  assert.equal(understood({ with: ['veg biryani'] }), 'Biryani, vegetarian');
 });
 
 test('when nothing fits, up to six dishes show why, also when only a few of them are too expensive', async t => {
@@ -186,7 +186,7 @@ test('the button under a reason helps with that reason, or there is none', async
   const { app } = await open(t, pune);
   const limits = { ...nothing, price: 100, minutes: 20, avoid: ['gluten'] };
   const { says, offer } = shows(await app.search(limits, { topic: { with: ['schezwan fried rice'] } }), limits, { with: ['schezwan fried rice'] });
-  assert.match(says, /^The closest schezwan fried rice costs ₹\d+ more than your limit and takes \d+ minutes longer than your limit\.$/);
+  assert.match(says, /^The closest Schezwan fried rice costs ₹\d+ more than your limit and takes \d+ minutes longer than your limit\.$/);
   assert.equal(offer, null);
   // As long as something fits, it's a good moment to save what they have only said.
   const fine = { ...nothing, avoid: ['gluten'] };

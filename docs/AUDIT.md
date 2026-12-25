@@ -15,7 +15,7 @@ This is the log of the audit that began on 24 December 2026. It lists every bug 
 | Requests by field, in the place of part D | 327 written. Checks 1 and 2 pass and are part of the normal tests. Check 3 needs the real model |
 | A. Answers against the menu | Done. 34,350 answers compared: 19,402 wrong before, 0 now |
 | B. The tools, the way the judges use them | Done. Fifteen tasks in [tasks.test.ts](../test/tasks.test.ts) |
-| C. The screens, as a customer | Next |
+| C. The screens, as a customer | Under way |
 | E. What is remembered | To do |
 | F. Every sentence | To do |
 
@@ -223,6 +223,88 @@ Without the model, 86 of the 327 are still answered, because buttons, exact comm
 - **Should see:** "The best open kitchen is rated 4.8, and you asked for 4.9 or higher."
 - **Fix:** when one number is in the way, the answer says how near the nearest dish comes ([nearly.ts](../src/nearly.ts)). Programs also get the name of the argument.
 
+### 27. The page answered new limits from its memory (level 2)
+- **Did:** pressed "Show everything", set a cap of ₹300 or "Jain" in My limits, and pressed "Show everything" again within a minute.
+- **Saw:** the old dishes. Four of the six lids said "₹109 over".
+- **Should see:** six dishes that fit the new limits.
+- **Cause:** the server adds the limits in the account by itself, so the page's request looked the same as before, and the page used the answer that it still had.
+- **Fix:** an answer counts for one version of the account only ([api.ts](../web/src/twiggy/api.ts)).
+
+### 28. "Here's what fits" stood over six closed lids (level 2)
+- **Did:** changed a limit on the bill or on a dish's page, and went back to the table.
+- **Saw:** six closed lids, and Genie's old words "Here's what fits. Which one would you like?"
+- **Should see:** other dishes that fit, and new words.
+- **Fix:** a limit that changes makes Genie's words about the old one go away, and the table is dealt again as soon as they are back on it ([actions.ts](../web/src/twiggy/actions.ts)).
+
+### 29. "Cancel my order" opened a page and said nothing (level 2)
+- **Did:** typed "cancel my order" with two orders on the way, with one, and with one that was being cooked.
+- **Saw:** the tracking page every time. Genie's question was only in the conversation, behind a button.
+- **Should see:** "Which one should I cancel?" with a button for each order. With one, its page and "Yes, cancel it". Too late: "The kitchen has already started on it."
+- **Fix:** Genie leads to an order's page only when it asks about that order, and the page then asks the same with its own buttons ([controller.ts](../src/genie/controller.ts), [Tracking.tsx](../web/src/table/parts/Tracking.tsx)).
+
+### 30. Genie's questions had no buttons in the conversation (level 2)
+- **Did:** asked something that Genie had to ask back about, from the bill, a dish's page or an order.
+- **Saw:** the question, and nothing to press. On the table, long answers ran over the edge.
+- **Should see:** the answers as buttons, wherever the question is.
+- **Fix:** the newest question in the conversation has its answers under it. When the page itself has no room for them, the conversation opens ([Panels.tsx](../web/src/table/parts/Panels.tsx)).
+
+### 31. A dish from a closed kitchen could be added, as far as the page knew (level 2)
+- **Did:** looked at a dish at 3 am, or at one from a kitchen that had closed meanwhile.
+- **Saw:** its price, "24 minutes" and "Add ₹148". Only after a press: "Dosa Junction 7 is closed right now."
+- **Should see:** "Dosa Junction 7 is closed right now. It opens at 10:00 am.", and no button to add it.
+- **Fix:** the page of a dish looks at its kitchen's hours, and the server's refusal says when the kitchen opens ([actions.ts](../web/src/twiggy/actions.ts), [cart.ts](../src/cart.ts)).
+
+### 32. A kitchen that never opens promised a time (level 2)
+- **Did:** opened the menu of one of the nine kitchens that are switched off.
+- **Saw:** "You can look around, and order from 10:00 am." At 1 pm that was tomorrow, and it's never true.
+- **Should see:** "Spice Junction 13 is closed right now. You can still look around."
+- **Fix:** the menu's opening time comes from the kitchen's own switch and hours ([lay.ts](../src/table/lay.ts)).
+
+### 33. The first dish in Chennai could never be ordered (level 2)
+- **Did:** chose Chennai, and pressed the big dish on the opening.
+- **Saw:** a Kadai Paneer from a kitchen that is switched off. Hyderabad's first dish came from a kitchen that opens at 6 pm.
+- **Should see:** a dish that can be ordered whenever the city is awake.
+- **Fix:** both are other dishes now, and a test holds all twelve against the hours of their kitchens ([welcome.ts](../web/src/twiggy/welcome.ts)).
+
+### 34. "Everything here is still free of dairy" (level 2)
+- **Did:** put a dish with dairy on the bill, and then said that they avoid dairy.
+- **Saw:** "Everything here is still free of dairy", right next to that bill. It was meant for the dishes under it, and nobody can promise it.
+- **Should see:** "These have no dairy on their labels."
+- **Fix:** [Beside.tsx](../web/src/table/parts/Beside.tsx).
+
+### 35. The second thing in a message got lost (level 2)
+- **Did:** "add a gulab jamun and a coke".
+- **Saw:** "No open kitchen in Bengaluru has gulab jamun coke right now", or six gulab jamuns and not a word about the coke.
+- **Should see:** "No open kitchen in Bengaluru has coke right now. Here's what fits. Which one would you like?"
+- **Fix:** when nobody has one of several dishes, Genie says so and shows the others. What it puts aside for later never gets into the search ([baskets.ts](../src/genie/baskets.ts), [finding.ts](../src/genie/finding.ts)).
+
+### 36. Pictures that got lost with the connection never came back (level 2)
+- **Did:** went into a tunnel while the dishes were on their way, and pressed "Try again" after it.
+- **Saw:** open, empty tins with a small broken picture in each. They stayed that way until the next visit.
+- **Should see:** the food, a few seconds after the connection is back.
+- **Fix:** a lost picture is fetched again every three seconds, and its place stays empty until then ([images.ts](../web/src/table/lib/images.ts)).
+
+### 37. Genie doubted its own words about Kung Pao Chicken (level 2)
+- **Did:** asked for Kung Pao Chicken in the chat and added it.
+- **Saw:** "Your order has changed. Say “checkout” to see the total." This was never live.
+- **Should see:** the dish, the price and the time, as for every other dish.
+- **Cause:** the last check of Genie's words looked at "Pao" on its own. That is another spelling of "pav", which nobody had mentioned.
+- **Fix:** a name is spelled as a whole ([verify.ts](../src/genie/verify.ts)). The test goes through every dish on the menu.
+
+### 38. Dairy and peanut got into the account without a clear yes (level 1)
+- **Did:** said "I'm allergic to dairy and peanuts" in the chat, and then "yes" to Genie's next question. Or pressed "Always avoid dairy and peanut" under Genie's words.
+- **Saw:** "I'll exclude dairy, peanut here (say “save it to my profile” to save), which dish do you mean?" After the "yes", both were ticked in My limits. After the button nothing was said at all.
+- **Should see:** nothing from the chat in the account without a yes to exactly that question.
+- **Cause:** Genie waited for a yes to saving while the question that people could read was another one. The same talk, held with the old version, saves both every time.
+- **Fix:** Genie only asks "Shall I save that in My limits too?" when it asks nothing else, and only a yes to that saves ([controller.ts](../src/genie/controller.ts)). The button now says "Saved in My limits: no dairy or peanut.", with "Undo". On the card only what is saved is ticked. Everything else stands under "Only for now, not saved", each with "Remove".
+
+### 39. What they took off came back (level 2)
+- **Did:** said "no peanuts" in the chat, later pressed "Remove" next to it, and loaded the page again.
+- **Saw:** peanuts were left out again.
+- **Should see:** what they chose last.
+- **Cause:** only Genie's conversation keeps this list, and it heard about a change by hand with the next question.
+- **Fix:** the page tells Genie at once, through a new route that changes nothing else ([ask.ts](../src/table/ask.ts), `leaveOut`). A window that is behind can add something, but never take away an allergy that it hasn't heard of. A question that Genie asked before the change can't be answered with "yes" any more.
+
 ### Smaller ones
 
 | Did | Saw | Now | Level |
@@ -260,3 +342,8 @@ Without the model, 86 of the 327 are still answered, because buttons, exact comm
 | Asked for another dish by name | The old wish was added to it | Only the new one | 2 |
 | Asked for more than their cap | The cap was mentioned twice | Once, with "Raise my cap to …" | 3 |
 | Searched under the exact amount of the budget, with the tools | The budget was blamed too | Only `under_inr` | 3 |
+| Asked for something with a long heading at 1280 by 599 | Genie's words touched the name of the fourth dish | They never do | 3 |
+| Asked for gulab jamun | "Gulab jamun of any taste" | "Gulab jamun" | 3 |
+| Read a sentence about a dish named after a place | "hyderabadi chicken biryani" | "Hyderabadi chicken biryani" | 3 |
+| Chose another city with a dish on the bill | "Move without it" and "OK" | "Move without it" and "Stay here" | 3 |
+| Looked at long names on a phone | "Hyderabadi Chicken Biryan…" | The whole name, without "(Large)" | 3 |

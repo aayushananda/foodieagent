@@ -4,7 +4,7 @@ import { listedAllergens } from '../policy.ts';
 import type { Principal } from '../profile.ts';
 import { inOrder, isKitchen, kitchensIn, meaningOf, noMeat, onScreen, present, settled, UNLISTED, wanted, type Facts as Meal, type Field, type Sort } from '../wants.ts';
 import { join, short } from '../why.ts';
-import { heading, hour, inOneLine, superlative } from '../wording.ts';
+import { heading, hour, inOneLine, inside, superlative } from '../wording.ts';
 import type { Gateway } from './client.ts';
 import { binding } from './intent.ts';
 import { about, active, track, type Receipt } from './orders.ts';
@@ -86,7 +86,7 @@ export function testWords(test: SearchInput, many = false): string {
   const { limits, topic } = onScreen(test);
   const words = inOneLine(heading({ ...limits, avoid: [] }, topic)).replace(/^Something(?: of any taste)?(?:, | (?=\S)|$)/, '').replace(/ of any taste/, '')
     .replace(/(\w+) portion\b/, many ? '$1 portions' : 'a $1 portion').replace(/^with /, 'made with ');
-  return /^(?:South|North|Chinese|Indian|Jain)\b/.test(words) ? words : words.slice(0, 1).toLowerCase() + words.slice(1);
+  return inside(words);
 }
 
 export async function look(api: Gateway, q: Inquiry, text: string, at: Asking): Promise<Told> {

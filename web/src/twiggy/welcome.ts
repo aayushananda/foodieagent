@@ -1,7 +1,7 @@
 /**
  * The two dishes on the opening, which has to be there before the server has said anything. A test compares them with the
- * catalogue. The first is spicy, and a paneer dish wherever the city has one, so that its picture can load early.
- * Mumbai and Hyderabad have none. Mumbai, Hyderabad and Chennai have no sweets, so a mild dish stands second there.
+ * catalogue. The first is spicy, and a paneer dish wherever the city has one, so that its picture can load early. Both come
+ * from kitchens that are open all day. Mumbai, Hyderabad and Chennai have no such paneer dish and no sweets.
  */
 import type { CityId } from '../table/types.ts';
 import type { Laid } from './api.ts';
@@ -23,11 +23,11 @@ export const WELCOME: Record<CityId, [Plate, Plate]> = {
     { id: 'D2159', name: 'Gulab Jamun (Regular)', kitchen_id: 'R087', kitchen: 'Dosa Co 87', cuisine: 'Desserts', price: 151, minutes: 35, rating: 4.9, mark: 'veg', spice: 0, jain: false, allergens: ['dairy','gluten'] },
   ],
   hyd: [
-    { id: 'D2493', name: 'Paneer Biryani (Special)', kitchen_id: 'R100', kitchen: 'Masala Point 100', cuisine: 'Biryani', price: 286, minutes: 19, rating: 4.8, mark: 'veg', spice: 3, jain: false, allergens: ['dairy','tree_nut'] },
+    { id: 'D0079', name: 'Paneer Biryani', kitchen_id: 'R004', kitchen: 'Royal Corner 4', cuisine: 'Biryani', price: 286, minutes: 30, rating: 4.7, mark: 'veg', spice: 4, jain: false, allergens: ['dairy','tree_nut'] },
     { id: 'D0831', name: 'Idli Sambar', kitchen_id: 'R034', kitchen: 'Chaat Darbar 34', cuisine: 'South Indian', price: 184, minutes: 40, rating: 4.7, mark: 'veg', spice: 1, jain: true, allergens: [] },
   ],
   maa: [
-    { id: 'D1935', name: 'Kadai Paneer (Regular)', kitchen_id: 'R078', kitchen: 'Tadka Junction 78', cuisine: 'North Indian', price: 277, minutes: 19, rating: 3.6, mark: 'veg', spice: 3, jain: false, allergens: ['dairy'] },
+    { id: 'D2676', name: 'Paneer Biryani', kitchen_id: 'R108', kitchen: 'Grill Darbar 108', cuisine: 'Biryani', price: 228, minutes: 34, rating: 4.1, mark: 'veg', spice: 3, jain: false, allergens: ['dairy','tree_nut'] },
     { id: 'D1040', name: 'Idli Sambar (Regular)', kitchen_id: 'R042', kitchen: 'Biryani Co 42', cuisine: 'South Indian', price: 277, minutes: 36, rating: 4.4, mark: 'veg', spice: 1, jain: true, allergens: [] },
   ],
   pnq: [

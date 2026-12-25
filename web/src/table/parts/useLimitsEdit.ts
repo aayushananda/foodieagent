@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import type { Diet, LimitsKey, TwiggyApp } from '../types.ts';
 import { together } from '../lib/limits.ts';
-import { heat } from '../../../../src/wording.ts';
+import { heat, inside } from '../../../../src/wording.ts';
 import { capital, clamp, cut, heading } from '../lib/words.ts';
 
 export type Editing = LimitsKey | 'kitchen' | 'wish' | 'add';
@@ -52,7 +52,7 @@ export function useLimitsEdit(app: TwiggyApp, zoom: number, openCard: () => void
     );
   if (wish)
     choices.push(
-      { label: cut(`Only ${wish.text.slice(0, 1).toLowerCase()}${wish.text.slice(1)}`), on: true, pick: () => undefined },
+      { label: cut(`Only ${inside(wish.text)}`), on: true, pick: () => undefined },
       { label: 'Any dish', on: false, pick: () => (app.look(wish.left!), open('price')) },
     );
   if (extra)
@@ -84,13 +84,15 @@ export function useLimitsEdit(app: TwiggyApp, zoom: number, openCard: () => void
             ? openCard()
             : app.setLimit({ avoid: ask.avoid.includes(a) ? ask.avoid.filter((x) => x !== a) : [...ask.avoid, a] }),
       });
+  const taste = pieces.some((p) => p.is === 'taste');
   if (chosen === 'add') {
     if (limits.price == null) choices.push({ label: 'Budget', on: false, pick: () => (app.setLimit({ price: 300 }), open('price')) });
     if (limits.minutes == null) choices.push({ label: 'Time', on: false, pick: () => (app.setLimit({ minutes: 30 }), open('minutes')) });
     if (limits.diet === 'any') choices.push({ label: 'What I eat', on: false, pick: () => open('diet') });
     choices.push({ label: 'An allergy', on: false, pick: () => open('avoid') });
+    if (!taste) choices.push({ label: 'Taste', on: false, pick: () => open('taste') });
   }
-  const canAdd = limits.price == null || limits.minutes == null || limits.diet === 'any' || !limits.avoid.length;
+  const canAdd = limits.price == null || limits.minutes == null || limits.diet === 'any' || !limits.avoid.length || !taste;
   return { on: chosen, open, slider, limits, ask, mine, set, clear, choices, canAdd, zoom };
 }
 export type LimitsEdit = ReturnType<typeof useLimitsEdit>;

@@ -60,6 +60,8 @@ export interface Turn {
   you: string;
   genie: string;
   steps: Step[];
+  /** What can be answered to a question of Genie's, or what is left to do, such as "With dairy" and "Without dairy". */
+  asks?: string[];
 }
 
 export interface Line {
@@ -107,6 +109,8 @@ export interface Note {
   text: string;
   tone: 'info' | 'problem';
   action?: Offer;
+  /** Closes it, when "OK" could sound like a yes to the button next to it. */
+  no?: string;
 }
 
 export interface Field {
@@ -196,6 +200,8 @@ export interface TwiggyApp {
   setQty: (dishId: string, qty: number) => void;
   /** The kitchen already on the bill, when the open dish comes from a different one. */
   clash: string | null;
+  /** What to say when the open dish's kitchen is closed right now, so that nothing can be added. */
+  shut: string | null;
   /** Up to three dishes from the same kitchen that also fit. */
   goesWith: Dish[];
   place: () => void;
@@ -205,6 +211,8 @@ export interface TwiggyApp {
   orders: Order[];
   order: Order | null;
   openOrder: (id: string) => void;
+  /** Set when they told Genie to cancel this order. Its page then asks whether they are sure. */
+  sure: { order: string } | null;
   cancel: (id: string) => void;
 
   /** Errors and slow starts. Shown as a small paper note on any screen. */

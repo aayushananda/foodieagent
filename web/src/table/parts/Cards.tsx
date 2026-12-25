@@ -2,29 +2,13 @@ import { useState, type FormEvent, type ReactNode } from 'react';
 import type { Diet, Limits, TwiggyApp } from '../types.ts';
 import { img } from '../lib/images.ts';
 import { CARD, type Paper } from '../lib/layout.ts';
-import { NONE, STRICT } from '../lib/limits.ts';
-import { capital, dietWord, px, upTo } from '../lib/words.ts';
+import { NONE, type Now } from '../lib/limits.ts';
+import { capital, px } from '../lib/words.ts';
 import { filled, Ornament, Pen, TickBox } from './Ink.tsx';
 
 /** Four allergens fit the paper as it is. Each extra pair makes it one row longer, and so does every pair that isn't saved. */
 export const limitsCardHeight = (allergens: number, now: Now[]) =>
   CARD.h + Math.max(0, Math.ceil(allergens / 2) - 2) * 34 + (now.length ? 44 + 34 * Math.ceil(now.length / 2) : 0);
-
-/** A limit that counts for now and isn't saved, and the change that takes it away. */
-export interface Now {
-  label: string;
-  without: Partial<Limits>;
-}
-/** What they told Genie, or chose for this ask, that goes further than their saved limits. */
-export function onlyNow(asked: Limits, mine: Limits): Now[] {
-  const now: Now[] = asked.avoid
-    .filter((a) => !mine.avoid.includes(a))
-    .map((a) => ({ label: `No ${a}`, without: { avoid: asked.avoid.filter((other) => other !== a) } }));
-  if (STRICT[asked.diet] > STRICT[mine.diet]) now.push({ label: capital(dietWord(asked.diet)), without: { diet: 'any' } });
-  if (asked.price != null && asked.price < (mine.price ?? Infinity)) now.push({ label: capital(upTo(asked.price).join(' ')), without: { price: null } });
-  if (asked.minutes != null && asked.minutes < (mine.minutes ?? Infinity)) now.push({ label: `Within ${asked.minutes} min`, without: { minutes: null } });
-  return now;
-}
 export const accountCardHeight = (fields: number) => 292 + fields * 74;
 
 function PaperCard({

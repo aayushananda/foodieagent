@@ -56,6 +56,10 @@ export function DishPage({ className, app, at, qty, onQty, onLimits, onNext }: P
   const fits = `Fits${phone && spare.length ? '' : ' all your limits'}${spare.length ? `, with ${list(spare)} to spare` : ''}.`;
   const label = labelOf(d);
   const clear = l.avoid.filter((a) => !d.allergens.includes(a));
+  // A closed kitchen comes before everything else, because no other limit would help.
+  const { shut } = app;
+  const bad = !!shut || !!no;
+  const says = shut ?? (no ? verdict(d, l) : any && fits);
   const { kind, needs } = no ?? {};
   const total = rupees(d.price * qty);
   return (
@@ -88,8 +92,8 @@ export function DishPage({ className, app, at, qty, onQty, onLimits, onNext }: P
             {d.minutes} <small>minutes</small>
           </span>
         </p>
-        {any && (
-          <p className={`tw-fit ${no ? 'no' : ''}`}>
+        {says && (
+          <p className={`tw-fit ${bad ? 'no' : ''}`}>
             <svg
               viewBox="0 0 18 18"
               fill="none"
@@ -99,18 +103,18 @@ export function DishPage({ className, app, at, qty, onQty, onLimits, onNext }: P
               strokeLinejoin="round"
               aria-hidden="true"
             >
-              <path d={no ? 'M4 4l10 10M14 4L4 14' : 'M3 9.5l4 4L15 4.5'} />
+              <path d={bad ? 'M4 4l10 10M14 4L4 14' : 'M3 9.5l4 4L15 4.5'} />
             </svg>
-            <span>{no ? verdict(d, l) : fits}</span>
+            <span>{says}</span>
           </p>
         )}
         <p className="tw-lab">
           {label}
           {clear.length && d.allergens.length && no?.kind !== 'avoid' ? `, and no ${list(clear, 'or')}` : ''}.
         </p>
-        {app.clash && !no && <p className="tw-lab">Your order is from {app.clash}. This would start a new one.</p>}
+        {app.clash && !bad && <p className="tw-lab">Your order is from {app.clash}. This would start a new one.</p>}
         <div className="tw-act">
-          {!no && !app.clash && (
+          {!bad && !app.clash && (
             <>
               <div className="tw-step" role="group" aria-label="How many">
                 <button type="button" aria-label="One less" onClick={() => onQty(Math.max(1, qty - 1))}>
@@ -127,7 +131,7 @@ export function DishPage({ className, app, at, qty, onQty, onLimits, onNext }: P
               </button>
             </>
           )}
-          {!no && app.clash && (
+          {!bad && app.clash && (
             <>
               <button type="button" className="tw-go" onClick={() => app.add(d, qty)}>
                 Start a new order
@@ -137,7 +141,7 @@ export function DishPage({ className, app, at, qty, onQty, onLimits, onNext }: P
               </button>
             </>
           )}
-          {kind && (
+          {kind && !shut && (
             <button
               type="button"
               className="tw-go"
@@ -146,7 +150,7 @@ export function DishPage({ className, app, at, qty, onQty, onLimits, onNext }: P
               {fixLabel(kind, needs ?? null, app.mine)}
             </button>
           )}
-          {!app.clash && (
+          {(shut || !app.clash) && (
             <button type="button" className="tw-ln" onClick={onNext}>
               Next dish
             </button>

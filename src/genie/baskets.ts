@@ -67,7 +67,7 @@ type Nothing = NonNullable<SearchOutput['nothing_fits']>;
  * Two or three dishes from one kitchen. Reads every page before it compares sets, because an incomplete list can't tell whether
  * there is one. When there is none, it says why.
  */
-export async function sets(api: Gateway, cart: Cart, args: SearchInput, parts: Requirement[], user: Principal, hi: boolean): Promise<{ choices: Choice[]; nothing?: Nothing }> {
+export async function sets(api: Gateway, cart: Cart, args: SearchInput, parts: Requirement[], user: Principal, hi: boolean): Promise<{ choices: Choice[]; nothing?: Nothing; absent?: string[] }> {
   const { query: _query, quantity: _quantity, offset: _offset, ...search } = args;
   const names = parts.map(part => part.name);
   const saved = (user.budget_paise ?? Infinity) / 100;
@@ -86,10 +86,16 @@ export async function sets(api: Gateway, cart: Cart, args: SearchInput, parts: R
 
   const empty = { limits: [], closest: [] };
   // One of them may be missing altogether, or stopped by a limit on its own.
+  const absent: string[] = [];
+  let nothing: Nothing | undefined;
   for (const { name, quantity } of parts) {
     const alone = await api.call('search_restaurants', { ...search, query: name, quantity, limit: 1 }, { bound: binding(cart), hi });
-    if (alone.nothing_fits) return { choices: [], nothing: alone.nothing_fits };
+    if (alone.nothing_fits?.code === 'NOT_AVAILABLE') absent.push(name);
+    nothing ??= alone.nothing_fits;
   }
+  // Nobody has the coke, but the gulab jamun is there.
+  if (absent.length && absent.length < parts.length) return { choices: [], absent };
+  if (nothing) return { choices: [], nothing };
   const { under_inr, max_price_inr, max_eta_minutes, ...rest } = search;
   const wider = combinations(await every(rest), parts, Infinity);
   const wanted = join(parts.map(part => (part.quantity > 1 ? part.quantity + ' ' : '') + part.name), hi ? 'aur' : 'and');

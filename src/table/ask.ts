@@ -38,6 +38,7 @@ export const question = z.strictObject({
 export type Question = z.infer<typeof question>;
 export type Failure = 'off' | 'used-up' | 'paused' | 'silent';
 type Send = (name: string, data: object) => void;
+type Constraint = NonNullable<State['filters']>['exclude_allergens'];
 type Step = {
   tool: ToolName; ok: boolean;
   /** Genie only looked something up, such as a label or the opening hours. That never brings other dishes. */
@@ -134,6 +135,20 @@ export class Table {
       await delay(150);
     }
     throw stale();
+  }
+
+  /**
+   * They have added or taken away by hand what is left out in this chat. Genie has to know, or a reload would bring the old list
+   * back. Nothing is saved in their account. A question that Genie asked before this can no longer be answered with "yes".
+   */
+  async leaveOut(session: Session, user: Principal, port: number, { avoid, seen }: { avoid: string[]; seen: number }) {
+    const version = await this.settle(session, user, port, async ({ approved: _yes, saveLabels: _labels, pending: _asked, ...state }, version) => {
+      // Another window may have told Genie about an allergy that this one hasn't heard of.
+      const labels = normalizeAllergens(version === seen ? avoid : [...avoid, ...state.filters?.exclude_allergens ?? []]);
+      return { ...state, busy: false, filters: present({ ...state.filters, exclude_allergens: labels.length ? labels as Constraint : undefined }) };
+    });
+    const { state } = await this.store.read(session.owner);
+    return talk(state, version);
   }
 
   /** Stops Genie, and says what the order and the orders look like now. */
@@ -261,6 +276,8 @@ export class Table {
       return {
         ...now, talk: talk(state, version), says: words, asks, sets: sets(state), steps, failure, lead,
         order: lead === 'tracking' ? order ?? null : null, limits, topic: asked.topic, kitchen: asked.kitchen,
+        // Genie wants to know whether to cancel this order. Its page then asks the same, with its own two buttons.
+        sure: lead === 'tracking' && pending?.kind === 'cancel',
         table: lead === 'results' ? await this.table(db, user, input, state, limits, asked.topic, turned === 'more') : null,
       };
     });

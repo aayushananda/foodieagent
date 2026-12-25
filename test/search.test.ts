@@ -83,15 +83,15 @@ test('any number can put the dishes in order, either way', async t => {
 test('the sentence that says how a search was read is made from the search', () => {
   const said: [SearchInput, string][] = [
     [{ with: ['dairy'], veg_only: true, under_inr: 500 }, 'Something with dairy, vegetarian, under ₹500'],
-    [{ with: ['chicken', 'biryani'], sort_by: 'total_inr' }, 'Chicken biryani of any taste, cheapest first'],
+    [{ with: ['chicken', 'biryani'], sort_by: 'total_inr' }, 'Chicken biryani, cheapest first'],
     [{ with: ['biryani', 'chicken', 'spicy'] }, 'Spicy chicken biryani'],
-    [{ with_any: ['dosa', 'idlis'], without: ['peanuts'] }, 'Dosa or idli of any taste, no peanut'],
+    [{ with_any: ['dosa', 'idlis'], without: ['peanuts'] }, 'Dosa or idli, no peanut'],
     [{ without: ['rice', 'Spice Kitchen 79'] }, 'Something of any taste, no rice, not from Spice Kitchen 79'],
     [{ with: ['sweet'], ranges: { spice_level: { at_least: 3 } } }, 'Spicy sweets'],
     [{ with: ['mild', 'street food'], ranges: { total_inr: { over: 100, at_most: 200 } } }, 'Mild street food, up to ₹200, over ₹100'],
     [{ ranges: { dish_rating: { at_least: 4 }, distance_km: { under: 3 } }, open_at: '01:30' }, 'Something of any taste, rated 4 or higher, under 3 km away, open at 1:30 am'],
     [{ with: ['nuts', 'egg'], sort_by: 'spice_level', sort_order: 'asc' }, 'Something with nuts and egg, least spicy first'],
-    [{ with: ['fried'] }, "Something that's fried"], [{ with: ['large', 'dosa'], quantity: 3 }, 'Dosa of any taste, large portion, 3 portions'],
+    [{ with: ['fried'] }, "Something that's fried"], [{ with: ['large', 'dosa'], quantity: 3 }, 'Dosa, large portion, 3 portions'],
   ];
   for (const [input, sentence] of said) {
     assert.equal(understood(input), sentence);

@@ -2,9 +2,9 @@ import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type 
 import type { Limits, Scene, TwiggyApp } from './types.ts';
 import { cityOf } from './data/cities.ts';
 import { TABLE } from './data/pictures.ts';
-import { img, preload } from './lib/images.ts';
+import { fetchLost, img, preload } from './lib/images.ts';
 import { layout, ownLine } from './lib/layout.ts';
-import { lidOf, NONE, reasons as reasonsFor, together } from './lib/limits.ts';
+import { lidOf, NONE, onlyNow, reasons as reasonsFor, together } from './lib/limits.ts';
 import { calm, flood, flyLid, pencilAt, setDown, write } from './lib/motion.ts';
 import { Rest, useStable, useWarm } from './lib/rest.tsx';
 import { isPhone, useStage } from './lib/stage.ts';
@@ -13,10 +13,10 @@ import { SHEET_FIRST, useCovered } from './lib/useCovered.ts';
 import { EXAMPLES, useExample } from './lib/useExample.ts';
 import { useLast } from './lib/useLast.ts';
 import { useSlots, type Wanted } from './lib/useSlots.ts';
-import { heading, pieces, shortName } from './lib/words.ts';
+import { heading, oneLine, pieces, shortName } from './lib/words.ts';
 import { Beside } from './parts/Beside.tsx';
 import { BillPaper } from './parts/BillPaper.tsx';
-import { AccountCard, accountCardHeight, LimitsCard, limitsCardHeight, onlyNow } from './parts/Cards.tsx';
+import { AccountCard, accountCardHeight, LimitsCard, limitsCardHeight } from './parts/Cards.tsx';
 import { Dabba } from './parts/Dabba.tsx';
 import { DishPage, longLines, nameLines, splitName } from './parts/DishPage.tsx';
 import { Header } from './parts/Header.tsx';
@@ -127,6 +127,19 @@ export function TwiggyTable({ app: live, back = true }: Props) {
   const quiet = panel !== null && (panel !== 'genie' || phone);
   const card = panel === 'limits' || panel === 'account' ? panel : null;
 
+  // ---- Genie's newest answer. A question that this page has no room for opens the conversation, where its answers are buttons too.
+  // On a phone the conversation covers the table, so it makes way for the dishes they have asked for.
+  const [turn] = live.genie.turns;
+  const onTable = live.dishes.map((d) => d.id).join();
+  const answered = useRef({ turn: turn?.id, onTable });
+  useEffect(() => {
+    const was = answered.current;
+    answered.current = { turn: turn?.id, onTable };
+    if (was.turn === turn?.id) return;
+    if (turn?.asks && (scene !== 'results' || (onTable && !oneLine(turn.asks, phone)))) show('genie');
+    else if (phone && panel === 'genie' && scene === 'results' && was.onTable !== onTable) close();
+  }, [turn?.id]);
+
   // ---- signing in, only when it is needed. What they wanted happens right after.
   const pending = useRef<((app: TwiggyApp) => void) | null>(null);
   const need = (then: (app: TwiggyApp) => void) => {
@@ -226,11 +239,11 @@ export function TwiggyTable({ app: live, back = true }: Props) {
     addLink: edit.canAdd,
     chips: edit.slider ? [] : edit.choices.map((c) => c.label),
     shut: onGrid.map((_, n) => lids[slots.findIndex((s) => s.role.at === 'grid' && s.role.n === n)] ?? true),
-    long: onGrid.map((w) => shortName(w.dish?.name ?? '').length > 14),
+    long: onGrid.map((w) => shortName(w.dish?.name ?? '').length > (phone ? (stage.w < 384 ? 13 : 14) : 21)),
     title: name.length,
     longest: Math.max(1, ...name.map((l) => l.length)),
-    clash: !!app.clash,
-    extra: dish ? longLines(dish, phone) : 0,
+    clash: !!app.clash && !app.shut,
+    extra: dish ? longLines(dish, phone) + (app.shut && phone ? 1 : 0) : 0,
     reply: (app.genie.busy ?? app.genie.says).length,
     stage: order?.stage ?? 0,
     news: order ? newsOf(order) : '',
@@ -353,6 +366,7 @@ export function TwiggyTable({ app: live, back = true }: Props) {
     return { opening: true, results: true, dish: !!d, bill: b.lines.length > 0 && b.state !== 'placed', tracking: !!o }[to];
   });
 
+  useEffect(fetchLost, []);
   const pictures = app.dishes.map((d) => d.picture).join();
   useEffect(() => {
     if (pictures) preload(pictures.split(',').map((p) => `${p}-s`));

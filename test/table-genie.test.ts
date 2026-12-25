@@ -4,8 +4,8 @@ import { testProvider } from '../scripts/test-provider.ts';
 import { Problem } from '../src/errors.ts';
 import { disabled, type Provider } from '../src/genie/provider.ts';
 import type { Laid } from '../src/table/lay.ts';
-import type { Limits, Tray } from '../src/table/shapes.ts';
-import { nothing, open, six, type Me } from './table-helpers.ts';
+import type { Limits, Talk, Tray } from '../src/table/shapes.ts';
+import { evening, nothing, open, page, six, type Me } from './table-helpers.ts';
 
 test('Genie answers about the dishes and limits that are on the table, and says where to go next', async t => {
   let asked = 0;
@@ -62,6 +62,42 @@ test('orders placed with a button can be asked about, and a second yes in words 
   assert.deepEqual([sure.lead, sure.order, sure.orders[0]!.status], ['tracking', order, 'PLACED']);
   const gone = (await app.ask('yes')).answer;
   assert.deepEqual([gone.lead, gone.orders[0]!.status], [null, 'CANCELLED']);
+});
+
+test('"cancel my order" leads to an order only when there is a yes or no to ask about it', async t => {
+  let now = evening;
+  const { app } = await open(t, { clock: () => new Date(now) });
+  const { dishes } = await app.search();
+  const place = async (dish: string) => {
+    await app.order(dish, 1, { swap: true });
+    return (await app.place((await app.review()).review)).order;
+  };
+  const first = await place(dishes[0]!.id);
+  now += 20_000;
+  const second = await place(dishes[1]!.id);
+
+  // With two, Genie asks which one, and the page they are on stays.
+  const which = (await app.ask('cancel my order')).answer;
+  assert.deepEqual([which.lead, which.order, which.sure, which.asks.length], [null, null, false, 2]);
+  assert.match(which.says, /^You have 2 orders on the way: .* Which one should I cancel\?$/);
+  assert.ok(which.orders.every(o => o.can_cancel));
+
+  // Each answer names one order, and its own page asks before anything is cancelled.
+  const mine = which.asks.find(label => label.startsWith(dishes[1]!.name))!;
+  const sure = (await app.ask(mine)).answer;
+  assert.deepEqual([sure.lead, sure.order, sure.sure, sure.orders.every(o => o.can_cancel)], ['tracking', second, true, true]);
+  assert.match(sure.says, /^Shall I cancel /);
+  const gone = (await app.ask('yes')).answer;
+  assert.deepEqual([gone.sure, ...[first, second].map(id => gone.orders.find(o => o.id === id)!.status === 'CANCELLED')], [false, false, true]);
+
+  // Once the kitchen has started, there is nothing to press. The answer is only words.
+  now += 6 * 60_000;
+  const late = (await app.ask('cancel my order')).answer;
+  assert.deepEqual([late.lead, late.sure, late.asks], [null, false, []]);
+  assert.match(late.says, /has already started on .*, so I can't cancel it any more\.$/);
+  // Asking where it is still leads there, without a question about cancelling.
+  const where = (await app.ask('where is my order')).answer;
+  assert.deepEqual([where.lead, where.order, where.sure], ['tracking', first, false]);
 });
 
 test('a kitchen by name, a dish that fits nothing, more of the same, and two dishes at once', async t => {
@@ -125,6 +161,42 @@ test('an allergy the labels cannot answer blocks every way to order', async t =>
   assert.deepEqual((await app.search(told.limits)).dishes, []);
   assert.equal((await app.order(dishes[0]!.id, 2, { avoid: told.limits.avoid })).refused.code, 'MISSING_ALLERGEN_EVIDENCE');
   assert.equal((await app.review(told.limits)).refused.code, 'MISSING_ALLERGEN_EVIDENCE');
+});
+
+test('what they leave out by hand is remembered for this chat, and never saved in their account', async t => {
+  const { app, web } = await open(t);
+  const account = async () => (await app.start()).me.person;
+  const saved = await account();
+  assert.deepEqual(saved.allergens, []);
+  const heard = async () => (await app.start()).me.talk.avoid;
+  const { answer } = await app.ask('something spicy without dairy and peanut', { fresh: true });
+  assert.deepEqual(answer.limits.avoid, ['dairy', 'peanut']);
+  const other = page(web);
+  await other.start();
+  // They take dairy away on the page. After a reload it is still gone, and peanut isn't.
+  const { version, avoid } = await app.call<Talk>('avoid', { avoid: ['peanut'], seen: answer.talk.version });
+  assert.deepEqual([version, avoid, await heard()], [answer.talk.version + 1, ['peanut'], ['peanut']]);
+  // The other things they asked for are as they were, so "more" still means the same.
+  const more = (await app.ask('show me more', { limits: { ...answer.limits, avoid }, topic: answer.topic, screenDishIds: six(answer.table!).map(d => d.id) })).answer;
+  assert.deepEqual([more.limits.taste, more.limits.avoid], ['spicy', ['peanut']]);
+  // A window that is behind can add something, but not take away what it hasn't heard of.
+  assert.deepEqual((await other.call<Talk>('avoid', { avoid: ['egg'], seen: answer.talk.version })).avoid, ['egg', 'peanut']);
+  assert.deepEqual(await heard(), ['egg', 'peanut']);
+  assert.deepEqual(await account(), saved);
+  // Something no label lists can't be left out, so it blocks every dish until they take it back. A name can't be anything at all.
+  assert.deepEqual((await app.call<Talk>('avoid', { avoid: ['unverified_exclusion'], seen: 0 })).avoid, ['egg', 'peanut', 'unverified_exclusion']);
+  assert.equal((await web.request('table/avoid', { avoid: 'dairy', seen: 0 })).status, 400);
+});
+
+test('a question from before they changed what they leave out can no longer be answered with yes', async t => {
+  const { app } = await open(t);
+  const { dishes: [dish] } = await app.search({ avoid: ['dairy'] });
+  const added = (await app.ask('add the first one', { screenDishIds: [dish!.id] })).answer;
+  assert.match(added.says, /Say yes to place it/);
+  await app.call('avoid', { avoid: ['dairy'], seen: added.talk.version });
+  await app.start();
+  const late = (await app.ask('yes', { limits: { ...nothing, avoid: ['dairy'] }, screenDishIds: [dish!.id] })).answer;
+  assert.deepEqual([late.orders, late.cart.lines.length], [[], 1]);
 });
 
 test('without Genie, or when Genie has said enough today, only words are missing', async t => {

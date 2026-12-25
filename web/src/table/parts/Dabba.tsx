@@ -1,7 +1,8 @@
 import { memo } from 'react';
 import type { Dish } from '../types.ts';
 import { img, preload } from '../lib/images.ts';
-import { minutes, px, rupees, shortName } from '../lib/words.ts';
+import { nameUnder } from '../lib/layout.ts';
+import { minutes, px, rupees } from '../lib/words.ts';
 
 interface Props {
   slot: number;
@@ -99,7 +100,7 @@ export const Dabba = memo(function Dabba(p: Props) {
       >
         {dish && (
           <>
-            <b>{shortName(dish.name)}</b>
+            <b>{nameUnder(dish.name, p.nameWidth)}</b>
             <span>
               <DietMark mark={dish.mark} /> {rupees(dish.price)}, {dish.minutes} min
             </span>

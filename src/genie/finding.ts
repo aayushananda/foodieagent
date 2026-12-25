@@ -1,7 +1,7 @@
 import type { SearchInput } from '../contract.ts';
 import { onTheMenu, plainWords } from '../names.ts';
 import { isKitchen, meaningOf, onScreen, present, sameKitchen, settled } from '../wants.ts';
-import { capital, heading, inOneLine } from '../wording.ts';
+import { capital, heading, inOneLine, inside } from '../wording.ts';
 import { anyOfThese, doubts, exactly, minus, plus, theirKitchens, type Doubt } from './check.ts';
 import { anyKitchen, termsIn } from './heard.ts';
 import { tidy } from './read.ts';
@@ -67,15 +67,14 @@ export function apart(one: Pick<Asked, 'search' | 'parts'>, two: Pick<Asked, 'se
 }
 
 export type Either = { asks: string; options: Option[] };
-const small = (label: string) => (/^(?:Jain|South|North|Chinese|Indian)\b/.test(label) ? label : label.slice(0, 1).toLowerCase() + label.slice(1));
 /** Both readings of a message as one short question. Null when they come to the same. */
 export function either(one: Asked, two: Asked, hi: boolean): Either | null {
   const [a, b] = apart(one, two);
   if (a === b) return null;
   const options = [{ label: a, search: one.search, ...(one.parts && { parts: one.parts }) }, { label: b, search: two.search, ...(two.parts && { parts: two.parts }) }];
   if (a === doesNotMatter) return either(two, one, hi);
-  if (b === doesNotMatter) return { options, asks: hi ? `${a} chahiye, ya koi farak nahi padta?` : `Should it be ${small(a)}, or doesn't that matter?` };
-  return { options, asks: hi ? `Aapka matlab ${small(a)} ya ${small(b)}?` : `Did you mean ${small(a)} or ${small(b)}?` };
+  if (b === doesNotMatter) return { options, asks: hi ? `${a} chahiye, ya koi farak nahi padta?` : `Should it be ${inside(a)}, or doesn't that matter?` };
+  return { options, asks: hi ? `Aapka matlab ${inside(a)} ya ${inside(b)}?` : `Did you mean ${inside(a)} or ${inside(b)}?` };
 }
 
 /** Whether they say how they eat, next to the name of a dish such as "veg thali". */
@@ -117,7 +116,7 @@ export function inTheirWords(text: string, asked: Asked, hi: boolean, free: Find
 /** A search as part of a sentence: "something with dairy, under ₹300". What they avoid goes without saying. */
 export function titleOf(search: SearchInput): string {
   const { limits, topic } = onScreen({ ...search, exclude_allergens: undefined });
-  return small(inOneLine(heading(limits, topic)).replace(anyTaste, '').replace(/^Something, /, 'Something '));
+  return inside(inOneLine(heading(limits, topic)).replace(anyTaste, '').replace(/^Something, /, 'Something '));
 }
 
 /** Something the menu can answer, in the place of words that it can't. */
@@ -141,10 +140,25 @@ export function instead(silent: string[], { search, parts, kept }: Asked, avoid:
 }
 
 const starts = { find: /^(?:show|find|search|suggest|recommend|dikha\w*|dhoond\w*|give me something|i (?:also )?want something)\b/, change: /^(?:add|remove|delete|swap|replace|cancel|empty|make it|hata\w*|daal\w*|nikaal\w*)\b/ };
-/** The part of a message that is a thing of its own and hasn't been done yet. */
-export function leftOver(text: string, did: 'find' | 'look' | 'change'): string | undefined {
+/** The part of a message that is a thing of its own and hasn't been done yet. `found` has what was looked for: adding that comes next anyway. */
+export function leftOver(text: string, did: 'find' | 'look' | 'change', found: string[] = []): string | undefined {
   const parts = tidy(text).replace(/[.!?]+$/, '').split(/\s*(?:[,;.]|\b(?:and then|and also|then|and|also|phir|aur phir|aur|plus)\b)\s*/).filter(Boolean);
   if (parts.length < 2) return undefined;
-  const others = parts.filter(part => (did !== 'find' && starts.find.test(part)) || (did !== 'change' && starts.change.test(part)));
+  const names = found.map(plainWords);
+  const others = parts.filter(part => (did !== 'find' && starts.find.test(part)) || (did !== 'change' && starts.change.test(part) && !names.some(name => plainWords(part).includes(name))));
   return others.length && others.length < parts.length ? others.join(' and ') : undefined;
+}
+/**
+ * A message without the dish that has been put aside for later, such as "and a coke". Only another dish is a thing of its own:
+ * a limit or an allergy belongs to everything they say.
+ */
+export function apartFrom(text: string, rest: string | undefined): string {
+  const at = rest ? text.toLowerCase().indexOf(rest.toLowerCase()) : -1;
+  if (at < 0) return text;
+  const left = (text.slice(0, at) + ' ' + text.slice(at + rest!.length)).replace(/[\s,]*\b(?:and|aur|plus|with)?\s*$/i, '');
+  const dish = ({ meaning, wants, sort }: ReturnType<typeof termsIn>[number]) => !sort && wants !== false && (meaning?.is === 'name' || meaning?.is === 'cuisine');
+  const aside = termsIn(rest!);
+  // What they avoid is heard in the whole message, wherever it stands.
+  const avoided = ({ meaning, wants }: ReturnType<typeof termsIn>[number]) => wants === false && meaning?.is === 'allergen';
+  return aside.some(dish) && aside.every(term => dish(term) || avoided(term)) && termsIn(left).some(dish) ? left : text;
 }

@@ -21,7 +21,10 @@ test('the two dishes that are there before the server answers are real, in every
     // Together they fit the example that types itself: the first one is spicy, and the other one isn't.
     assert.deepEqual(welcome(id).map(dish => dish.taste.includes('spicy')), [true, false]);
     // The page loads the paneer picture before anything else, so it is the first dish wherever a city has it.
-    const paneer = rows.some(row => pictureFor(row.d.name, row.r.cuisine) === 'paneer' && row.d.spice_level >= 3);
+    const daily = (r: (typeof rows)[number]['r']) => r.is_open && r.open_hours === '10:00-23:00';
+    const paneer = rows.some(row => pictureFor(row.d.name, row.r.cuisine) === 'paneer' && row.d.spice_level >= 3 && daily(row.r));
     assert.equal(welcome(id)[0]!.picture, paneer ? 'paneer' : 'biryani', name);
+    // They are the first dishes anyone sees, so they can be ordered at any time of the day.
+    for (const { kitchenId } of welcome(id)) assert.ok(daily(rows.find(({ r }) => r.id === kitchenId)!.r), `${name}: ${kitchenId}`);
   }
 });

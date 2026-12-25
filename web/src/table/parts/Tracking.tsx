@@ -36,8 +36,13 @@ interface Props {
 /** The table is a sundial: the tiffin stands in the middle, and its shadow points at where the order has got to. */
 export function Tracking({ className, app, at, w, h, billOut, onBill }: Props) {
   const o = app.order;
-  const [sure, setSure] = useState(false);
-  useEffect(() => setSure(false), [o?.id, o?.stage]);
+  const [chosen, setSure] = useState(false);
+  useEffect(() => setSure(false), [o?.id, app.scene]);
+  // they have told Genie to cancel it, so the question is here already
+  useEffect(() => {
+    if (app.sure) setSure(app.sure.order === o?.id);
+  }, [app.sure]);
+  const sure = chosen && !!o?.canCancel;
   if (!o) return <section className={className} aria-label="Your orders" style={{ background: '#ffc02e' }} />;
   const { tracking: t, tiffin, phone } = at;
   const [ax, ay] = spot(at, phone ? -22 : -30, tiffin.R - 16);

@@ -93,6 +93,8 @@ export const receipt = (id: string, status: Receipt['status'], more: Partial<Rec
 export function pretend(t: TestContext, more: { person?: Partial<Person>; signedIn?: boolean; orders?: Receipt[] } = {}) {
   const now = () => new Date(Date.now()).toISOString();
   const db = {
+    /** The kitchens that are closed, and when each one opens. */
+    shut: new Map<string, string | null>(),
     signedIn: more.signedIn ?? true, carts: 1, revision: 0, lines: [] as Tray['lines'], orders: more.orders ?? [], reviews: new Map<string, string>(),
     talk: { version: 0, avoid: [], words: [] } as Talk,
     person: {
@@ -114,17 +116,21 @@ export function pretend(t: TestContext, more: { person?: Partial<Person>; signed
     const to = method + ' ' + path.replace(/^\/api\/(table\/)?/, '');
     if (to.startsWith('GET menu/')) {
       const dishes = menu.filter(d => d.kitchen_id === to.slice(9));
-      return laid(dishes, { fixed: 0, kitchen: { id: dishes[0]!.kitchen_id, name: dishes[0]!.kitchen } });
+      const { kitchen_id: id, kitchen: name } = dishes[0]!;
+      return laid(dishes, { fixed: 0, kitchen: { id, name }, closed: db.shut.has(id), opens: db.shut.get(id) ?? null });
     }
     switch (to) {
       case 'GET start': return { allergens: ['dairy','egg','gluten','peanut','tree_nut'], me: db.signedIn ? me() : null };
-      case 'POST search': return laid(menu.filter(d => d.price <= (body.limits.price ?? Infinity)));
+      // The real one adds the limits in the account to those of this ask as well.
+      case 'POST search': return laid(menu.filter(d => d.price <= Math.min(body.limits.price ?? Infinity, db.person.budget ?? Infinity)));
       case 'GET cart': return tray();
       case 'POST stop': return me();
+      case 'POST avoid': return (db.talk = { ...db.talk, version: db.talk.version + 1, avoid: body.avoid });
       case 'GET orders': return db.orders;
       case 'POST cart': {
         const dish = menu.find(d => d.id === body.dish)!;
         const has = db.lines.find(l => l.dish.id === body.dish);
+        if (db.shut.has(dish.kitchen_id)) return refuse('RESTAURANT_CLOSED', { opens_at: db.shut.get(dish.kitchen_id) });
         if (db.lines.length && db.lines[0]!.dish.kitchen_id !== dish.kitchen_id && !body.swap) return refuse('MULTIPLE_RESTAURANTS');
         if (db.lines[0]?.dish.kitchen_id !== dish.kitchen_id) db.lines = [];
         db.revision++;

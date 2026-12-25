@@ -11,7 +11,7 @@ const change = { dish: 'D0001', quantity: 2, swap: false, diet: 'any' as const, 
 test('a read is tried three times, and only when nobody answered', async t => {
   const { calls, pass, settle } = fakeServer(t);
   const api = createApi(() => {});
-  const answer = api.search(find(300));
+  const answer = api.search(find(300), 1);
   await settle();
   calls[0]!.fail();
   await pass(499, 499);
@@ -55,9 +55,9 @@ test('the pauses are a little random, and an answer that takes ten seconds is gi
 test('a newer search cancels the older one without an error, and its late answer is thrown away', async t => {
   const { calls, settle } = fakeServer(t);
   const api = createApi(() => {});
-  const first = api.search(find(200));
+  const first = api.search(find(200), 1);
   await settle();
-  const second = api.search(find(300));
+  const second = api.search(find(300), 1);
   await settle();
   assert.deepEqual([calls[0]!.cancelled, calls[1]!.cancelled], [true, false]);
   calls[1]!.answer({ dishes: ['new'] });
@@ -66,7 +66,7 @@ test('a newer search cancels the older one without an error, and its late answer
   assert.equal(await first, null);
   // A menu is another kind of read and is left alone.
   const menu = api.menu('R001');
-  const third = api.search(find(400));
+  const third = api.search(find(400), 1);
   await settle();
   calls[3]!.answer({ dishes: [] });
   calls[2]!.answer({ dishes: ['menu'] });
@@ -76,16 +76,16 @@ test('a newer search cancels the older one without an error, and its late answer
 test('the same search is shared while it runs, kept for a minute, and forgotten with the person', async t => {
   const { calls, pass, settle } = fakeServer(t, call => call.path.startsWith('/api/table/menu') && call.answer({ dishes: [call.path] }));
   const api = createApi(() => {});
-  const twice = Promise.all([api.search(find(300)), api.search(find(300))]);
+  const twice = Promise.all([api.search(find(300), 1), api.search(find(300), 1)]);
   await settle();
   assert.equal(calls.length, 1);
   calls[0]!.answer({ dishes: ['a'] });
   await twice;
   await pass(59_000);
-  await api.search(find(300));
+  await api.search(find(300), 1);
   assert.equal(calls.length, 1);
   await pass(1000);
-  void api.search(find(300));
+  void api.search(find(300), 1);
   await settle();
   assert.equal(calls.length, 2);
   calls[1]!.answer({ dishes: ['b'] });

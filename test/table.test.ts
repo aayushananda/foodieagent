@@ -21,7 +21,7 @@ test('only the signed-in browser itself can use the table, and a visitor can sti
   assert.deepEqual(first.allergens, ['dairy','egg','gluten','peanut','shellfish','soy','tree_nut']);
   const token = web.cookie.split('=')[1]!;
   const routes = [['search', {}], ['menu/R001'], ['cart'], ['cart', {}], ['review', {}], ['place', {}], ['orders'], ['cancel', {}],
-    ['orders/live'], ['ask', {}], ['stop', {}]] as const;
+    ['orders/live'], ['ask', {}], ['stop', {}], ['avoid', {}]] as const;
   for (const [path, data] of routes) {
     const method = data ? 'POST' : 'GET';
     const body = data && JSON.stringify(data);
@@ -97,7 +97,18 @@ test('at night the table can still be looked at, and says when the kitchens open
   assert.deepEqual([closed, opens], [true, '2026-12-22T04:30:00.000Z']);
   const menu = await app.call<Laid>('menu/' + dishes[0]!.kitchen_id);
   assert.deepEqual([menu.closed, menu.opens], [true, '2026-12-22T04:30:00.000Z']);
-  assert.equal((await app.order(dishes[0]!.id, 1)).refused.code, 'RESTAURANT_CLOSED');
+  const { refused } = await app.order(dishes[0]!.id, 1);
+  assert.deepEqual([refused.code, refused.opens_at], ['RESTAURANT_CLOSED', '2026-12-22T04:30:00.000Z']);
+});
+
+test('a kitchen that has been switched off never promises when it opens', async t => {
+  for (const hour of ['03:12', '13:00']) {
+    const { app } = await open(t, { clock: () => new Date(`2026-12-22T${hour}:45+05:30`) });
+    const menu = await app.call<Laid>('menu/R013');
+    assert.deepEqual([menu.kitchen?.name, menu.closed, menu.opens], ['Spice Junction 13', true, null]);
+    const { refused } = await app.order(menu.dishes[0]!.id, 1);
+    assert.deepEqual([refused.code, refused.opens_at], ['RESTAURANT_CLOSED', null]);
+  }
 });
 
 test('a kitchen shows its whole menu', async t => {
@@ -311,6 +322,7 @@ test('every button that changes something goes through the same service as the M
   for (const path of ['start', 'cart', 'orders', 'menu/' + dish!.kitchen_id]) assert.deepEqual(await used(app.call(path)), [], path);
   assert.deepEqual(await used(app.search({ price: 300 })), []);
   assert.deepEqual(await used(app.call('stop', {})), []);
+  assert.deepEqual(await used(app.call('avoid', { avoid: [], seen: 0 })), []);
   for (const quantity of [1, 3, 0, 1]) assert.deepEqual(await used(app.order(dish!.id, quantity)), ['view_cart', 'add_to_cart']);
   const { review } = await app.review();
   assert.deepEqual(await used(Promise.resolve()), ['preview_order']);

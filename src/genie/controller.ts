@@ -5,7 +5,7 @@ import { Problem } from '../errors.ts';
 import { kindOf, plainWords } from '../names.ts';
 import type { Principal } from '../profile.ts';
 import { inside, isKitchen, meaningOf, present, sameKitchen, settled, sortOf, type Sort } from '../wants.ts';
-import { join, short, tidy as round } from '../why.ts';
+import { join, nowhere, short, tidy as round } from '../why.ts';
 import { heat, superlative } from '../wording.ts';
 import { actionPolicy, approval, consents, unverified } from './actions.ts';
 import { sets } from './baskets.ts';
@@ -13,7 +13,7 @@ import { asksFor, countsIn, sides, which, type Which } from './change.ts';
 import { asAsked, backed, doubts, minus, plus } from './check.ts';
 import { Gateway, type Progress, type Hooks } from './client.ts';
 import { certainly, type Certain, type Sure } from './exact.ts';
-import { either, inTheirWords, instead, leftOver, ownPart, realKitchens, titleOf, together, type Asked, type Either } from './finding.ts';
+import { apartFrom, either, inTheirWords, instead, leftOver, ownPart, realKitchens, titleOf, together, type Asked, type Either } from './finding.ts';
 import { allergiesIn, eats, termsIn } from './heard.ts';
 import { binding, cap, current, limits } from './intent.ts';
 import { language } from './language.ts';
@@ -295,7 +295,14 @@ export class Controller {
       // The permission for a search reads what they avoid from the saved conversation.
       await save();
       if (parts) {
-        const { choices: found, nothing } = await sets(api, cart, filters, parts, user, hi);
+        const { choices: found, nothing, absent } = await sets(api, cart, filters, parts, user, hi);
+        if (absent) {
+          const left = parts.filter(part => !absent.includes(part.name));
+          const [{ name, quantity }] = left as [typeof left[number]];
+          const names = join(absent, pick('or', 'ya'));
+          use({ kept: next.kept ?? {}, ...(left.length > 1 ? { search: filters, parts: left } : { search: { ...filters, with: [...filters.with ?? [], name], ...(quantity > 1 && { quantity }) } }) });
+          return nowhere({ one: names, any: names }, { city: user.city }, null, null, hi) + ' ' + await find();
+        }
         next.choices = found.slice(offset, offset + page);
         next.nextOffset = offset + page < found.length ? offset + page : null;
         if (nothing) return explain(nothing);
@@ -327,11 +334,13 @@ export class Controller {
     /** The same search with one thing changed. */
     const again = (change: SearchInput, kept: Asked['kept'] = next.kept ?? {}) => show({ ...now(), search: present({ ...filters, ...change }), kept });
 
+    /** The message without what the model has put aside as a thing of its own. */
+    let mainly = text;
     const finding = async (given: Find, guess: boolean): Promise<string> => {
-      let plan = guess ? backed(given, text, previous.filters ?? {}, previous.kept ?? {}) : given;
+      let plan = guess ? backed(given, mainly, previous.filters ?? {}, previous.kept ?? {}) : given;
       if (plan.more && guess) {
         // "More, but cheaper" is a new search.
-        const { missing, turned, bounds } = doubts(text, filters, next.parts);
+        const { missing, turned, bounds } = doubts(mainly, filters, next.parts);
         if (missing.length || turned.length || Object.keys(bounds).length) plan = { ...plan, more: false, search: { ...ownPart(filters, next.kept), ...plan.search }, parts: plan.parts ?? next.parts };
       }
       if (plan.more) {
@@ -350,7 +359,7 @@ export class Controller {
         const talk = (previous.dialogue ?? []).slice(-2).flat().join(' ');
         const close = [...choices, ...[...talk.matchAll(/\b[A-Z]\w*(?: [A-Z]\w*)? \d+\b/g)].map(([restaurant_name]) => ({ restaurant_name }))];
         asked.search = realKitchens(asked.search, text, { last: previous.filters ?? {}, kitchen: kitchenName(), choices: close, bill: cart.restaurant_name });
-        const { question, spare: number, ...checked } = inTheirWords(text, asked, hi, plan.free);
+        const { question, spare: number, ...checked } = inTheirWords(mainly, asked, hi, plan.free);
         next.kept = asked.kept;
         if (question) return wonder(question);
         asked = checked;
@@ -617,9 +626,9 @@ export class Controller {
           requestLabel = 'Cancel my order';
           note({ kind: 'cancel' });
           if (pending() && 'quote' in pending()! && /^cancel(?: (?:it|that|this))?$/.test(tidy(text).replace(/[.!]+$/, ''))) return pick("Okay, I haven't ordered it. Your dishes are still there.", 'Theek hai, order nahi kiya. Aapki dishes waise hi hain.');
-          next.turned = 'orders';
           const { says, order, among } = cancelling((await placed()).map(publicOrder), !guess && plan.order || tidy(text), hi, cart.lines.length > 0);
-          if (order) next.pending = { kind: 'cancel', order };
+          // The page of that order can ask the same. "Which one?" and "it's too late" are only words, so they stay where they were asked.
+          if (order) Object.assign(next, { pending: { kind: 'cancel', order }, turned: 'orders' });
           if (among) next.pending = { kind: 'which', orders: among };
           return says;
         }
@@ -643,8 +652,8 @@ export class Controller {
           return applyEdit(quantity > 0 ? { operation: 'set', line_id: line.line_id, quantity } : { operation: 'remove', line_id: line.line_id });
         }
         case 'add': case 'swap': {
-          const both = what === 'swap' ? sides(text) : null;
-          const wish = both?.wanted ?? text;
+          const both = what === 'swap' ? sides(mainly) : null;
+          const wish = both?.wanted ?? mainly;
           const terms = termsIn(wish);
           if (!choices.length && !terms.length) return whichDish();
           // Without two sides, the words are about the new dish, and nothing in them says which line has to go.
@@ -762,7 +771,10 @@ export class Controller {
         // "Which of these has no dairy?" asks about dairy. It doesn't leave it out.
         if (plan.do === 'look') Object.assign(next, { filters: filters = avoiding(told) });
       }
-      if (guess && plan.do !== 'talk' && plan.do !== 'ask') next.rest = 'rest' in plan && plan.rest || leftOver(text, plan.do);
+      if (guess && plan.do !== 'talk' && plan.do !== 'ask') {
+        next.rest = 'rest' in plan && plan.rest || leftOver(text, plan.do, plan.do === 'find' ? [...plan.search.with ?? [], ...plan.search.with_any ?? [], ...plan.parts?.map(part => part.name) ?? []] : []);
+        mainly = apartFrom(text, next.rest);
+      }
       switch (plan.do) {
         case 'find': return finding(plan, guess);
         case 'look': return answer(guess ? inquiry(plan) : plan);
@@ -959,7 +971,7 @@ export class Controller {
       }
       next.message += after;
     }
-    if (next.rest && !next.writing) next.message += pick(` You also asked: “${next.rest}”. I haven't done that yet.`, ` Aapne yeh bhi kaha: “${next.rest}”. Woh abhi nahi kiya.`);
+    if (next.rest && !next.writing) next.message += pick(` You also said “${next.rest}”. I haven't done that yet.`, ` Aapne yeh bhi kaha: “${next.rest}”. Woh abhi nahi kiya.`);
     if (rules.declared && !next.writing) {
       const labels = rules.avoid.filter(a => a !== unverified && rules.labels.includes(a) && !user.allergens.includes(a));
       if (labels.length) {

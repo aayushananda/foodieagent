@@ -90,8 +90,8 @@ test('a menu only shows what they asked for, and the heading says what that is',
     ['D1', 'D2', 'D1']);
   const says = (topic: Topic) => pieces(heading(NONE, topic)).join(' ');
   assert.deepEqual([says({}), says({ query: 'biryani' }), says({ cuisine: 'Street Food', ranges: { spice_level: { at_most: 2 } } })],
-    ['Something of any taste', 'Biryani of any taste', 'Mild street food']);
-  assert.equal(says({ parts: [{ name: 'dosa', quantity: 2 }, { name: 'gulab jamun', quantity: 1 }] }), '2 dosa and gulab jamun of any taste');
+    ['Something of any taste', 'Biryani', 'Mild street food']);
+  assert.equal(says({ parts: [{ name: 'dosa', quantity: 2 }, { name: 'gulab jamun', quantity: 1 }] }), '2 dosa and gulab jamun');
   // A name that wouldn't fit on one line of a phone is cut short.
   assert.equal(pieces(heading(NONE, { with_any: ['hyderabadi chicken biryani', 'mutton biryani'] }))[0], 'Hyderabadi chicken biryani or m…');
 });
@@ -115,10 +115,12 @@ test('each tool becomes one line in plain words, and a look that was repeated is
   const answer = {
     steps: [['view_cart', true], ['search_restaurants', false], ['search_restaurants', true], ['add_to_cart', true], ['preview_order', true], ['place_order', false]]
       .map(([tool, ok]) => ({ tool, ok })),
-    orders: [], order: null, table: { checked: 500 }, topic: {}, cart: tray([{ quantity: 2, dish: plate('D1') }]),
+    orders: [], order: null, asks: [], table: { checked: 500 }, topic: {}, cart: tray([{ quantity: 2, dish: plate('D1') }]),
   } as unknown as Answer;
   const turn = turnFrom(answer, 'dosa', 'Here', { id: 't1', city: 'Bengaluru', limits, kitchen: null, six, before, basket });
   assert.deepEqual([turn.you, turn.genie], ['dosa', 'Here']);
+  assert.deepEqual([turn.asks, turnFrom({ ...answer, asks: ['With dairy', 'Without dairy'] }, 'dairy?', 'Which?', { id: 't2', city: 'Bengaluru', limits, kitchen: null, six, before, basket }).asks],
+    [undefined, ['With dairy', 'Without dairy']], 'the answers to a question are buttons in the conversation too');
   assert.deepEqual(turn.steps.map(s => s.detail), [
     'view_cart: nothing in it yet', 'search_restaurants: Bengaluru, spicy, up to ₹300, no tree nut or soy',
     '0 of the 2 on your table fit. A dish that breaks a limit keeps its lid on.', 'add_to_cart: 2 Kadai Paneer (Regular), ₹544',

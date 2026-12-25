@@ -2,7 +2,7 @@ import { useRef, type FormEvent, type KeyboardEvent, type PointerEvent, type Rea
 import type { LimitsEdit } from './useLimitsEdit.ts';
 import type { TwiggyApp } from '../types.ts';
 import type { Layout } from '../lib/layout.ts';
-import { clamp, cut, heading, px, rupees } from '../lib/words.ts';
+import { clamp, cut, heading, oneLine, px, rupees } from '../lib/words.ts';
 import { filled } from './Ink.tsx';
 
 interface Props {
@@ -55,7 +55,9 @@ export function Results({ className, app, at, w, edit, text, onType, onAsk, onGe
   const restart = busy || asks.length ? null : app.restart;
   // an answer in words only, such as a question back, stands where the food would
   const alone = !looking && !app.dishes.length;
-  const long = !busy && !alone && app.genie.says.length > (phone ? 105 : 160);
+  // answers that are too long for this line are in the conversation
+  const elsewhere = !alone && !oneLine(asks.map((a) => a.label), phone);
+  const long = !busy && !alone && (elsewhere || app.genie.says.length > (phone ? 105 : 160));
   return (
     <section className={className} aria-label="Dishes" aria-busy={looking} style={{ background: '#fff' }}>
       <h2 className="tw-say" style={{ top: px(r.say), fontSize: px(r.saySize) }}>
@@ -98,7 +100,7 @@ export function Results({ className, app, at, w, edit, text, onType, onAsk, onGe
               {offer.label}
             </button>
           )}
-          {asks.map((a) => (
+          {!elsewhere && asks.map((a) => (
             <button key={a.label} type="button" className="tw-ln" onClick={a.run}>
               {a.label}
             </button>
@@ -119,7 +121,7 @@ export function Results({ className, app, at, w, edit, text, onType, onAsk, onGe
             </button>
           ) : (
             <button type="button" className="tw-ln" onClick={onGenie}>
-              {phone && ((offer && more) || asks.length) ? 'Steps' : long ? 'Read it all' : 'How Genie checked'}
+              {phone && ((offer && more) || (asks.length && !elsewhere)) ? 'Steps' : long ? 'Read it all' : 'How Genie checked'}
             </button>
           )}
         </div>

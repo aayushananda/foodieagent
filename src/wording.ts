@@ -26,11 +26,19 @@ function kindOfFood(cuisines: string[]): [string, string, string] {
 /** These come last in a name: a "chicken biryani" is a biryani. */
 const last = new Set('biryani rice dosa curry salad bowl roll noodles thali paratha chaat fry bhaji khichdi sambar vada upma masala pav puri jamun custard brownie chikki manchurian bhature makhani josh'.split(' '));
 
+/** Places and people keep their capital letter in the middle of a sentence. */
+const places = 'hyderabadi|mysore|chettinad|schezwan|hakka|kung pao|manchurian';
+const inName = new RegExp(`\\b(?:${places})\\b`, 'g');
+const proper = (words: string) => words.replace(inName, name => name.replace(/\b\w/g, letter => letter.toUpperCase()));
+const starts = new RegExp(`^(?:${places}|jain|south|north|chinese|indian)\\b`, 'i');
+/** The words of a heading or a button, for the middle of a sentence. */
+export const inside = (words: string) => (starts.test(words) ? words : words.slice(0, 1).toLowerCase() + words.slice(1));
+
 /** One word the way people say it, such as "nuts", "meat or fish" and "paneer". */
 function said(word: string): string {
   const m = meaningOf(word);
   if (m.is === 'cuisine') return m.cuisines[0] === 'Desserts' ? 'sweets' : kindOfFood(m.cuisines)[2];
-  return m.is === 'mark' && m.mark === 'nonveg' ? 'meat or fish' : isKitchen(word) ? word.trim() : m.said === 'prawn' ? 'prawns' : m.said;
+  return m.is === 'mark' && m.mark === 'nonveg' ? 'meat or fish' : isKitchen(word) ? word.trim() : m.said === 'prawn' ? 'prawns' : proper(m.said);
 }
 const many = (words: string) => /[^s]s$/.test(words);
 
@@ -48,7 +56,7 @@ function askedFor({ query, cuisine, with: all = [], with_any: any = [], parts }:
     const each = join(parts.map(part => (part.quantity > 1 ? part.quantity + ' ' : '') + part.name));
     noun = { one: each, any: each };
   } else if (names.length) {
-    const name = [...cuisines.map(([front]) => front), ...names].join(' ');
+    const name = proper([...cuisines.map(([front]) => front), ...names].join(' '));
     noun = { one: name, any: name, many: many(name) };
   } else if (cuisines.length) {
     const [[, one, food], ...more] = [cuisines.at(-1)!, ...cuisines.slice(0, -1)] as [[string, string, string], ...[string, string, string][]];
@@ -148,7 +156,8 @@ export function heading({ price, minutes, taste, diet, avoid }: Limits, t: Topic
   const start: Piece[] = name ? (like ? [{ is: 'taste', text: capital(like) }, wish(name)] : [wish(capital(name))]) : [{ text: 'Something' }];
   if (!name && like) start.push({ is: 'taste', text: like });
   if (has) start.push(wish(has));
-  if (!like && !has) start.push({ is: 'taste', text: 'of any taste' });
+  // A dish or a kind of food says enough.
+  if (!like && !has && !name) start.push({ is: 'taste', text: 'of any taste' });
   if (kitchen) start.push({ text: 'from' }, { is: 'kitchen', text: kitchen });
   const groups = [start];
   if (diet !== 'any') groups.push([{ is: 'diet', text: dietWord(diet) }]);

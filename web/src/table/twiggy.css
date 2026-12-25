@@ -1739,6 +1739,11 @@
   margin-top: 5px;
   white-space: pre-line;
 }
+.tw-pick {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 22px;
+}
 .tw .tw-log ol {
   display: grid;
   gap: 9px;

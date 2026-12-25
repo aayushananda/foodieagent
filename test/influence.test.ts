@@ -49,6 +49,37 @@ test('a search keeps what the customer said and loses what only the model said',
   assert.equal(asked, cases.length + 1, 'one question for each message');
 });
 
+test('two things in one message: what is on the menu is shown, and the other one is never dropped in silence', async t => {
+  let answer = find();
+  const h = await harness({ budget: 5000, provider: { label: 'Offline', propose: async () => answer } });
+  t.after(h.cleanup);
+  await h.web.signup({ city: 'Bengaluru', diet: 'nonveg', allergens: [], budget: 5000 });
+  const both = (...dishes: string[]) => find({ together: dishes.map(dish => ({ dish, count: 1 })) });
+  // Nobody sells the drink, however the model takes the message apart.
+  const cases: [say: string, model: Proposal, words: RegExp][] = [
+    ['add a gulab jamun and a coke', both('gulab jamun', 'coke'), /^No open kitchen in Bengaluru has coke right now\. Here's what fits\. Which one would you like\?$/],
+    ['ek gulab jamun aur ek coke', both('gulab jamun', 'coke'), /^Bengaluru mein abhi kisi khule kitchen mein coke nahi hai\. /],
+    ['add a gulab jamun and a coke', change({ do: 'add', dish: 'gulab jamun', count: 1, rest: 'a coke' }), /Which one would you like\? You also said “a coke”\. I haven't done that yet\.$/],
+    ['gulab jamun and a coke', find({ with: ['gulab jamun'], rest: 'a coke' }), /Which one would you like\? You also said “a coke”\. I haven't done that yet\.$/],
+  ];
+  for (const [say, model, words] of cases) {
+    await h.web.say('New search');
+    answer = model;
+    const { message, choices } = await h.web.say(say);
+    assert.match(message!, words, say);
+    assert.ok(choices.length === 6 && choices.every(d => /^Gulab Jamun/.test(d.name)), say);
+  }
+  // Two of three are there, so they come as one order.
+  answer = both('gulab jamun', 'rasmalai', 'pepsi');
+  const sets = await h.web.say('a gulab jamun, a rasmalai and a pepsi');
+  assert.match(sets.message!, /^No open kitchen in Bengaluru has pepsi right now\. These come from one kitchen each\. Which set would you like\?$/);
+  assert.ok(sets.choices.length && sets.choices.every(d => /Gulab Jamun.* \+ .*Rasmalai/.test(d.name)));
+  // Something that isn't a dish of its own belongs to all of it.
+  answer = find({ with: ['dosa'], rest: 'nothing with nuts' });
+  const safe = await h.web.say('show me dosas, nothing with nuts');
+  assert.deepEqual(safe.avoid, ['peanut', 'tree_nut']);
+});
+
 test('a wish read the other way round becomes a question, and both answers are buttons', async t => {
   let answer = find();
   const h = await harness({ copy: true, budget: 2000, provider: { label: 'Offline', propose: async () => answer } });

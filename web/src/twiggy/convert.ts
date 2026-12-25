@@ -217,7 +217,7 @@ export function turnFrom(answer: Answer, you: string, genie: string, now: { id: 
     }[tool];
     steps.push(stepFor(tool, detail, worked));
   }
-  return { id: now.id, you, genie, steps };
+  return { id: now.id, you, genie, steps, ...(answer.asks.length && { asks: answer.asks }) };
 }
 
 /** What is different about an order, such as "2 Kadai Paneer (Regular), ₹544". */
@@ -232,8 +232,11 @@ const who = (b: Pick<Basket, 'lines'>, labels: string[]) => {
   const has = b.lines.filter((l) => l.dish.allergens.some((a) => labels.includes(a))).map((l) => l.dish.name);
   return has.length ? list(has) : 'It';
 };
+/** `opens` is null when nobody knows when that will be. */
+export const closedNow = (kitchen: string, opens: string | null) =>
+  `${kitchen} is closed right now.${opens ? ` It opens at ${clockTime(Date.parse(opens))}.` : ''}`;
 /** Why the server refused something, in plain words, and what to do next. */
-export function refusal(code: string, o: { labels?: string[]; kitchen?: string; total?: number; cap?: number | null; basket?: Pick<Basket, 'lines'> } = {}): string {
+export function refusal(code: string, o: { labels?: string[]; kitchen?: string; total?: number; cap?: number | null; opens?: string | null; basket?: Pick<Basket, 'lines'> } = {}): string {
   const kitchen = o.kitchen || 'That kitchen';
   const labels = (o.labels ?? []).map(labelled);
   switch (code) {
@@ -255,7 +258,7 @@ export function refusal(code: string, o: { labels?: string[]; kitchen?: string; 
     case 'ETA_EXCEEDED':
       return 'That takes longer than your time limit.';
     case 'RESTAURANT_CLOSED':
-      return `${kitchen} is closed right now.`;
+      return closedNow(kitchen, o.opens ?? null);
     case 'OUTSIDE_DELIVERY_CITY':
       return `${kitchen} doesn't deliver to your city.`;
     case 'MULTIPLE_RESTAURANTS':

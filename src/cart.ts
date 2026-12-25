@@ -5,7 +5,7 @@ import type { PoolClient } from 'pg';
 import type { Dish, Restaurant } from './catalog.ts';
 import type { Cart, Constraints, Edit } from './contract.ts';
 import { Problem } from './errors.ts';
-import { distanceKm, eta, highValue, mealFacts, policy, type Clock } from './policy.ts';
+import { distanceKm, eta, highValue, mealFacts, nextOpening, policy, type Clock } from './policy.ts';
 import type { Principal } from './profile.ts';
 import { whyRefused } from './refused.ts';
 
@@ -57,16 +57,18 @@ export async function evaluate(db: PoolClient, clock: Clock, user: Principal, ba
   };
   const conflicts = [...new Set(rows.flatMap(({ d }) => rules.conflicts(d)))];
   const says = () => whyRefused({ cart, user, constraints, kitchen: restaurant, dishes: rows.map(row => row.d), now });
-  return { cart, now, cap: rules.cap, conflicts, says };
+  const opens = () => (restaurant && nextOpening([restaurant], now)?.toISOString()) ?? null;
+  return { cart, now, cap: rules.cap, conflicts, says, opens };
 }
 
 /** `still` is how things stand when the answer is no. */
-export function requireEligible({ cart, cap, conflicts, says }: Awaited<ReturnType<typeof evaluate>>, explain = false, still = 'Nothing was ordered.') {
+export function requireEligible({ cart, cap, conflicts, says, opens }: Awaited<ReturnType<typeof evaluate>>, explain = false, still = 'Nothing was ordered.') {
   if (!cart.lines.length) throw new Problem('EMPTY_CART', 'The order is empty. Add a dish first.');
   const issue = cart.issues[0];
   if (issue) {
     throw new Problem(issue, says() + ' ' + still, 409, {
       ...(explain && conflicts.length && { conflicting_allergens: conflicts }),
+      ...(issue === 'RESTAURANT_CLOSED' && { opens_at: opens() }),
       issues: cart.issues, total_inr: cart.total_inr, cap_inr: Number.isFinite(cap) ? cap / 100 : null,
       requires_extra_confirmation: cart.requires_extra_confirmation,
     });

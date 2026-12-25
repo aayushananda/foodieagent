@@ -42,8 +42,8 @@ export function useTwiggy(): TwiggyApp {
   const notice = s.note ?? (s.slow ? SLEEPY : null);
   const note = useMemo((): Note | null => {
     if (!notice) return null;
-    const { text, tone, button } = notice;
-    return { text, tone, ...(button && { action: { label: button.label, run: () => act(button.act) } }) };
+    const { text, tone, button, no } = notice;
+    return { text, tone, ...(no && { no }), ...(button && { action: { label: button.label, run: () => act(button.act) } }) };
   }, [notice, act]);
 
   return {
@@ -58,7 +58,9 @@ export function useTwiggy(): TwiggyApp {
     restart: found?.page && !left ? restart : null,
     dish: s.dish,
     clash: clashOf(s),
+    shut: s.shut,
     orders: s.orders,
     order: orderOf(s),
+    sure: s.sure,
   };
 }

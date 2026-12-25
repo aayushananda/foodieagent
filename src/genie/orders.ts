@@ -69,15 +69,28 @@ export function cancelling(orders: Receipt[], text: string, hi: boolean, basket:
     if (basket) return { says: hi ? 'Yeh order abhi place nahi hua, isliye cancel karne ko kuch nahi hai. Dishes hata sakte hain.' : "You haven't placed this order yet, so there's nothing to cancel. You can take dishes off it." };
     return { says: hi ? 'Cancel karne layak koi order nahi hai.' : 'You have no order that can be cancelled.' };
   }
-  const meant = chosen.length ? chosen : about(live, text) ?? live;
+  const asked = chosen.length ? chosen : about(live, text) ?? live;
+  // Nobody is asked to choose between orders that are being made already.
+  const can = asked.filter(order => order.canCancel), late = asked.filter(order => !order.canCancel);
+  if (asked.length > 1 && !can.length) {
+    return { says: hi ? `${join(late.map(order => called(order, hi)), 'aur')} ab cancel nahi ho sakte. Kitchens ne banana shuru kar diya hai.`
+      : `The kitchens have already started on ${join(late.map(order => called(order, hi)))}, so I can't cancel them any more.` };
+  }
+  // With one left, they still have to say that this is the one they mean.
+  if (asked.length > 1 && can.length === 1) {
+    const [order] = can as [Receipt];
+    return { among: [{ id: order.id, label: called(order, false) }], says: hi ? `${join(late.map(order => called(order, hi)), 'aur')} ab cancel nahi ho sakta. Kya aap ${called(order, hi)} ki baat kar rahe hain?`
+      : `It's too late to cancel ${join(late.map(order => called(order, hi)))}. Do you mean ${called(order, hi)}?` };
+  }
+  const meant = asked.length > 1 ? can : asked;
   if (meant.length > 1) {
     // Two orders of the same dish from the same kitchen differ in their time.
     const names = meant.map(order => called(order, false));
     const label = (order: Receipt, i: number) => names[i] + (names.filter(name => name === names[i]).length > 1 ? `, ordered at ${timeOf(new Date(order.placed))}` : '');
     const among = meant.map((order, i) => ({ id: order.id, label: label(order, i) }));
     if (/\b(?:both|all|every|dono|sab|saare|sabhi)\b/.test(text)) return { among, says: hi ? 'Ek baar mein ek order cancel kar sakta hoon. Pehle kaunsa?' : 'I can cancel one order at a time. Which one first?' };
-    return { among, says: hi ? `Aapke ${meant.length} order chal rahe hain: ${join(meant.map(order => called(order, hi)), 'aur')}. Kaunsa cancel karun?`
-      : `You have ${meant.length} orders on the way: ${join(names)}. Which one should I cancel?` };
+    return { among, says: hi ? `Aapke ${meant.length} order ${late.length ? 'abhi cancel ho sakte' : 'chal rahe'} hain: ${join(meant.map(order => called(order, hi)), 'aur')}. Kaunsa cancel karun?`
+      : `You have ${meant.length} orders ${late.length ? 'that I can still cancel' : 'on the way'}: ${join(names)}. Which one should I cancel?` };
   }
   const order = meant[0]!;
   if (!order.canCancel) return { says: order.status === 'CANCELLED' || order.status === 'DELIVERED' ? statusOf(order, hi)

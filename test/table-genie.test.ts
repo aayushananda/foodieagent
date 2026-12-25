@@ -100,6 +100,46 @@ test('"cancel my order" leads to an order only when there is a yes or no to ask 
   assert.deepEqual([where.lead, where.order, where.sure], ['tracking', first, false]);
 });
 
+test('with several orders, Genie only asks about the ones that can still be cancelled', async t => {
+  let now = evening;
+  const { app } = await open(t, { clock: () => new Date(now) });
+  const { dishes } = await app.search();
+  const place = async (i: number) => {
+    await app.order(dishes[i]!.id, 1, { swap: true });
+    return (await app.place((await app.review()).review)).order;
+  };
+  const old = [await place(0), await place(1)];
+  now += 6 * 60_000;
+  // Both kitchens are cooking. There is nothing to choose and nothing to press.
+  const late = (await app.ask('cancel my order')).answer;
+  assert.match(late.says, /^The kitchens have already started on .+ and .+, so I can't cancel them any more\.$/);
+  assert.deepEqual([late.asks, late.lead, late.sure], [[], null, false]);
+  // Of three, one can still be cancelled. Genie asks whether they mean that one, and then whether to cancel it.
+  const fresh = await place(2);
+  const one = (await app.ask('cancel my order')).answer;
+  assert.match(one.says, /^It's too late to cancel .+ and .+\. Do you mean .+\?$/);
+  const name = dishes[2]!.name.replace(/ \([^)]*\)$/, '');
+  assert.ok(one.says.split('Do you mean')[1]!.includes(name));
+  assert.deepEqual([one.asks.length, one.lead, one.sure], [1, null, false]);
+  const sure = (await app.ask('yes')).answer;
+  assert.match(sure.says, /^Shall I cancel .+ for ₹\d+\?/);
+  assert.deepEqual([sure.lead, sure.order, sure.sure], ['tracking', fresh, true]);
+  assert.ok(sure.orders.every(o => o.status !== 'CANCELLED'), 'the first yes only says which one');
+  // Of four, two can be.
+  await app.ask('no');
+  await place(3);
+  const two = (await app.ask('cancel my order')).answer;
+  assert.match(two.says, /^You have 2 orders that I can still cancel: .+ and .+\. Which one should I cancel\?$/);
+  assert.equal(two.asks.length, 2);
+  await app.ask('no');
+  await app.ask('cancel my order');
+  const { orders } = (await app.ask(two.asks.find(label => label.startsWith(name))!)).answer;
+  assert.ok(orders.every(o => o.status !== 'CANCELLED'), 'choosing one is not a yes yet');
+  const done = (await app.ask('yes')).answer.orders;
+  assert.deepEqual(done.filter(o => o.status === 'CANCELLED').map(o => o.id), [fresh]);
+  assert.ok(old.every(id => done.find(o => o.id === id)!.status !== 'CANCELLED'));
+});
+
 test('a kitchen by name, a dish that fits nothing, more of the same, and two dishes at once', async t => {
   const { app } = await open(t);
   const place = (await app.ask('paneer from Tadka Cafe 73', { fresh: true })).answer;

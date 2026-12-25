@@ -1,7 +1,7 @@
 // What Genie says when something can't be done. One or two short sentences: what happened, and what to do next.
 type Said = [english: string, hinglish: string];
 const refusals: Record<string, Said> = {
-  DIET_CONFLICT: ["That dish isn't in your diet, so I haven't added it.", 'Yeh dish aapki diet mein nahi hai, isliye add nahi ki.'],
+  DIET_CONFLICT: ["That dish doesn't fit your diet, so I haven't added it.", 'Yeh dish aapki diet ke hisaab se nahi hai, isliye add nahi ki.'],
   ALLERGEN_CONFLICT: ["That dish has something you avoid, so I haven't added it.", 'Ismein kuch aisa hai jo aap avoid karte hain, isliye add nahi ki.'],
   MISSING_ALLERGEN_EVIDENCE: ["The labels here don't mention that allergy, so nobody can tell which dishes are safe for you.", 'Yahan ke labels us allergy ke baare mein kuch nahi batate, isliye koi dish safe nahi bata sakta.'],
   RESTAURANT_CLOSED: ['That kitchen is closed right now. Pick a dish from another one.', 'Woh kitchen abhi band hai. Kisi aur kitchen se chunein.'],

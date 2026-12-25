@@ -72,7 +72,7 @@ test('two things in one message: what is on the menu is shown, and the other one
   // Two of three are there, so they come as one order.
   answer = both('gulab jamun', 'rasmalai', 'pepsi');
   const sets = await h.web.say('a gulab jamun, a rasmalai and a pepsi');
-  assert.match(sets.message!, /^No open kitchen in Bengaluru has pepsi right now\. These come from one kitchen each\. Which set would you like\?$/);
+  assert.match(sets.message!, /^No open kitchen in Bengaluru has pepsi right now\. Each set comes from one kitchen\. Which one would you like\?$/);
   assert.ok(sets.choices.length && sets.choices.every(d => /Gulab Jamun.* \+ .*Rasmalai/.test(d.name)));
   // Something that isn't a dish of its own belongs to all of it.
   answer = find({ with: ['dosa'], rest: 'nothing with nuts' });
@@ -91,6 +91,11 @@ test('a wish read the other way round becomes a question, and both answers are b
   assert.deepEqual([asked.pending, asked.choices.length, asked.avoid], ['either', 0, []], 'nothing counts before they have answered');
   const chosen = await h.web.say('With dairy');
   assert.ok(chosen.choices.length === 6 && chosen.choices.every(d => d.allergens.includes('dairy')));
+  // Both answers use the customer's own word, whatever the labels say.
+  answer = find({ without: ['nuts'] });
+  assert.equal((await h.web.say('I would love something with nuts inside')).message, 'Did you mean with nuts or without nuts?');
+  const free = await h.web.say('Without nuts');
+  assert.ok(free.choices.length === 6 && !free.choices.some(d => d.allergens.includes('peanut') || d.allergens.includes('tree_nut')));
   // The model asks by itself when it can't tell.
   answer = { name: 'ask', args: { one: { with: ['paneer'] }, two: { with: ['spicy'] } } };
   const both = await h.web.say('hmm paneer or rather something hot');

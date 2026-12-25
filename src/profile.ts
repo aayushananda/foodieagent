@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import { city, coordinates } from './catalog.ts';
-import { normalize } from './units.ts';
+import { normalize, toPaise } from './units.ts';
 
 export const id = z.string().trim().min(1).max(128).regex(/^[^\0]+$/);
 export const inr = z.number().min(0).max(21_474_836.47).multipleOf(0.01);
@@ -24,8 +24,10 @@ export const signupRequest = profile.extend({
 export const updateRequest = profile.extend({ address, location: coordinates }).partial()
   .refine(value => Object.keys(value).length > 0);
 
+// Signing up on the web needs a budget. The highest one that an account can hold stands for no cap at all.
+const cap = z.int().nonnegative().nullable().transform(paise => (paise === toPaise(inr.maxValue!) ? null : paise));
 export const principalSchema = z.strictObject({
-  id: z.uuid(), diet, allergens: z.array(id), city, budget_paise: z.int().nonnegative().nullable(),
+  id: z.uuid(), diet, allergens: z.array(id), city, budget_paise: cap,
   address: address.nullable(), ...coordinates.shape, profile_revision: z.int().nonnegative(),
 });
 export type Principal = z.infer<typeof principalSchema>;

@@ -16,8 +16,8 @@ This is the log of the audit that began on 24 December 2026. It lists every bug 
 | A. Answers against the menu | Done. 34,350 answers compared: 19,402 wrong before, 0 now |
 | B. The tools, the way the judges use them | Done. Fifteen tasks in [tasks.test.ts](../test/tasks.test.ts) |
 | C. The screens, as a customer | Under way |
-| E. What is remembered | To do |
-| F. Every sentence | To do |
+| E. What is remembered | Done. Sixteen steps at all four sizes: nothing gets into the account without a yes |
+| F. Every sentence | Under way |
 
 "Before" is the version of 24 December, before the audit (`2fd37a7`).
 
@@ -305,6 +305,108 @@ Without the model, 86 of the 327 are still answered, because buttons, exact comm
 - **Cause:** only Genie's conversation keeps this list, and it heard about a change by hand with the next question.
 - **Fix:** the page tells Genie at once, through a new route that changes nothing else ([ask.ts](../src/table/ask.ts), `leaveOut`). A window that is behind can add something, but never take away an allergy that it hasn't heard of. A question that Genie asked before the change can't be answered with "yes" any more.
 
+### 40. "Which one should I cancel?", when it was too late for both (level 2)
+- **Did:** typed "cancel my order" with two orders that the kitchens were already cooking.
+- **Saw:** "You have 2 orders on the way: … Which one should I cancel?" After choosing one, that it was too late.
+- **Should see:** at once, that neither can be cancelled any more.
+- **Fix:** Genie looks first at which orders can still be cancelled ([orders.ts](../src/genie/orders.ts)). With one left it says which one is too late, and asks about the other.
+
+### 41. "Place order" on the bill of a kitchen that had closed (level 2)
+- **Did:** pressed "Place order" after the kitchen had closed.
+- **Saw:** the right words, "Sweet Corner 85 is closed right now. It opens at 10:00 am.", but below them still "Place order", which failed every time.
+- **Should see:** a button that says what it does.
+- **Fix:** a refused bill now has "Check again" and "Nothing was ordered." ([BillPaper.tsx](../web/src/table/parts/BillPaper.tsx)). Placing starts again with a new review.
+
+### 42. On a phone, one of two orders had no button (level 2)
+- **Did:** typed "cancel my order" on a phone, with two orders.
+- **Saw:** a button for one order. The other one was outside the page.
+- **Should see:** a button for each.
+- **Fix:** the buttons go on to the next line ([twiggy.css](../web/src/table/twiggy.css)).
+
+### 43. The old food under the new name (level 2)
+- **Did:** looked for something else on a slow connection.
+- **Saw:** the new names with the old pictures above them, until the new ones had loaded.
+- **Should see:** an empty tin until the right picture is there.
+- **Cause:** a tin kept its picture element and only changed its address. A browser shows the old picture until the new one has arrived.
+- **Fix:** a new dish gets a new picture element ([Dabba.tsx](../web/src/table/parts/Dabba.tsx)).
+
+### 44. "Add a limit" started everything over (level 2)
+- **Did:** looked for sushi on a small laptop, and pressed "Add a limit".
+- **Saw:** the opening. What they had looked for was gone.
+- **Should see:** the limits.
+- **Cause:** the leaf of the logo reaches down to that line when the heading is short, and it belonged to the button "Twiggy, start again".
+- **Fix:** only the word can be pressed, not the leaf.
+
+### 45. "Egg or no egg?" left out egg (level 2)
+- **Did:** opened Egg Fried Rice and asked "egg or no egg?"
+- **Saw:** "Here's what fits." Every dish with egg was closed from then on.
+- **Should see:** "Egg Fried Rice has egg on its label."
+- **Cause:** "no egg" counted as a wish, wherever it stood.
+- **Fix:** a question with both answers in it is a question ([heard.ts](../src/genie/heard.ts), [read.ts](../src/genie/read.ts)). "Egg hai ya nahi?" and "veg or non veg?" work in the same way.
+
+### 46. Two questions, one answer (level 2)
+- **Did:** asked "is the first one spicy and does it have dairy?"
+- **Saw:** "Gulab Jamun has dairy on its label." Nothing about the spice.
+- **Should see:** both answers.
+- **Cause:** a question could only have one subject. The rest was dropped without a word.
+- **Fix:** a question now holds everything they asked, and every part gets its sentence ([look.ts](../src/genie/look.ts)). This also works for "which of these are veg and have no dairy?" and "does my order have nuts, and when does it come?"
+
+### 47. "Yes, Fruit Custard is vegetarian" (level 1)
+- **Did:** asked "is it vegan?" about a dish with dairy.
+- **Saw:** "Yes, Fruit Custard is vegetarian."
+- **Should see:** "No, Fruit Custard has dairy on its label."
+- **Cause:** the menu has no mark for vegan, and the question was answered with the mark that comes nearest.
+- **Fix:** vegan means vegetarian with no dairy and no egg on the label. Genie says exactly that, and never more than the label does.
+
+### 48. "Add it" added another dish than the one Genie had named (level 1)
+- **Did:** asked "which of these is the cheapest non veg one?" Genie said Butter Chicken. They typed "add it".
+- **Saw:** Fruit Custard on the bill. It was the cheapest dish of all.
+- **Should see:** Butter Chicken on the bill.
+- **Cause:** the answer and "it" were worked out in two places, and only one of them knew about "non veg".
+- **Fix:** the answer itself says which dish it named, and "it" is always that one.
+
+### 49. The tiffin stood on "Cancel order" (level 2)
+- **Did:** placed an order on a small phone, 360 by 640.
+- **Saw:** the tiffin over "See the bill" and "Cancel order", and later over "Order again".
+- **Should see:** links that can be read and pressed.
+- **Fix:** on short phones the tiffin stands a little lower ([layout.ts](../web/src/table/lib/layout.ts)).
+
+### 50. The page went on offering a dish from a kitchen that had closed (level 2)
+- **Did:** pressed "Place order", read "Sweet Corner 85 is closed right now. It opens at 10:00 am.", and went back to the dish.
+- **Saw:** "Add ₹272", as if nothing had happened. "Show everything" said "All six fit. Rava Upma gets to you first, in 17 minutes."
+- **Should see:** that the kitchen is closed, on every page.
+- **Cause:** the page remembers searches for a minute and menus for five, and the answer to one request didn't touch what it remembered from others.
+- **Fix:** when the server says that a kitchen is closed, the page forgets what it had fetched before, tells the dish's page, and lays the table again ([actions.ts](../web/src/twiggy/actions.ts), `noteFor`).
+
+### 51. "Your saved cap of ₹2,14,74,836.47" (level 2)
+- **Did:** opened an account without a cap, and later typed "the price doesn't matter any more".
+- **Saw:** "Okay, any price up to your saved cap of ₹2,14,74,836.47."
+- **Should see:** the dishes, at any price.
+- **Cause:** an account on the web has to have a budget, so "no cap" is stored as the highest amount there is. The page knew that, and Genie didn't.
+- **Fix:** the highest amount counts as no cap wherever an account is read ([profile.ts](../src/profile.ts)).
+
+### 52. "I haven't done that yet", right after doing it (level 2)
+- **Did:** typed "actually, make it street food".
+- **Saw:** street food, and "You also said “make it street food”. I haven't done that yet."
+- **Should see:** street food.
+- **Cause:** "make it" was only known from "make it two", which changes the bill.
+- **Fix:** without a number, "make it" belongs to the wish ([finding.ts](../src/genie/finding.ts)).
+
+### 53. "Is 4 the number of portions?" (level 2)
+- **Did:** asked for "something rated 4.5 or higher".
+- **Saw:** the right dishes, and that question.
+- **Should see:** the right dishes.
+- **Cause:** 4.5 was read as a 4 and a 5.
+- **Fix:** a number with a decimal point never counts portions ([change.ts](../src/genie/change.ts)).
+
+The dishes were right in all of these, so the tests of the 327 requests had passed. They now also fail when Genie asks about something, or puts something aside, that was in the request.
+
+### 54. "More dishes" lay under "Ask" on phones (level 2)
+- **Did:** asked for the best rated mild dish under ₹400, within 45 minutes, without dairy, gluten or peanut, on a phone.
+- **Saw:** Genie's words took three lines and pushed the links down, under the button. A press on "Steps" asked instead. The dishes were as small as a coin.
+- **Should see:** links that can be pressed, and food that can be recognised.
+- **Fix:** three lines get their own room, and a wish of four lines is set a little smaller ([layout.ts](../web/src/table/lib/layout.ts)).
+
 ### Smaller ones
 
 | Did | Saw | Now | Level |
@@ -347,3 +449,17 @@ Without the model, 86 of the 327 are still answered, because buttons, exact comm
 | Read a sentence about a dish named after a place | "hyderabadi chicken biryani" | "Hyderabadi chicken biryani" | 3 |
 | Chose another city with a dish on the bill | "Move without it" and "OK" | "Move without it" and "Stay here" | 3 |
 | Looked at long names on a phone | "Hyderabadi Chicken Biryan…" | The whole name, without "(Large)" | 3 |
+| "How much time will it take?" | "Gulab Jamun costs ₹186." | The minutes | 2 |
+| "Is this good for kids?" | The rating | The menu doesn't say, and what it can do instead | 2 |
+| "How much is my order?" | "I can only help with food and your orders." | The total and the time | 2 |
+| "Is my order veg?" | A search for vegetarian dishes | Yes or no, about the dishes on the bill | 2 |
+| "Which of these are Chinese or sweet?" | "None of these is Chinese food and sweet." | The names of those that are either | 2 |
+| "Which of these are spicy?" | Six numbers | The names of the spicy ones | 3 |
+| Pressed "Always avoid …" | The dishes swapped their places | They stay where they are | 3 |
+| Looked beside the bill right after ordering | Words that didn't fit any more | The words from before, until the bill has gone | 3 |
+| Opened My limits on a phone, after naming limits in the chat | The pencil lay over the last "Remove" | It lies below | 3 |
+| Pressed one of Genie's answers next to the bill | The dish beside the bill turned into another one in plain sight | It slides away, and the new ones come in under their lids | 3 |
+| Chose another city with a dish on the bill, on a phone | The note was a column of six short lines | Two lines, and the buttons below | 3 |
+| Asked for sushi while every kitchen was closed | Four sentences | Two: "Every kitchen in Pune is closed until 10:00 am, and none of them has sushi. Would you like …?" | 3 |
+| Typed only "peanuts?" | "With peanuts" and "Without peanut" | "With peanuts" and "Without peanuts" | 3 |
+| Avoided meat, and looked at fish | "Has meat" on the lid | "Meat or fish" | 3 |

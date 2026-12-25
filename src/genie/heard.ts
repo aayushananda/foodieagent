@@ -23,8 +23,8 @@ const sorts = new Map(([
   ['eta_minutes', true, 'slow,slowest'],
   ['dish_rating', true, 'best,top rated,best rated,highest rated,well rated,high rated,highly rated,top,sabse accha,sabse achha,sabse acchi,sabse achhi,sabse badhiya'],
   ['dish_rating', false, 'worst,worst rated,lowest rated'],
-  ['spice_level', false, 'least spicy,mildest,milder,less spicy,kam teekha,kam teekhi,kam teekhe,kam tikha,kam mirch,kam spicy,sabse kam teekha,sabse kam spicy'],
-  ['spice_level', true, 'spicier,spiciest,most spicy,hottest,sabse teekha,sabse tikha,sabse spicy,zyada teekha,zyada spicy'],
+  ['spice_level', false, 'least spicy,least spice,mildest,milder,less spicy,kam teekha,kam teekhi,kam teekhe,kam tikha,kam mirch,kam spicy,sabse kam teekha,sabse kam spicy'],
+  ['spice_level', true, 'spicier,spiciest,most spicy,most spice,hottest,sabse teekha,sabse tikha,sabse spicy,zyada teekha,zyada spicy'],
   ['distance_km', false, 'near,nearest,nearby,closest,close by,nazdeek,sabse paas'], ['distance_km', true, 'farthest,furthest'],
 ] satisfies [Field, boolean, string][]).flatMap(([by, down, words]) => words.split(',').map(word => [word, { by, down }] as const)));
 
@@ -55,10 +55,12 @@ const badForMe = (text: string) => text
   .replace(/\b(?:koi |no )?(?:problems?|dikkat|takleef|issues?|trouble)(?: nahi(?:n)?)\b|\bno (?:problems?|issues?|trouble)(?: (?:with|for me))?\b/g, ' chalega ')
   .replace(/\b(?:trouble|problems?|issues?|difficulty|reactions?|react|sensitive|sensitivity) (?:with|to)\b|\bcan(?:'?t|not) (?:digest|handle|tolerate|stand|eat|have|drink|take|touch)\b/g, ' avoid ')
   .replace(/\b(?:makes? me (?:sick|ill|unwell)|gives? me (?:a |an )?(?:rash|hives|cramps|gas|acidity|headaches?|reaction|allergy)|upsets? (?:me|my \w+)|(?:does|do)(?:n'?t| not) (?:suit|agree with) (?:me|my \w+)|(?:se )?(?:problem|dikkat|takleef|reaction) (?:hai|hoti|hota|ho jat[aei])|suit nahi(?:n)?(?: kart[aei])?)\b/g, ' free ');
+/** "Egg or no egg" and "with or without egg" leave nothing out. */
+const eitherWay = (text: string) => text.replace(/\b(\w+) (?:or|ya) (?:no|not|without|bina) (?:any )?\1\b|\bwith or without (?:any )?\w+\b|\bwith (\w+) or without(?: (?:it|\2))?\b/g, ' , ');
 const kindOf = (term: Term) => term.sort ? 'sort' : term.meaning!.is;
 /** The words of the menu in a message, in the order in which they were said. */
 export function termsIn(raw: string): Term[] {
-  const text = badForMe(withoutKitchens(raw).toLowerCase().normalize('NFKC').replace(/[’‘`´]/g, "'")).replace(notAllergic, ' have ').replace(/n't\b/g, 'nt').replace(/\bnon[ -]?veg/g, 'nonveg');
+  const text = badForMe(eitherWay(withoutKitchens(raw).toLowerCase().normalize('NFKC').replace(/[’‘`´]/g, "'"))).replace(notAllergic, ' have ').replace(/n't\b/g, 'nt').replace(/\bnon[ -]?veg/g, 'nonveg');
   const tokens = text.split(/([,;.!?:|]+|\s[-–]\s)/).flatMap((part, i) => (i % 2 ? [','] : plainWords(part).replace(names, name => name.replaceAll(' ', '_')).split(' ').filter(Boolean)));
   const found: (Term & { from: number; to: number })[] = [];
   for (let i = 0; i < tokens.length;) {

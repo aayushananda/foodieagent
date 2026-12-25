@@ -44,7 +44,7 @@ export function asksFor(raw: string, what: keyof typeof verbs): boolean {
 const more: Record<string, number> = { couple: 2, pair: 2, both: 2, dono: 2, eleven: 11, twelve: 12, dozen: 12, fifteen: 15, twenty: 20 };
 /** How many portions they say. Prices, minutes and places on the table are other numbers. */
 export function countsIn(raw: string): number[] {
-  const text = tidy(raw).replace(/(?<=\d),(?=\d{3}\b)/g, '').replace(/(?:₹|\brs\.?|\binr)\s*[\d,.]+|\b[\d,.]+\s*(?:rs|rupees?|rupaye|min\w*|km|stars?)\b/g, ' ').replace(/(?:\b(?:option|choice|number|no\.?|item|dish|line)\s*#?\s*|#)\d+/g, ' ')
+  const text = tidy(raw).replace(/(?<=\d),(?=\d{3}\b)/g, '').replace(/\b\d+\.\d+/g, ' ').replace(/(?:₹|\brs\.?|\binr)\s*[\d,.]+|\b[\d,.]+\s*(?:rs|rupees?|rupaye|min\w*|km|stars?)\b/g, ' ').replace(/(?:\b(?:option|choice|number|no\.?|item|dish|line)\s*#?\s*|#)\d+/g, ' ')
     // "Kar do" and "do you have" are no two, and neither is "give me the second one" a one.
     .replace(/\bdo (?=you|we|i|they|it|not|the|these|those|this|that|any)\b/g, ' ')
     .replace(/\b(kar|de|daal|dal|hata|bana|laga|dikha|mangwa|manga|badha|ghata|nikaal|nikal|jod|bata|rakh|badal) do\b/g, '$1').replace(/\b(the|this|that|first|second|third|fourth|fifth|sixth|last|which|other|another|\w+(?:est|y)) one\b/g, '$1');

@@ -124,7 +124,7 @@ export const tools = {
     inputSchema: searchInput, outputSchema: searchOutput,
   },
   get_menu: {
-    description: 'List the full menu with dish IDs, restrictions and eligibility for one portion. Never order an ineligible item.',
+    description: 'List the full menu with dish IDs, for one portion each. issues says what stands between this customer and a dish. Never order a dish that has any.',
     inputSchema: z.strictObject({ restaurant_id: id }), outputSchema: menuOutput,
   },
   add_to_cart: {

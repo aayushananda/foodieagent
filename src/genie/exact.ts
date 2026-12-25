@@ -109,7 +109,7 @@ const review = /^(?:(?:can|could|will) (?:you|i) |please )?(?:place|confirm|subm
 const doubtful = /^(?:(?:oh |but |hmm )?(?:really|(?:are )?you sure|is (?:it|that|this) (?:right|correct|true|so)|is that all|sach(?: mein| me)?|pakka|sahi hai kya))$/;
 const track = /^(?:please )?(?:track|list|check|where(?:'s| is| are)|(?:what's |what is |check )?(?:the )?status of|show(?: me)?|see|when (?:will|is|does)) (?:my |the |our |both |all |all my )?(?:orders?|food|deliver(?:y|ies))(?: (?:arrive|come|coming|arriving|get here))?$|^track(?: it| both)?$|^(?:my )?orders?(?: status)?$|^(?:mera |mere |meri |dono |sab |saare |sabhi )*(?:orders?|khana|delivery) (?:(?:kahan?|kidhar|kab)(?: (?:hai|hain|pahuncha|tak aa?ya|aayega|aa raha hai|tak pahunchega|pahunchega))?|(?:ka status )?(?:dikhao|dikha do|batao|bata do|kya hai))$/;
 /** "What's in my cart?" */
-const contents = /^what(?:'s| is|s)? (?:in|on) (?:my |the )?(?:cart|basket|bill|order)$|^(?:mere |mera )?(?:order|cart|bill|basket) (?:mein|me) kya(?: kya)? (?:hai|hain)$/;
+const contents = /^what(?:'s| is|s)? (?:in|on) (?:my |the )?(?:cart|basket|bill|order)$|^(?:how much is|what(?:'s| is|s)|what does) (?:my |the )?(?:whole )?(?:(?:cart|basket|bill|order)(?: (?:total|cost|come to))?|total)$|^(?:mer[ae] )?(?:order|cart|bill|basket|total) (?:kitn[aei](?: ka| ki)?) (?:hai|hua|hoga)$|^(?:mere |mera )?(?:order|cart|bill|basket) (?:mein|me) kya(?: kya)? (?:hai|hain)$/;
 const cancel = /^cancel(?: (?:my|the|this|last))? order$|^cancel (?:it|that|this|order [\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12})$|^cancel$|^(?:mera )?order (?:cancel|radd) (?:karo|kar do|kardo)$/;
 const units = `(${count.slice(1, -1)})`;
 const set = [new RegExp(`^(?:make|change|set) (?:it|that|them|this)(?: to)? ${units}(?: portions?| plates?)?$`), new RegExp(`^(?:(?:isko|ise|usko) )?${units} (?:kar do|kardo|karo)$`)];
@@ -186,12 +186,14 @@ export function certainly(raw: string, previous: State, rules: { affirmative: bo
     const named = pending.orders.filter(({ label }) => { const own = plainWords(label).split(' '); return words.length && words.every(word => own.includes(word)); });
     const [order, second] = named.length ? named : spot && !others.length && text.split(' ').length <= 5 ? [pending.orders[spot - 1]!] : [];
     if (order && !second) return { by: 'order', id: order.id };
+    // "Do you mean this one?" That is still no yes to cancelling it.
+    if (pending.orders.length === 1 && willing.test(text)) return { by: 'order', id: pending.orders[0]!.id };
   }
   if (rules.clear) return { by: 'forget' };
   const offer = pending && ['widen', 'instead', 'add', 'switch'].includes(pending.kind);
   const question = questionIn(raw) ?? (pending?.kind === 'about' && onlyPoints(raw) ? pending.question : null);
-  // "Which of these is the cheapest without dairy?" is more than a question about a label. To compare two labels is to read both.
-  if (question && !termsIn(raw).some(term => term.sort) && !/\b(?:better|than|except)\b/.test(text) && (question.about.includes('label') || !/\b(?:compare|difference|vs|versus|between)\b/.test(text))) return { by: 'question', question };
+  // "What is the cheapest without dairy?" is more than a question about a label. To compare two labels is to read both.
+  if (question && (question.sort || !termsIn(raw).some(term => term.sort)) && !/\b(?:better|than|except)\b/.test(text) && (question.about.includes('label') || !/\b(?:compare|difference|vs|versus|between)\b/.test(text))) return { by: 'question', question };
   const sure = sureOf(raw, !!offer);
   if (sure) return { by: 'sure', sure };
   if (rules.affirmative || rules.approved || rules.saveLabels) return { by: 'yes' };

@@ -97,11 +97,11 @@ export async function updateProfile(db: Pool, owner: string, input: z.infer<type
     const moved = city !== previous.city;
     const position = input.location ?? (moved || input.address !== undefined ? centers[city] : previous);
     const { rows } = await client.query(`
-      UPDATE principals SET diet=$2, allergens=$3, city=$4, budget_paise=$5,
+      UPDATE principals SET diet=$2, allergens=$3, city=$4, budget_paise=COALESCE($5,budget_paise),
       address=$6, lat=$7, lng=$8, profile_revision=profile_revision+1 WHERE id=$1
       RETURNING ${profileColumns}`, [
       owner, input.diet ?? previous.diet, input.allergens ? normalizeAllergens(input.allergens) : previous.allergens,
-      city, input.budget === undefined ? previous.budget_paise : toPaise(input.budget),
+      city, input.budget === undefined ? null : toPaise(input.budget),
       input.address ?? (moved ? null : previous.address), position.lat, position.lng,
     ]);
     return publicProfile(principalSchema.parse(rows[0]));

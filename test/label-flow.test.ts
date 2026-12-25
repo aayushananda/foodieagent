@@ -80,7 +80,7 @@ test('the labels stand for what is on the screen, in screen order, and no real h
   assert.match(added.message!, /^Which one do you mean: Soup 2 or Soup 3\?$/);
   assert.equal((await say('Add it', talk, screen)).cart.lines[0]?.name, 'Soup 2');
   const modified = await say('Set the quantity to two', change('set', { line: 'B1', count: 2 }));
-  assert.deepEqual([modified.cart.total, modified.message], [270, "That would make ₹540, which is ₹40 over your limit. I haven't changed your order. Shall I look for something cheaper?"]);
+  assert.deepEqual([modified.cart.total, modified.message], [270, "That would make ₹540, which is ₹40 over your limit, so I haven't changed your order. Shall I look for something cheaper?"]);
   assert.equal((await say('Take the soup out again please', change('remove', { line: 'B1' }))).cart.lines.length, 0);
   const fifth = await say('The fifth one', talk, screen);
   assert.equal(fifth.cart.lines[0]?.name, 'Steamed Idli');

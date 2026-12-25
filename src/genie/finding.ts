@@ -1,6 +1,7 @@
 import type { SearchInput } from '../contract.ts';
 import { onTheMenu, plainWords } from '../names.ts';
 import { isKitchen, meaningOf, onScreen, present, sameKitchen, settled } from '../wants.ts';
+import { join } from '../why.ts';
 import { capital, heading, inOneLine, inside } from '../wording.ts';
 import { anyOfThese, doubts, exactly, minus, plus, theirKitchens, type Doubt } from './check.ts';
 import { anyKitchen, termsIn } from './heard.ts';
@@ -63,7 +64,11 @@ export const doesNotMatter = "Doesn't matter";
 export function apart(one: Pick<Asked, 'search' | 'parts'>, two: Pick<Asked, 'search' | 'parts'>): [string, string] {
   const [a, b] = [groupsOf(one), groupsOf(two)];
   const only = (some: string[], others: string[]) => capital(some.filter(group => !others.includes(group)).join(', '));
-  return [only(a, b) || doesNotMatter, only(b, a) || doesNotMatter];
+  const [here, there] = [only(a, b) || doesNotMatter, only(b, a) || doesNotMatter];
+  // "With nuts" goes with "Without nuts", and not with the names on the labels.
+  const [, thing = ''] = here.match(/^With (\w+)$/) ?? [];
+  const m = meaningOf(thing);
+  return [here, m.is === 'allergen' && there === 'Without ' + join(m.labels.map(label => label.replaceAll('_', ' ')), 'or') ? 'Without ' + thing : there];
 }
 
 export type Either = { asks: string; options: Option[] };
@@ -139,7 +144,7 @@ export function instead(silent: string[], { search, parts, kept }: Asked, avoid:
   return one('Best rated first', { sort_by: 'dish_rating', sort_order: 'desc' }, hi ? 'Sabse achhi rating wali dishes dikhaun?' : 'Shall I show you the best rated dishes?');
 }
 
-const starts = { find: /^(?:show|find|search|suggest|recommend|dikha\w*|dhoond\w*|give me something|i (?:also )?want something)\b/, change: /^(?:add|remove|delete|swap|replace|cancel|empty|make it|hata\w*|daal\w*|nikaal\w*)\b/ };
+const starts = { find: /^(?:show|find|search|suggest|recommend|dikha\w*|dhoond\w*|give me something|i (?:also )?want something)\b/, change: /^(?:add|remove|delete|swap|replace|cancel|empty|make it (?=\d|one\b|two|three|four|five|six|seven|eight|nine|ten|double|triple)|hata\w*|daal\w*|nikaal\w*)\b/ };
 /** The part of a message that is a thing of its own and hasn't been done yet. `found` has what was looked for: adding that comes next anyway. */
 export function leftOver(text: string, did: 'find' | 'look' | 'change', found: string[] = []): string | undefined {
   const parts = tidy(text).replace(/[.!?]+$/, '').split(/\s*(?:[,;.]|\b(?:and then|and also|then|and|also|phir|aur phir|aur|plus)\b)\s*/).filter(Boolean);

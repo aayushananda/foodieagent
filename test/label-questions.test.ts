@@ -13,7 +13,7 @@ async function table(t: TestContext, mode: keyof typeof modes, more: { limits?: 
   const { app, db } = await open(t, { provider, ...(more.profile && { profile: more.profile }) });
   const limits = { ...nothing, ...more.limits };
   // Six different dishes that everybody can look up.
-  const { rows } = await db.query<{ id: string; name: string }>(`SELECT DISTINCT ON (k.kind) d.id, d.name FROM unnest(ARRAY['Gulab Jamun','Peanut Chikki','Fruit Custard','Jeera Rice','Egg Fried Rice','Butter Chicken'])
+  const { rows } = await db.query<{ id: string; name: string; price: number }>(`SELECT DISTINCT ON (k.kind) d.id, d.name, d.price_paise / 100 AS price FROM unnest(ARRAY['Gulab Jamun','Peanut Chikki','Fruit Custard','Jeera Rice','Egg Fried Rice','Butter Chicken'])
     WITH ORDINALITY AS k(kind, at) JOIN dishes d ON d.name LIKE k.kind || '%' JOIN restaurants r ON r.id=d.restaurant_id AND r.city='Bengaluru' AND r.is_open AND r.open_hours='10:00-23:00' ORDER BY k.kind, d.id`);
   const order = ['Gulab Jamun', 'Peanut Chikki', 'Fruit Custard', 'Jeera Rice', 'Egg Fried Rice', 'Butter Chicken'];
   const dishes = order.map(kind => rows.find(d => d.name.startsWith(kind))!);
@@ -51,6 +51,42 @@ for (const mode of ['a model', 'no model'] as const) test(`a question about a la
   const { says, limits } = (await app.ask('is the second one safe for a peanut allergy?', on)).answer;
   assert.match(says, /^Peanut Chikki.* has peanut on its label\. It isn't for you\. I'll leave out peanut in this chat\./);
   assert.deepEqual(limits.avoid, ['peanut']);
+  assert.equal(asked(), 0);
+});
+
+for (const mode of ['a model', 'no model'] as const) test(`a question that asks several things gets all the answers, with ${mode}`, async t => {
+  const { app, dishes, on, asked } = await table(t, mode);
+  const price = (i: number) => '₹' + dishes[i]!.price;
+  const questions: [string, RegExp, number?][] = [
+    ['is the first one spicy and does it have dairy?', /^Gulab Jamun.* has dairy on its label\. It isn't spicy at all, \d out of 5\.$/],
+    ['how much is the second one and does it have nuts?', new RegExp(`^Peanut Chikki.* has peanut on its label\\. It costs ${price(1)}\\.$`)],
+    ['is the first one veg and under 50?', new RegExp(`^Gulab Jamun is vegetarian\\. It costs ${price(0)}, so it isn't under ₹50\\.$`)],
+    ['which of these are veg and have no dairy?', /^Peanut Chikki and Jeera Rice are vegetarian with no dairy on the label\. The others aren't\.$/],
+    ['which of these are vegetarian or have egg?', /^Gulab Jamun, .+ and Egg Fried Rice are vegetarian or with egg on the label\. The other one isn't\.$/],
+    ['which of these are spicy?', /^(?:None of these is spicy\. The closest is|.+ spicy\.)/],
+    ['which of these is the cheapest without dairy?', /^The cheapest with no dairy on the label is (?:Peanut Chikki|Jeera Rice|Egg Fried Rice)/],
+    // The label tells what is in a dish that is marked vegetarian.
+    ['is it vegan?', /^No, Fruit Custard.* has dairy on its label\.$/, 2], ['is it vegan?', /^Jeera Rice is vegetarian, with no dairy or egg on its label\.$/, 3], ['kya yeh vegan hai?', /^Nahi, Fruit Custard ke label par dairy hai\.$/, 2],
+    ['which of these are vegan?', /^Peanut Chikki and Jeera Rice are vegetarian with no dairy or egg on the label\. The others aren't\.$/],
+    // These have both answers in them. Nothing is left out from now on.
+    ['egg or no egg?', /^Egg Fried Rice.* has egg on its label\.$/, 4], ['egg hai ya nahi?', /^Jeera Rice ke label par egg nahi hai\.$/, 3], ['veg or non veg?', /^Butter Chicken isn't vegetarian\. It has meat or fish\.$/, 5], ['spicy or mild?', /^Gulab Jamun isn't spicy at all, \d out of 5\.$/, 0],
+  ];
+  for (const [text, want, opened] of questions) {
+    const { answer } = await app.ask(text, { ...on, ...(opened !== undefined && { openDishId: dishes[opened]!.id }) });
+    assert.match(answer.says, want, text);
+    assert.deepEqual([answer.lead, answer.failure, answer.cart.lines, answer.limits], [null, null, [], nothing], text);
+  }
+  // "Add it" is the dish that the answer named, and not the cheapest of all.
+  const { says } = (await app.ask('which of these has egg and is the cheapest?', on)).answer;
+  assert.match(says, /^The cheapest with egg on the label is Egg Fried Rice/);
+  assert.deepEqual((await app.ask('add it', on)).answer.cart.lines.map(l => l.dish.id), [dishes[4]!.id]);
+  // And the same about what they are ordering.
+  const [cart, late] = [(await app.ask('does my order have egg, and how much is it?', on)).answer.says, (await app.ask('is my order vegan?', on)).answer.says];
+  assert.match(cart, /^Egg Fried Rice.* has egg on its label\. The whole order comes to ₹\d+ and takes about \d+ minutes\.$/);
+  assert.match(late, /^No, Egg Fried Rice has egg but no meat\.$/);
+  const { review } = await app.review();
+  await app.place(review);
+  assert.match((await app.ask('does my order have egg, and when does it come?', on)).answer.says, /^Egg Fried Rice.* has egg on its label\. Egg Fried Rice.* with the kitchen\. It should arrive around/);
   assert.equal(asked(), 0);
 });
 

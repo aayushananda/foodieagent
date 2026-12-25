@@ -113,10 +113,10 @@ export function doubts(text: string, search: SearchInput, parts?: Requirement[],
 /** What a question asks about, when it says so in plain words. */
 const topics: [About, RegExp][] = [
   ['km', /\bhow far\b|\bdistance\b|\bfar (?:away|is|from)\b|\bkitn[aei] door\b|\bdoori\b/],
-  ['minutes', /\bhow (?:long|soon|quickly|many minutes)\b|\bdelivery time\b|\bkitn[aei] (?:der|time|samay|waqt|minute|min)\b|\bkab (?:tak )?(?:aa|mil|pahun)\w*/],
+  ['minutes', /\bhow (?:long|soon|quickly|many minutes)\b(?!.*\bopen\b)|\bdelivery time\b|\bkitn[aei] (?:der|time|samay|waqt|minute|min)\b|\bkab (?:tak )?(?:aa|mil|pahun)\w*/],
   ['price', /\b(?:price|cost|costs|daam)\b|\bhow much\b(?! (?:time|longer|spic))|\bkitne (?:ka|ki|ke|rupaye|paise)\b/],
   ['rating', /\b(?:rating|rated|stars?)\b/], ['spice', /\bhow (?:spicy|hot)\b|\bspice level\b|\bkitn[aei] (?:teekh|tikh|spicy|mirch)\w*/],
-  ['hours', /\bopening (?:hours|times?)\b|\bwhen (?:do|does|will|is) .*\b(?:open|close)\b|\bkab (?:khul|band)\w*/],
+  ['hours', /\bopening (?:hours|times?)\b|\bhow (?:long|late) .*\bopen\b|\bwhen (?:do|does|will|is) .*\b(?:open|close)\b|\bkab (?:khul|band)\w*/],
 ];
 /** A question the way they asked it. A model may have heard a price in "kitna door hai?", or have left out the hour. */
 export function asAsked(text: string, plan: Look): Look {
@@ -125,7 +125,10 @@ export function asAsked(text: string, plan: Look): Look {
   const time = plan.open_at === undefined && opens.test(plain) ? hourIn(plain) : null;
   const plainly = plan.about.length > 0 || (!plan.test && !plan.sort);
   const other = named.length > 0 && plainly && !plan.about.some(topic => named.includes(topic) || (topic === 'kitchen_rating' && named.includes('rating')));
-  return { ...plan, ...(other && { about: named }), ...(time && { open_at: time }) };
+  // "Which is the cheapest, and how far is it?" is two questions.
+  const same: Partial<Record<About, About>> = { rating: 'kitchen_rating', price: 'total' };
+  const missing = named.filter(topic => !plan.about.includes(topic) && !plan.about.includes(same[topic]!) && !(plan.sort && fieldOf[topic as keyof typeof fieldOf] === plan.sort.by));
+  return { ...plan, ...(other ? { about: named } : missing.length > 0 && { about: [...plan.about, ...missing] }), ...(time && { open_at: time }) };
 }
 
 /** "Under 300" leaves out exactly ₹300, and "up to 300" doesn't. Their own words say which one it is. */

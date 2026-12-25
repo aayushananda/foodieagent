@@ -10,7 +10,7 @@ import { heat, superlative } from '../wording.ts';
 import { actionPolicy, approval, consents, unverified } from './actions.ts';
 import { sets } from './baskets.ts';
 import { asksFor, countsIn, sides, which, type Which } from './change.ts';
-import { asAsked, backed, doubts, minus, plus } from './check.ts';
+import { anyOfThese, asAsked, backed, doubts, minus, plus } from './check.ts';
 import { Gateway, type Progress, type Hooks } from './client.ts';
 import { certainly, type Certain, type Sure } from './exact.ts';
 import { apartFrom, either, inTheirWords, instead, leftOver, ownPart, realKitchens, titleOf, together, type Asked, type Either } from './finding.ts';
@@ -306,7 +306,7 @@ export class Controller {
         next.choices = found.slice(offset, offset + page);
         next.nextOffset = offset + page < found.length ? offset + page : null;
         if (nothing) return explain(nothing);
-        return pick('These come from one kitchen each. Which set would you like?', 'Har set ek hi kitchen se hai. Kaunsa chahiye?');
+        return pick('Each set comes from one kitchen. Which one would you like?', 'Har set ek hi kitchen se hai. Kaunsa chahiye?');
       }
       const result = await api.call('search_restaurants', { ...filters, limit: page, ...(offset && { offset }) }, { bound: binding(cart), rankByDish: true, ...(hi && { hi }), ...(cart.lines.length && { besides: cart.lines.map(line => line.dish_id) }) });
       if (misfits(result.matches, filters, user).length) throw new Problem('UNPROVEN', 'The dishes do not match the search.');
@@ -595,7 +595,7 @@ export class Controller {
       if (!cart.lines.length) return pick('Your order is empty. What would you like to eat?', 'Aapka order khaali hai. Kya khana hai?');
       const hint = cart.lines[spot(plan.line, 'B') ?? -1];
       const meant: Which<Cart['lines'][number]> = words ? which(words, cart.lines, { focus: next.focus }) : { among: [] };
-      if (meant.nowhere) return pick(`Your order has ${cart.lines.length === 1 ? 'only one line' : `only ${cart.lines.length} lines`}: ${join(cart.lines.map(l => short(l.dish_name)))}.`, `Aapke order mein sirf ${join(cart.lines.map(l => short(l.dish_name)), 'aur')} hai.`);
+      if (meant.nowhere) return pick(`Your order has ${cart.lines.length === 1 ? 'only one dish' : `only ${cart.lines.length} dishes`}: ${join(cart.lines.map(l => short(l.dish_name)))}.`, `Aapke order mein sirf ${join(cart.lines.map(l => short(l.dish_name)), 'aur')} hai.`);
       if (meant.word) return pick(`There's no ${meant.word} on your order. It has ${join([...new Set(cart.lines.map(l => short(l.dish_name)))])}.`, `Aapke order mein ${meant.word} nahi hai. Usmein ${join([...new Set(cart.lines.map(l => short(l.dish_name)))], 'aur')} hai.`);
       const one = meant.one ?? (cart.lines.length === 1 ? cart.lines[0] : undefined);
       if (!one || (hint && hint !== one)) return pick(`Which one do you mean: ${join(cart.lines.map(l => short(l.dish_name)), 'or')}?`, `Kaunsi: ${join(cart.lines.map(l => short(l.dish_name)), 'ya')}?`);
@@ -670,7 +670,7 @@ export class Controller {
           // It isn't on the table, so it has to be looked for first. "Something cheaper" is cheaper than what they have.
           if (terms.length && (meant.word || something || !choices.length)) {
             const mild = terms.find(term => term.sort?.by === 'spice_level' && !term.sort.down);
-            if (line?.spice_level === 0 && mild) return pick(`${short(line.dish_name)} isn't spicy at all already.`, `${short(line.dish_name)} mein mirch hai hi nahi.`);
+            if (line?.spice_level === 0 && mild) return pick(`${short(line.dish_name)} isn't spicy at all.`, `${short(line.dish_name)} mein mirch hai hi nahi.`);
             const search = terms.reduce((all, term) => (line && term.sort ? settled({ ...all, ...than(line, term.sort) }) : plus(all, term)), {} as SearchInput);
             const says = await show(together({ search, free: [] }, avoid(), next.kept));
             if (next.choices?.length && !next.pending) waits();
@@ -740,7 +740,7 @@ export class Controller {
         cart = await api.call('view_cart');
         next.bound = binding(cart);
         next.choices = choices;
-        return pick(`Done. ${join(spoken(labels))} is saved in My limits now.`, `Ho gaya. ${join(spoken(labels), 'aur')} My limits mein save hai.`);
+        return pick(`Saved in My limits: no ${join(spoken(labels), 'or')}.`, `Theek hai, ${join(spoken(labels), 'aur')} My limits mein save hai. Aage se nahi dikhaunga.`);
       }
       note({ kind: 'confirm' });
       if (waiting?.kind === 'cheaper') {
@@ -792,7 +792,8 @@ export class Controller {
     const inquiry = (plan: Extract<Plan, { do: 'look' }>): Inquiry => {
       const terms = termsIn(text);
       const sort = plan.sort ?? terms.find(term => term.sort)?.sort ?? null;
-      return { ...asAsked(text, plan), sort };
+      const asked = asAsked(text, plan);
+      return { ...asked, test: asked.test && anyOfThese(text, asked.test), sort };
     };
     /** Nobody could tell what they meant. A question about what they did say helps more than an apology. */
     const lost = (): string => {
@@ -843,7 +844,7 @@ export class Controller {
         case 'forget': next.allergic = undefined; return pick("Okay, I've forgotten the allergies from this chat. The ones in My limits still count.", 'Theek hai, is chat ki allergies bhool gaya. My limits wali abhi bhi lagu hain.');
         case 'fresh':
           Object.assign(next, { filters: filters = present({ exclude_allergens: filters.exclude_allergens }), parts: undefined, kept: {}, eggOnly: undefined, turned: 'fresh' });
-          return pick("Let's start over. What would you like to eat? I still leave out what you avoid.", 'Shuru se dekhte hain. Kya khana hai? Jo aap avoid karte hain, woh nahi dikhaunga.');
+          return pick("Let's start over, still without what you avoid. What would you like to eat?", 'Shuru se dekhte hain. Kya khana hai? Jo aap avoid karte hain, woh nahi dikhaunga.');
         case 'question': return answer(certain.question);
         case 'sure': return act(certain.sure);
         case 'yes': return agreed();
@@ -926,7 +927,7 @@ export class Controller {
           if (code === 'REQUEST_LIMIT') break;
         }
       }
-      if (reason === 'NOT_A_CHANGE') { next.choices = choices; return pick("I haven't changed anything. What would you like me to do instead?", 'Maine kuch nahi badla. Toh kya karun?'); }
+      if (reason === 'NOT_A_CHANGE') { next.choices = choices; return pick("I'm not sure what you mean, so I haven't changed anything. Please say it another way.", 'Main theek se samjha nahi, isliye kuch nahi badla. Doosre shabdon mein batayein.'); }
       return lost();
     };
 
@@ -950,8 +951,8 @@ export class Controller {
         const over = Math.round((amount - cap(saved, filters)) * 100) / 100;
         api.evidence.add(amount, over);
         next.pending = { kind: 'cheaper', quantity: requested };
-        next.message = pick(`That would make ${rupees(amount)}, which is ${rupees(over)} over your limit. I haven't changed your order. Shall I look for something cheaper?`,
-          `Total ${rupees(amount)} hoga, aapki limit se ${rupees(over)} zyada. Order nahi badla. Kuch sasta dhoondun?`);
+        next.message = pick(`That would make ${rupees(amount)}, which is ${rupees(over)} over your limit, so I haven't changed your order. Shall I look for something cheaper?`,
+          `Total ${rupees(amount)} hoga, aapki limit se ${rupees(over)} zyada, isliye order nahi badla. Kuch sasta dhoondun?`);
       } else {
         next.message = edited ? pick('Your order has changed, but I couldn\'t show you the total. Say “checkout” to see it.', 'Order badal gaya hai, par total nahi dikha saka. Dekhne ke liye “checkout” bolein.')
           : error instanceof Problem && refusal(error.code, hi) || pick("Something went wrong, and I haven't done that. Please try again.", 'Kuch gadbad ho gayi, yeh nahi hua. Dobara try karein.');

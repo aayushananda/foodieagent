@@ -70,6 +70,34 @@ test('the other questions that the menu answers', () => {
   assert.equal(questionIn('How much for 4?')!.count, 4);
 });
 
+test('a question is heard with everything in it, and one with both answers in it leaves nothing out', () => {
+  const asked: [string, About[], object | null, object?][] = [
+    ['is the first one spicy and does it have dairy?', ['label'], { with_any: ['dairy'], with: ['spicy'] }],
+    ['how much is the second one, and does it have nuts?', ['label', 'price'], { with_any: ['peanut', 'tree_nut'] }],
+    ['pehla kitne ka hai aur isme dairy hai kya', ['label', 'price'], { with_any: ['dairy'] }],
+    ['price and time for the first two', ['price', 'minutes'], null], ['how much is it and how long will it take?', ['price', 'minutes'], null],
+    ['is the first one veg and under 200?', [], { with: ['veg'], under_inr: 200 }], ['is it vegan and gluten free?', ['label'], { exclude_allergens: ['gluten'], with: ['vegan'] }],
+    ['is the second one from a good kitchen and how far is it?', ['kitchen_rating', 'km'], null],
+    ['which of these are veg and have no dairy?', ['label'], { with: ['veg'], exclude_allergens: ['dairy'] }], ['which of these are vegetarian or have egg?', [], { with_any: ['vegetarian', 'egg'] }],
+    ['which of these from Dosa Point 12 have no nuts?', ['label'], { exclude_allergens: ['peanut', 'tree_nut'], with: ['Dosa Point 12'] }],
+    ['which of these is the cheapest without dairy?', ['label'], { exclude_allergens: ['dairy'] }, { by: 'total_inr', down: false }],
+    // These are about two dishes, and neither has to be both.
+    ['does the first one have nuts, and is the second one spicy?', ['label', 'spice'], { with_any: ['peanut', 'tree_nut'] }],
+    ['which of these are spicy?', [], { with: ['spicy'] }], ['which of these are not spicy?', [], { with: ['mild'] }],
+    ['does my order have nuts, and when does it come?', ['label', 'status'], { with_any: ['peanut', 'tree_nut'] }], ['is my order vegetarian?', [], { with: ['veg'] }],
+    ['egg or no egg?', ['label'], { with_any: ['egg'] }], ['dairy or no dairy', ['label'], { with_any: ['dairy'] }], ['with or without nuts?', ['label'], { with_any: ['peanut', 'tree_nut'] }], ['egg hai ya nahi?', ['label'], { with_any: ['egg'] }],
+    ['veg or non veg?', [], { with: ['veg'] }], ['jain hai ya nahi', [], { with: ['jain'] }], ['spicy or mild?', [], { with: ['spicy'] }],
+  ];
+  for (const [text, about, test, sort = null] of asked) {
+    const question = questionIn(text);
+    assert.deepEqual([question?.about, question?.test, question?.sort], [about, test, sort], text);
+  }
+  for (const text of ['egg or no egg?', 'dairy or no dairy, whatever', 'biryani with or without egg', 'with dairy or without dairy?']) assert.deepEqual(allergiesIn(text).avoid, [], text);
+  assert.deepEqual(allergiesIn("I'm allergic to egg. Egg or no egg?").avoid, ['egg']);
+  assert.deepEqual(allergiesIn('no egg or dairy').avoid.sort(), ['dairy', 'egg']);
+  for (const text of ['biryani with or without egg', 'sweet or not too spicy', 'should I add it or not?', 'is there a veg option for my order?', 'is this good for kids?']) assert.equal(questionIn(text), null, text);
+});
+
 test('wishes, limits and orders are no questions about a label', () => {
   for (const text of ['something sweet', 'something without dairy', 'anything dairy free?', 'do you have sweets without nuts?', 'no peanuts', "I'm allergic to peanuts", 'show me veg food', 'kuch meetha bina doodh ke',
     'biryani under 300', 'add the first one', 'the second one', 'pehla wala de do', 'I like the first one', 'yes', 'where is my order?', 'how long until my order arrives?', 'what is in my basket?', "what's my total?",
@@ -175,7 +203,7 @@ test('"or" means one of them, whatever a model has made of it', () => {
 test('a question keeps its subject and its hour, whatever a model has made of it', () => {
   const cases: [string, object, Partial<Look>][] = [
     ['pehla wala kitna door hai?', { at: ['S1'], about: ['price'] }, { about: ['km'] }], ['how far is the first one', { at: ['S1'] }, { about: ['km'] }], ['when does the second one close', { at: ['S2'], about: ['everything'] }, { about: ['hours'] }],
-    ['how long does it take and what does it cost', { at: ['S1'], about: ['minutes'] }, { about: ['minutes'] }], ['which of these is quickest', { at: ['table'], sort: 'least minutes' }, { about: [] }],
+    ['how long does it take and what does it cost', { at: ['S1'], about: ['minutes'] }, { about: ['minutes', 'price'] }], ['which is the cheapest, and how far is it?', { at: ['table'], sort: 'least price' }, { about: ['km'] }], ['how long is it open?', { at: ['S1'], about: ['hours'] }, { about: ['hours'] }], ['which of these is quickest', { at: ['table'], sort: 'least minutes' }, { about: [] }],
     ['is it open at midnight?', { at: ['kitchens'], about: ['hours'] }, { open_at: '00:00', about: ['hours'] }], ['tell me about the first one', { at: ['S1'], about: ['everything'] }, { about: ['everything'] }],
   ];
   for (const [text, args, right] of cases) {

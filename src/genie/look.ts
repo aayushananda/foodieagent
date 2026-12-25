@@ -26,6 +26,8 @@ export type Inquiry = Pick<Look, 'at' | 'about' | 'test' | 'sort' | 'open_at' | 
   safe?: boolean;
   /** They ask what is in it. A label only knows the allergens, and nobody should take it for a recipe. */
   made?: boolean;
+  /** "Veg or non veg?" has no yes or no for an answer. */
+  which?: boolean;
   /** "If I doubled it, how much?" The order stays as it is. */
   whatIf?: { count?: number; times?: number };
 };
@@ -114,7 +116,11 @@ export async function look(api: Gateway, q: Inquiry, text: string, at: Asking): 
         const same = (catalog?.labels ?? []).filter(label => kindOf(label.dish_name) === name);
         if (same.length) rows.push(summary(name, same));
       }
-      if (rows.length === names.length) return { says: answer(q, rows, at) };
+      if (rows.length === names.length) {
+        const [onOrder, onLabel] = [true, false].map(own => q.about.filter(topic => ['status', 'minutes', 'price', 'total', 'km', 'kitchen_rating'].includes(topic) === own)) as [About[], About[]];
+        // "Does my order have nuts, and when does it come?"
+        return { says: [answer({ ...q, about: onLabel }, rows, at).says, ...(onOrder.length ? [aboutOrders(meant, { ...q, about: onOrder }, [], text, hi)] : [])].join(' ') };
+      }
     }
     return { says: aboutOrders(all, q, spots('R', 99), text, hi) };
   }
@@ -163,7 +169,8 @@ export async function look(api: Gateway, q: Inquiry, text: string, at: Asking): 
     if (found.length !== wantedIds.size) return says('That dish has just left the menu. Please pick another one.', 'Yeh dish abhi menu se hat gayi. Koi aur chunein.');
     // "Is this the cheapest?" is about one dish next to all the others.
     const all = q.sort && found.length === 1 && choices.length > 1 ? [...(await rowsOf(api, cart, [...new Set(shown.map(dish => dish.restaurant_id))], shown)).values()].filter(row => shown.some(dish => dish.dish_id === row.id)) : found;
-    return { says: answer(q, found, at, all), ...times(q, found), ...(found.length === 1 ? { focus: found[0]!.id } : q.sort ? { focus: ranked(found, q.sort)[0]!.id } : {}) };
+    const { says: told, best = found.length === 1 ? found[0] : undefined } = answer(q, found, at, all);
+    return { says: told, ...times(q, found), ...(best && { focus: best.id }) };
   }
   if (words) {
     // A question about many dishes is answered with dishes.
@@ -172,7 +179,7 @@ export async function look(api: Gateway, q: Inquiry, text: string, at: Asking): 
     const { catalog } = await api.call('search_restaurants', { query: words, limit: 1 }, { catalog: true, bound: binding(cart) });
     const kinds = Map.groupBy(catalog?.labels ?? [], label => kindOf(label.dish_name));
     const rows = [...kinds].map(([name, all]) => summary(name, all));
-    if (rows.length) return { says: answer(q, rows, at), ...times(q, rows) };
+    if (rows.length) return { says: answer(q, rows, at).says, ...times(q, rows) };
     return says(`No kitchen in ${user.city} has ${words}, so I can't read its label.`, `${user.city} mein kisi kitchen mein ${words} nahi hai, isliye label nahi dekh sakta.`);
   }
   return { waits: true, says: choices.length || cart.lines.length ? pick('Which dish do you mean?', 'Kaunsi dish?') : pick('Which dish do you mean? Tell me its name.', 'Kaunsi dish? Naam batao.') };
@@ -209,14 +216,21 @@ function summary(name: string, all: Label[]): Row {
     price: Math.min(...prices), most: Math.max(...prices), ...(new Set(all.map(label => label.spice_level)).size === 1 && { spice_level: first!.spice_level }), many: true };
 }
 
-/** The allergens that a question names, and whether they hope that the dish is free of them. */
-function labelsOf(q: Inquiry): { labels: string[]; without: boolean; rest: SearchInput | null } {
-  const { exclude_allergens = [], with: all = [], with_any: any = [], ...rest } = q.test ?? {};
+/** The allergens that a question names, and whether they hope that the dish is free of them. Among many, a vegan one is vegetarian without dairy and egg. */
+function labelsOf(q: Inquiry, alone = false): { labels: string[]; without: boolean; rest: SearchInput | null; vegan: boolean } {
+  const { exclude_allergens = [], with: all = [], with_any: any = [], without: none = [], ...rest } = q.test ?? {};
   const named = (word: string) => { const m = meaningOf(word); return m.is === 'allergen' ? m.labels : null; };
-  const words = [...all, ...any];
-  const labels = [...new Set([...words.flatMap(word => named(word) ?? []), ...exclude_allergens])];
-  const left = present({ ...rest, with: all.filter(word => !named(word)), with_any: any.filter(word => !named(word)) });
-  return { labels, without: exclude_allergens.length > 0 && !words.some(named), rest: Object.keys(left).length ? left : null };
+  const isVegan = (word: string) => { const m = meaningOf(word); return m.is === 'mark' && m.mark === 'vegan'; };
+  const vegan = all.some(isVegan);
+  // "Vegetarian or with egg" takes either, so that stays in one piece.
+  const mixed = any.some(named) && !any.every(named);
+  const words = [...all, ...(mixed ? [] : any)];
+  const own = [...exclude_allergens, ...none.flatMap(word => named(word) ?? [])];
+  if (own.length || words.some(named)) alone = false;
+  const free = [...own, ...(vegan && !alone ? ['dairy', 'egg'] : [])];
+  const labels = [...new Set([...words.flatMap(word => named(word) ?? []), ...free])];
+  const left = present({ ...rest, with: all.filter(word => !named(word) && !(alone && isVegan(word))).map(word => (isVegan(word) ? 'veg' : word)), with_any: mixed ? any : any.filter(word => !named(word)), without: none.filter(word => !named(word)) });
+  return { labels, without: free.length > 0 && !words.some(named), rest: Object.keys(left).length ? left : null, vegan: vegan && alone };
 }
 const ranked = (rows: Row[], sort: Sort) => { const order = inOrder(sort); return [...rows].sort((a, b) => order({ ...a, total_inr: a.price }, { ...b, total_inr: b.price }) || a.name.localeCompare(b.name, 'en')); };
 
@@ -233,58 +247,118 @@ function whatIf(q: Inquiry, line: Cart['lines'][number] | undefined, { cart, fil
     `${count} ${short(line.dish_name)} ke saath order ${rupees(amount)} ka hoga${over > 0 ? `, aapki limit se ${rupees(over)} zyada` : ''}. Maine kuch nahi badla.`) };
 }
 
-/** The answer about one dish or several. It says what is true of each, so that nobody has to read a yes the wrong way round. */
-function answer(q: Inquiry, dishes: Row[], at: Asking, among = dishes): string {
+/** A test in its single points: that it's vegetarian, that it's under ₹200. `topic` is the fact that tells. */
+function pointsOf(test: SearchInput | null): { test: SearchInput; topic: About }[] {
+  if (!test) return [];
+  const { with: all = [], with_any: any = [], without: none = [], ranges = {}, cuisine, veg_only, jain_only, max_price_inr, under_inr, max_eta_minutes } = settled(test);
+  const { total_inr, eta_minutes, ...others } = ranges;
+  const topicOf = (word: string): About => { const { is } = meaningOf(word); return is === 'cuisine' || is === 'size' ? is : isKitchen(word) ? 'kitchen' : 'diet'; };
+  return [
+    ...(veg_only ? [{ test: { veg_only }, topic: 'diet' as const }] : []), ...(jain_only ? [{ test: { jain_only }, topic: 'diet' as const }] : []), ...(cuisine ? [{ test: { cuisine }, topic: 'cuisine' as const }] : []),
+    ...all.map(word => ({ test: { with: [word] }, topic: topicOf(word) })), ...(any.length ? [{ test: { with_any: any }, topic: topicOf(any[0]!) }] : []), ...none.map(word => ({ test: { without: [word] }, topic: topicOf(word) })),
+    ...(total_inr || max_price_inr !== undefined || under_inr !== undefined ? [{ test: present({ max_price_inr, under_inr, ...(total_inr && { ranges: { total_inr } }) }), topic: 'price' as const }] : []),
+    ...(eta_minutes || max_eta_minutes !== undefined ? [{ test: present({ max_eta_minutes, ...(eta_minutes && { ranges: { eta_minutes } }) }), topic: 'minutes' as const }] : []),
+    ...(Object.entries(others) as [Field, NonNullable<typeof total_inr>][]).map(([field, range]) => ({ test: { ranges: { [field]: range } }, topic: nameOf(field) })),
+  ];
+}
+/** Whether a dish passes a test. A label that is missing passes none. */
+function passes(row: Row, test: SearchInput | null, count = 1): boolean {
+  if (!test) return true;
+  const { veg_only, jain_only, max_price_inr = Infinity, under_inr = Infinity, max_eta_minutes = Infinity, exclude_allergens = [], ...rest } = settled(test);
+  const total_inr = row.price * count;
+  return wanted(rest)({ ...row, restaurant_name: row.restaurant_name ?? '', total_inr }) && (!veg_only || row.veg_type === 'veg') && (!jain_only || row.jain_friendly) && (!noMeat(rest) || row.veg_type !== 'nonveg') &&
+    total_inr <= max_price_inr && total_inr < under_inr && (row.eta_minutes ?? 0) <= max_eta_minutes && !row.allergens.some(label => exclude_allergens.includes(label) || (exclude_allergens.length && label === UNLISTED));
+}
+
+/**
+ * The answer about one dish or several. It says what is true of each, so that nobody has to read a yes the wrong way round, and it
+ * answers everything that was asked. `best` is the one dish that it ends up with.
+ */
+function answer(q: Inquiry, dishes: Row[], at: Asking, among = dishes): { says: string; best?: Row } {
   const { hi } = at;
   const pick = (en: string, hindi: string) => (hi ? hindi : en);
-  const { labels, without, rest } = labelsOf(q);
+  const { labels, without, rest, vegan } = labelsOf(q, dishes.length === 1);
   const name = (d: Row) => (d.many ? kindOf(d.name) : dishes.filter(other => kindOf(other.name) === kindOf(d.name)).length > 1 ? d.name : kindOf(d.name));
-  const names = (rows: Row[]) => join([...new Set(rows.map(name))], hi ? 'aur' : 'and');
-  const single = dishes.length === 1;
+  const count = q.count ?? 1;
   const [d] = dishes as [Row];
+  const points = pointsOf(rest);
+  const asksLabel = labels.length > 0 || q.about.includes('label');
+  // What the test tells already doesn't have to be said again.
+  const topics = q.about.filter(topic => !(topic === 'label' && asksLabel) && !(topic === 'diet' && vegan) && !points.some(point => point.topic === topic) && !(topic === 'total' && q.about.includes('price')));
 
-  if (labels.length || q.about.includes('label')) return aboutLabels(q, dishes, labels, without, at);
-  if (rest) {
-    // Every number has to be there. A dish that comes from many kitchens has no single price.
-    const fits = wanted(settled(rest));
-    const { veg_only, jain_only, max_price_inr, under_inr, max_eta_minutes } = settled(rest);
-    const meatless = noMeat(settled(rest));
-    const ok = (row: Row) => fits({ ...row, restaurant_name: row.restaurant_name ?? '', total_inr: row.price * (q.count ?? 1) }) && (!veg_only || row.veg_type === 'veg') && (!jain_only || row.jain_friendly) && (!meatless || row.veg_type !== 'nonveg') &&
-      row.price * (q.count ?? 1) <= (max_price_inr ?? Infinity) && row.price * (q.count ?? 1) < (under_inr ?? Infinity) && (row.eta_minutes ?? 0) <= (max_eta_minutes ?? Infinity);
-    const field = fieldOf(rest);
-    // After "no", the fact that it was about: a dish that isn't Chinese is something else.
-    const words = [...rest.with ?? [], ...rest.with_any ?? [], ...rest.without ?? []];
-    const kind: About = field ? field === 'total_inr' ? 'price' : nameOf(field) : rest.cuisine || words.some(word => meaningOf(word).is === 'cuisine') ? 'cuisine' : words.some(word => meaningOf(word).is === 'size') ? 'size' : words.some(isKitchen) ? 'kitchen' : 'diet';
-    const why = (row: Row) => (field || veg_only || jain_only || words.length || rest.cuisine ? sentence(kind, row, q, hi, true) : '');
-    if (single) {
-      const yes = ok(d);
-      return pick(`${yes ? 'Yes' : 'No'}, ${name(d)} ${yes ? 'is' : "isn't"} ${testWords(rest)}. ${yes && !field ? '' : why(d)}`, `${yes ? 'Haan' : 'Nahi'}, ${name(d)} ${testWords(rest)} ${yes ? 'hai' : 'nahi hai'}. ${yes && !field ? '' : why(d)}`).trim();
-    }
-    const yes = dishes.filter(ok);
-    const listed = (rows: Row[]) => join(rows.map(row => name(row) + (field ? ` (${valueOf(field, { ...row, total_inr: row.price * (q.count ?? 1) }, hi)})` : '')), hi ? 'aur' : 'and');
-    if (!yes.length) {
-      const [near] = field ? ranked(dishes, nearestTo(rest, field)) : [];
-      return pick(`None of these is ${testWords(rest)}.`, `Inme se koi ${testWords(rest)} nahi hai.`) + (near ? pick(` The closest is ${name(near)}, ${valueOf(field!, { ...near, total_inr: near.price }, hi)}.`, ` Sabse kareeb ${name(near)} hai, ${valueOf(field!, { ...near, total_inr: near.price }, hi)}.`) : '');
-    }
-    if (yes.length === dishes.length) return pick(`Yes, all of these are ${testWords(rest, true)}.`, `Haan, yeh sab ${testWords(rest, true)} hain.`);
-    const [best] = q.sort ? ranked(yes, q.sort) : [];
-    if (best) return first(best, yes, q.sort!, name, hi);
-    return pick(`${listed(yes)} ${yes.length > 1 ? 'are' : 'is'} ${testWords(rest, yes.length > 1)}. The ${dishes.length - yes.length > 1 ? "others aren't" : "other one isn't"}.`,
-      `${listed(yes)} ${testWords(rest, yes.length > 1)} ${yes.length > 1 ? 'hain' : 'hai'}. Baaki nahi.`);
-  }
-  if (q.sort) {
-    const order = ranked(among, q.sort);
-    if (single && among.length > 1) {
+  if (dishes.length === 1) {
+    if (q.sort && among.length > 1 && !rest && !asksLabel && !vegan) {
+      const order = ranked(among, q.sort);
       const is = inOrder(q.sort)({ ...d, total_inr: d.price }, { ...order[0]!, total_inr: order[0]!.price }) === 0;
-      if (is) return pick(`Yes, ${name(d)} is the ${superlative(q.sort.by, q.sort.down)} of these, ${valueOf(q.sort.by, { ...d, total_inr: d.price }, hi)}.`, `Haan, ${name(d)} inme ${firstInHindi[q.sort.by][q.sort.down ? 1 : 0]} hai, ${valueOf(q.sort.by, { ...d, total_inr: d.price }, hi)}.`);
-      return pick('No. ', 'Nahi. ') + first(order[0]!, order, q.sort, name, hi);
+      if (is) return { says: pick(`Yes, ${name(d)} is the ${superlative(q.sort.by, q.sort.down)} of these, ${valueOf(q.sort.by, { ...d, total_inr: d.price }, hi)}.`, `Haan, ${name(d)} inme ${firstInHindi[q.sort.by][q.sort.down ? 1 : 0]} hai, ${valueOf(q.sort.by, { ...d, total_inr: d.price }, hi)}.`) };
+      return { says: pick('No. ', 'Nahi. ') + first(order[0]!, order, q.sort, name, hi) };
     }
-    return first(order[0]!, order, q.sort, name, hi);
+    const care = careful(hi);
+    const told = asksLabel ? aboutLabels(q, dishes, labels, without, at) : '';
+    // How to be careful comes last, after everything else about the dish.
+    const parts = told ? [told.endsWith(care) ? told.slice(0, -care.length) : told] : [];
+    const start = (yes: boolean) => (points.length + (vegan ? 1 : 0) > 1 || q.which ? '' : pick(yes ? 'Yes, ' : 'No, ', yes ? 'Haan, ' : 'Nahi, '));
+    // The menu marks what is vegetarian. That nothing in it comes from an animal can only be read from the label.
+    if (vegan) {
+      const [who, whose] = parts.length ? [pick('It', 'Yeh'), 'Iske'] : [name(d), name(d) + ' ke'];
+      const dairy = spoken(known(d.allergens).filter(label => label === 'dairy' || label === 'egg'));
+      parts.push(d.veg_type !== 'veg' ? start(false) + `${who} ${marks[hi ? 'hi' : 'en'][d.veg_type]}.` : dairy.length ? start(false) + pick(`${who} has ${join(dairy)} on its label.`, `${whose} label par ${join(dairy, 'aur')} hai.`)
+        : d.allergens.includes(UNLISTED) ? pick(`The label of ${name(d)} doesn't say which allergens it has, so I can't tell.`, `${name(d)} ke label par allergens nahi likhe, isliye pata nahi.`)
+        : pick(`${who} is vegetarian, with no dairy or egg on its label.`, `${who} vegetarian hai, aur label par dairy ya egg nahi hai.`));
+    }
+    for (const { test, topic } of points) {
+      const yes = passes(d, test, count);
+      const who = parts.length ? pick('It', 'Yeh') : name(d);
+      if (points.length > 1 || parts.length) {
+        const fact = sentence(topic, { ...d, name: name(d) }, q, hi, parts.length > 0);
+        // "It costs ₹186, so it's under ₹200."
+        if (topic in numbers) parts.push(topic === 'spice' ? fact : fact.replace(/\.$/, pick(`, so it ${yes ? 'is' : "isn't"} ${testWords(test)}.`, `, yaani ${testWords(test)} ${yes ? 'hai' : 'nahi hai'}.`)));
+        else parts.push(test.veg_only && !yes ? fact : pick(`${who} ${yes ? 'is' : "isn't"} ${testWords(test)}.`, `${who} ${testWords(test)} ${yes ? 'hai' : 'nahi hai'}.`));
+        continue;
+      }
+      // "It isn't spicy. It is mild" says the same thing twice.
+      if (topic === 'spice' && d.spice_level !== undefined) parts.push(start(yes) + sentence('spice', { ...d, name: name(d) }, q, hi, parts.length > 0));
+      else parts.push((start(yes) + pick(`${who} ${yes ? 'is' : "isn't"} ${testWords(test)}. `, `${who} ${testWords(test)} ${yes ? 'hai' : 'nahi hai'}. `) + (yes && !(topic in numbers) ? '' : sentence(topic, d, q, hi, true))).trim());
+    }
+    const about: About[] = topics.length || parts.length ? topics : ['everything'];
+    for (const topic of about) parts.push(sentence(topic, d, q, hi, parts.length > 0));
+    return { says: parts.join(' ') + (told.endsWith(care) ? care : '') };
   }
-  const about: About[] = q.about.length ? q.about : single ? ['everything'] : ['price', 'minutes', 'spice', 'rating'];
-  if (single) return about.map(topic => sentence(topic, d, q, hi)).join(' ');
-  if (about.length === 1 && about[0] === 'spice') return pick('Spice levels: ', 'Spice level: ') + dishes.map(row => `${name(row)} ${row.spice_level ?? '?'} of 5`).join(', ') + '.';
-  return [...new Map(dishes.map(row => [row.id ?? row.name, `${name(row)}: ${about.map(topic => facet(topic, row, q, hi)).join(', ')}.`])).values()].join(' ');
+
+  const facts = (row: Row, some: About[]) => some.map(topic => facet(topic, row, q, hi)).join(', ');
+  const each = (some: About[]) => [...new Map(dishes.map(row => [row.id ?? row.name, `${name(row)}: ${facts(row, some)}.`])).values()].join(' ');
+  if (points.length + (labels.length ? 1 : 0) > 1 || rest || (labels.length && q.sort)) {
+    // Every number has to be there. A dish that comes from many kitchens has no single price.
+    const yes = dishes.filter(row => passes(row, rest, count) && (!labels.length || (without ? !row.allergens.some(label => label === UNLISTED || labels.includes(label)) : row.allergens.some(label => labels.includes(label)))));
+    const what = join(spoken(labels), hi ? 'ya' : 'or');
+    const label = labels.length ? pick(` with ${without ? 'no ' : ''}${what} on the label`, `${rest ? ' aur' : ''} ${without ? 'bina ' : ''}${what} wali`) : '';
+    const one = ({ test }: { test: SearchInput }, many: boolean) => (test.with_any ? join(test.with_any.map(word => (meaningOf(word).is === 'allergen' ? pick(`with ${word} on the label`, `${word} wali`) : testWords({ with: [word] }, many))), hi ? 'ya' : 'or') : testWords(test, many));
+    const words = (many = false) => join(points.map(point => one(point, many)), hi ? 'aur' : 'and') + label;
+    const field = rest && !labels.length ? fieldOf(rest) : null;
+    const listed = (rows: Row[]) => join(rows.map(row => { const more = [...(field ? [valueOf(field, { ...row, total_inr: row.price * count }, hi)] : []), ...(topics.length ? [facts(row, topics)] : [])]; return name(row) + (more.length ? ` (${more.join(', ')})` : ''); }), hi ? 'aur' : 'and');
+    const unclear = labels.length ? dishes.filter(row => row.allergens.includes(UNLISTED)) : [];
+    const doubt = unclear.length ? pick(` The label of ${join(unclear.map(name))} doesn't say.`, ` ${join(unclear.map(name), 'aur')} ke label par nahi likha.`) : '';
+    if (!yes.length) {
+      const [near] = field ? ranked(dishes, nearestTo(rest!, field)) : [];
+      return { says: (rest ? pick(`None of these is ${words()}.`, `Inme se koi ${words()} nahi hai.`) : pick(`All of these have ${what} on their labels.`, `Sabke label par ${what} hai.`)) + doubt +
+        (near ? pick(` The closest is ${name(near)}, ${valueOf(field!, { ...near, total_inr: near.price }, hi)}.`, ` Sabse kareeb ${name(near)} hai, ${valueOf(field!, { ...near, total_inr: near.price }, hi)}.`) : '') };
+    }
+    const [best] = q.sort ? ranked(yes, q.sort) : [];
+    if (best) return { says: first(best, yes, q.sort!, name, hi, label) + doubt, best };
+    if (yes.length === dishes.length) return { says: (yes.length === 2 ? pick(`Yes, ${join(yes.map(name))} are both ${words(true)}.`, `Haan, ${join(yes.map(name), 'aur')} dono ${words(true)} hain.`)
+      : pick(`Yes, all of these are ${words(true)}.`, `Haan, yeh sab ${words(true)} hain.`)) + (topics.length ? ' ' + each(topics) : '') };
+    const many = yes.length > 1;
+    return { says: pick(`${listed(yes)} ${many ? 'are' : 'is'} ${words(many)}. The ${dishes.length - yes.length > 1 ? "others aren't" : "other one isn't"}.`, `${listed(yes)} ${words(many)} ${many ? 'hain' : 'hai'}. Baaki nahi.`) + doubt, ...(!many && { best: yes[0] }) };
+  }
+  if (labels.length) return { says: aboutLabels(q, dishes, labels, without, at) + (topics.length ? ' ' + each(topics) : '') };
+  if (asksLabel) return { says: topics.length ? each(q.about) : aboutLabels(q, dishes, labels, without, at) };
+  if (q.sort) {
+    const [best] = ranked(among, q.sort) as [Row];
+    return { says: [first(best, ranked(among, q.sort), q.sort, name, hi), ...topics.filter(topic => numbers[topic as NumberName] !== q.sort!.by && topic !== 'everything').map(topic => sentence(topic, best, q, hi, true))].join(' '), best };
+  }
+  const about: About[] = q.about.length ? q.about : ['price', 'minutes', 'spice', 'rating'];
+  if (about.length === 1 && about[0] === 'spice') return { says: pick('Spice levels: ', 'Spice level: ') + dishes.map(row => `${name(row)} ${row.spice_level ?? '?'} of 5`).join(', ') + '.' };
+  return { says: each(about) };
 }
 const nameOf = (field: Field) => Object.entries(numbers).find(([, other]) => other === field)![0] as NumberName;
 /** The number that a test is about, when it is about one number and nothing else. */
@@ -299,25 +373,29 @@ function nearestTo(test: SearchInput, field: Field): Sort {
   const range = ranges[field];
   return { by: field, down: range?.at_least !== undefined || range?.over !== undefined };
 }
-function first(best: Row, rows: Row[], sort: Sort, name: (d: Row) => string, hi: boolean) {
+function first(best: Row, rows: Row[], sort: Sort, name: (d: Row) => string, hi: boolean, of = '') {
   const value = (row: Row) => valueOf(sort.by, { ...row, total_inr: row.price }, hi);
   const same = rows.filter(row => value(row) === value(best));
-  const word = superlative(sort.by, sort.down);
+  const word = superlative(sort.by, sort.down) + (hi ? '' : of);
+  const inHindi = (of ? of.trim() + ' mein ' : '') + firstInHindi[sort.by][sort.down ? 1 : 0];
   if (same.length > 1) {
     const all = join([...new Set(same.map(name))], hi ? 'aur' : 'and');
     if (same.length === rows.length) return hi ? `Sab barabar hain, ${value(best)}.` : `They are all the same, ${value(best)}.`;
-    return hi ? `${all} barabar hain: ${firstInHindi[sort.by][sort.down ? 1 : 0]}, ${value(best)}.` : `${all} are equally the ${word}, ${value(best)} each.`;
+    return hi ? `${all} barabar hain: ${inHindi}, ${value(best)}.` : `${all} are equally the ${word}, ${value(best)} each.`;
   }
   const from = best.restaurant_name ? (hi ? `, ${best.restaurant_name} se` : ` from ${best.restaurant_name}`) : '';
-  return hi ? `${firstInHindi[sort.by][sort.down ? 1 : 0].replace(/^./, c => c.toUpperCase())} ${name(best)} hai${from}, ${value(best)}.` : `The ${word} is ${name(best)}${from}, ${value(best)}.`;
+  return hi ? `${inHindi.replace(/^./, c => c.toUpperCase())} ${name(best)} hai${from}, ${value(best)}.` : `The ${word} is ${name(best)}${from}, ${value(best)}.`;
 }
 
+/** The menu only has a number for how expensive a kitchen is. */
+const bandOf = (n: number | undefined, hi: boolean) => (hi ? `price band ${n} (1 sabse sasta)` : `price band ${n} (1 is the cheapest)`);
 /** One fact about one dish, as a sentence. `again` is for a second sentence, which doesn't repeat the name. */
 function sentence(topic: About, d: Row, q: Inquiry, hi: boolean, again = false): string {
   const pick = (en: string, hindi: string) => (hi ? hindi : en);
   const name = again ? pick('It', 'Yeh') : d.name;
   const count = q.count ?? 1;
   const kitchen = d.restaurant_name;
+  const band = bandOf(d.price_band, hi);
   const many = pick(`More than one kitchen makes ${d.name}, so that depends on the kitchen.`, `${d.name} kai kitchens mein milta hai, isliye yeh kitchen par depend karta hai.`);
   switch (topic) {
     case 'price': case 'total': {
@@ -328,9 +406,9 @@ function sentence(topic: About, d: Row, q: Inquiry, hi: boolean, again = false):
       : pick(`${name} takes about ${d.eta_minutes} minutes to reach you.`, `${again ? 'Ismein' : d.name + ' mein'} ${d.eta_minutes} minute lagenge.`);
     case 'spice': return d.spice_level === undefined ? many : `${name} ${heat[hi ? 'hi' : 'en'][d.spice_level]}, ${valueOf('spice_level', d, hi)}.`;
     case 'rating': return d.dish_rating === undefined ? pick('The rating is different at each kitchen.', 'Rating har kitchen mein alag hai.') : pick(`${name} is rated ${valueOf('dish_rating', d, hi)}.`, `${again ? 'Iski' : d.name + ' ki'} rating ${valueOf('dish_rating', d, hi)} hai.`);
-    case 'kitchen_rating': return !kitchen ? many : pick(`${name} comes from ${kitchen}, which is rated ${valueOf('rating', d, hi)}.`, `${name} ${kitchen} se hai, jiski rating ${valueOf('rating', d, hi)} hai.`);
-    case 'km': return !kitchen ? many : pick(`${name} comes from ${kitchen}, ${valueOf('distance_km', d, hi)} away.`, `${name} ${kitchen} se hai, ${valueOf('distance_km', d, hi)} door.`);
-    case 'price_band': return !kitchen ? many : pick(`${name} comes from ${kitchen}, which is in price band ${d.price_band}.`, `${name} ${kitchen} se hai, price band ${d.price_band}.`);
+    case 'kitchen_rating': return !kitchen ? many : again ? pick(`Its kitchen is rated ${valueOf('rating', d, hi)}.`, `Iske kitchen ki rating ${valueOf('rating', d, hi)} hai.`) : pick(`${name} comes from ${kitchen}, which is rated ${valueOf('rating', d, hi)}.`, `${name} ${kitchen} se hai, jiski rating ${valueOf('rating', d, hi)} hai.`);
+    case 'km': return !kitchen ? many : again ? pick(`Its kitchen is ${valueOf('distance_km', d, hi)} away.`, `Iska kitchen ${valueOf('distance_km', d, hi)} door hai.`) : pick(`${name} comes from ${kitchen}, ${valueOf('distance_km', d, hi)} away.`, `${name} ${kitchen} se hai, ${valueOf('distance_km', d, hi)} door.`);
+    case 'price_band': return !kitchen ? many : again ? pick(`Its kitchen is in ${band}.`, `Iska kitchen ${band} mein hai.`) : pick(`${name} comes from ${kitchen}, which is in ${band}.`, `${name} ${kitchen} se hai, ${band}.`);
     case 'cooking': return d.prep_minutes === undefined ? many : pick(`${name} takes ${d.prep_minutes} minutes to cook.`, `${name} ${d.prep_minutes} minute mein banta hai.`);
     case 'diet': return `${name} ${marks[hi ? 'hi' : 'en'][d.veg_type]}${d.jain_friendly ? pick(' and marked Jain', ' aur Jain bhi') : ''}.`;
     case 'size': { const size = /\(([^)]+)\)\s*$/.exec(d.dish_name)?.[1]?.toLowerCase(); return size && size !== 'coastal' ? pick(`${name} is a ${size} portion.`, `${name} ${size} portion hai.`) : pick(`${name} is a regular portion.`, `${name} regular portion hai.`); }
@@ -353,6 +431,7 @@ function facet(topic: About, d: Row, q: Inquiry, hi: boolean): string {
   if (topic in numbers) { const field = numbers[topic as NumberName]; return d[field] === undefined ? (hi ? 'kitchen par depend' : 'depends on the kitchen') : brief[field](d[field]); }
   switch (topic) {
     case 'diet': return { veg: 'vegetarian', egg: hi ? 'anda hai' : 'has egg', nonveg: hi ? 'meat ya fish hai' : 'has meat or fish' }[d.veg_type] + (d.jain_friendly ? ', Jain' : '');
+    case 'label': return d.allergens.includes(UNLISTED) ? (hi ? 'allergens nahi likhe' : 'allergens not listed') : join(spoken(known(d.allergens)), hi ? 'aur' : 'and') || (hi ? 'koi allergen nahi likha' : 'no allergens listed');
     case 'kitchen': return d.restaurant_name ?? (hi ? 'kai kitchens' : 'more than one kitchen');
     case 'cuisine': return d.cuisine;
     case 'size': return /\(([^)]+)\)\s*$/.exec(d.dish_name)?.[1]?.toLowerCase() ?? 'regular';
@@ -407,11 +486,13 @@ async function aboutBill(api: Gateway, q: Inquiry, text: string, at: Asking): Pr
   const pick = (en: string, hindi: string) => (hi ? hindi : en);
   if (!cart.lines.length) return { says: pick('Your order is empty. What would you like to eat?', 'Aapka order khaali hai. Kya khana hai?') };
   if (q.whatIf || q.count) return whatIf(q, cart.lines.length === 1 ? cart.lines[0] : undefined, at);
-  const about = q.about.filter(topic => !['total', 'everything', 'price', 'minutes', 'kitchen'].includes(topic));
+  const about = q.about.filter(topic => !['total', 'everything', 'price', 'minutes', 'kitchen', 'status'].includes(topic));
   if (q.sort || q.test || about.length) {
     const rows = await rowsOf(api, cart, [cart.restaurant_id!], []);
     const found = cart.lines.flatMap(line => rows.get(line.dish_id) ?? []);
-    if (found.length === cart.lines.length) return { says: answer({ ...q, about }, found, at) };
+    if (found.length === cart.lines.length) return { says: answer({ ...q, about }, found, at).says + (q.about.some(topic => ['total', 'price', 'minutes'].includes(topic)) ?
+      pick(` The whole order comes to ${rupees(cart.total_inr)} and takes about ${cart.eta_minutes} minutes.`, ` Poora order ${rupees(cart.total_inr)} ka hai, ${cart.eta_minutes} minute lagenge.`) : '') +
+      (q.about.includes('status') ? pick(" You haven't placed it yet.", ' Yeh abhi place nahi hua.') : '') };
   }
   const list = join(cart.lines.map(line => (line.quantity > 1 ? line.quantity + ' ' : '') + short(line.dish_name)), hi ? 'aur' : 'and');
   return { says: pick(`Your order has ${list} from ${cart.restaurant_name}. It comes to ${rupees(cart.total_inr)} and takes about ${cart.eta_minutes} minutes.`,
@@ -439,7 +520,7 @@ function aboutKitchens({ kitchens, local_time }: NonNullable<SearchOutput['catal
     if (q.open_at) return { says: openThen(k) ? pick(`Yes, ${k.restaurant_name} is open at ${hour(q.open_at)}.`, `Haan, ${k.restaurant_name} ${hour(q.open_at)} ko khula rehta hai.`) : pick(`No, ${k.restaurant_name} isn't open at ${hour(q.open_at)}.`, `Nahi, ${k.restaurant_name} ${hour(q.open_at)} ko khula nahi rehta.`) + (k.enabled ? pick(` It's open from ${hour(k.open_hours.slice(0, 5))} to ${hour(k.open_hours.slice(6))}.`, ` ${hour(k.open_hours.slice(0, 5))} se ${hour(k.open_hours.slice(6))} tak khulta hai.`) : '') };
     const tells = q.about.flatMap(topic => (topic === 'kitchen_rating' || topic === 'rating' ? [pick(`${k.restaurant_name} is rated ${plain(k.rating)} out of 5.`, `${k.restaurant_name} ki rating 5 mein se ${plain(k.rating)} hai.`)]
       : topic === 'km' ? [pick(`${k.restaurant_name} is ${plain(k.distance_km)} km away.`, `${k.restaurant_name} ${plain(k.distance_km)} km door hai.`)]
-      : topic === 'price_band' ? [pick(`${k.restaurant_name} is in price band ${k.price_band}.`, `${k.restaurant_name} price band ${k.price_band} mein hai.`)]
+      : topic === 'price_band' ? [pick(`${k.restaurant_name} is in ${bandOf(k.price_band, hi)}.`, `${k.restaurant_name} ${bandOf(k.price_band, hi)} mein hai.`)]
       : topic === 'cuisine' ? [pick(`${k.restaurant_name} makes ${k.cuisine === 'Desserts' ? 'sweets' : k.cuisine + (/Food|food/.test(k.cuisine) ? '' : ' food')}.`, `${k.restaurant_name} mein ${k.cuisine} milta hai.`)] : []));
     return { says: tells.length ? tells.join(' ') : opening({ kitchens, local_time }, user.city, hi, k, tomorrow) };
   }
@@ -449,7 +530,7 @@ function aboutKitchens({ kitchens, local_time }: NonNullable<SearchOutput['catal
     (!q.test?.cuisine || k.cuisine.toLowerCase() === q.test.cuisine.toLowerCase()));
   if (q.sort) {
     const { by, down } = q.sort;
-    if (!all.length || !['rating', 'distance_km', 'price_band'].includes(by)) return { says: pick('I can compare kitchens by rating, distance and price band.', 'Kitchens ko rating, doori aur price band se compare kar sakta hoon.') };
+    if (!all.length || !['rating', 'distance_km', 'price_band'].includes(by)) return { says: pick('I can compare kitchens by rating, distance and price.', 'Kitchens ko rating, doori aur daam se compare kar sakta hoon.') };
     const [best] = [...all].sort((a, b) => inOrder({ by, down })(facts(a), facts(b)) || a.restaurant_name.localeCompare(b.restaurant_name, 'en')) as [Kitchen];
     const word = { rating: down ? 'best rated' : 'lowest rated', distance_km: down ? 'farthest' : 'nearest', price_band: down ? 'most expensive' : 'cheapest' }[by as 'rating'];
     return { says: pick(`The ${word} kitchen that's open now is ${best.restaurant_name}, ${by === 'distance_km' ? plain(best.distance_km) + ' km away' : by === 'rating' ? plain(best.rating) + ' out of 5' : 'price band ' + best.price_band}.`,

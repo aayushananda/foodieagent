@@ -2,7 +2,8 @@ import { allergen } from '../catalog.ts';
 import { inName } from '../close.ts';
 import { kindOf, plainWords } from '../names.ts';
 import type { SearchInput } from '../contract.ts';
-import { kitchensIn, listed, oneName } from '../wants.ts';
+import { kitchensIn, listed, meaningOf, oneName, type Meaning } from '../wants.ts';
+import { allergiesIn, kitchenWishes, minutesIn, priceIn, termsIn } from './heard.ts';
 import type { Inquiry } from './look.ts';
 import type { About } from './plan.ts';
 
@@ -64,9 +65,13 @@ const contains = /\b(?:contain(?:s|ing)?|includes?|have|has|got|free|without|bin
 const safe = /\b(?:safe|suitable|(?:can|could|should|may) (?:i|we|he|she|they|my \w+) (?:eat|have|take|order)|kha sakt[aeiy]\w*|(?:theek|thik|sahi) (?:hai|rahega|rahegi)|(?:ok|okay|fine|all right|alright) (?:for|to eat|with my))\b/;
 const allergic = /\b(?:allergic|allerg(?:y|ies)|intoleran\w+)\b/;
 const asks = /[?？]|^(?:is|are|does|do|did|has|have|can|could|would|should|will|what|whats|what's|which|how|who|tell|describe|explain|read|check|any|kya|kaun\w*|kitn\w+)\b|\b(?:kya|kaun ?s[aei]|kitn[aei]|bata(?:o|iye|do| do| dijiye)?|batana|tell me|let me know|does (?:it|this|that|the)|is (?:it|this|that|the)|has (?:it|the)|do (?:they|these|any)|whether|i wonder|hai na|(?:hai|hain) kya)\b/;
+/** "Egg or no egg?", "jain hai ya nahi", "with or without dairy?" want to know which it is, and ask for neither. */
+const orNot = /\b(\w+)(?: (?:hai|hain|hota|hoti))? (?:or|ya|ki|ke) (?:not|no|nahi|nahin|nai|without|bina)(?: (?:any )?(?:\1|it|that))?(?: (?:hai|hain|hota|hoti))?[?!. ]*$|^(?:(?:is|does|do) (?:it|this|that|these) (?:come )?)?with or without (?:any )?\w+[?!. ]*$/;
+const vegOrNot = /\bveg\w* (?:or|ya) (?:is it )?non[ -]?veg\w*|\bnon[ -]?veg\w* (?:or|ya) (?:is it )?veg/;
+const hotOrMild = /\b(?:spicy|hot|teekh[aei]|tikh[aei]) (?:or|ya) (?:mild|halk[aei]|fee?k[aei])\b|\b(?:mild|halk[aei]|fee?k[aei]) (?:or|ya) (?:spicy|hot|teekh[aei]|tikh[aei])\b/;
 const nahiToh = /\b(?:toh?|to) (?:nahi|nahin|nai)\b/;
 /** They want to see dishes. "Something without dairy" is no question about a dish. */
-const seeking = /\b(?:something|anything|some|kuch|koi|dishes|options|food|meals?|sweets?|desserts?|khana|do you (?:have|sell)|have you got|show me (?:a|an|all|some|more|only)|find|search|suggest|recommend|looking for|craving|i (?:want|need)|dhoondo|dikhao)\b/;
+const seeking = /\b(?:something|anything|some|kuch|koi|dishes|options|food|meals?|(?<!\bthe )sweets?|desserts?|khana|do you (?:have|sell)|have you got|show me (?:a|an|all|some|more|only)|find|search|suggest|recommend|looking for|craving|i (?:want|need)|dhoondo|dikhao)\b/;
 
 /** "Could I get paneer without gluten?" is a polite wish. "Can I have it with my allergy?" is a question. */
 const wishing = /^(?:(?:please|pls|hey|hi|hello|genie)[, ]+)*(?:can|could|may|would) (?:i|we|you) (?:please |just |also )*(?:get|show|find|give|bring|suggest|recommend|see|try|like)\b/;
@@ -83,21 +88,74 @@ export function portionsIn(text: string) {
   return n && n > 0 ? n : undefined;
 }
 
-/** The question in these words, or null when they aren't a question that the menu answers. */
+/** Facts that somebody may want as well. What a dish is, such as spicy or vegetarian, is a word of the menu and heard with the rest of those. */
+const facts: [About, RegExp][] = [
+  ['price', /\b(?:prices?|costs?|rate|daam|how much(?! (?:time|spice|spicier|longer))|kitne (?:ka|ki|ke|rupaye|paise))\b/],
+  ['minutes', /\b(?:takes? (?:very |too |so )?long|how (?:long|soon|fast|quickly)|how (?:many|much) (?:minutes|time)|delivery time|kitni der|kitna (?:time|samay|waqt)|kitne (?:minutes?|min)|(?<!\b(?:this|next|last|same|any|every|first) )time)\b/],
+  ['spice', /\bhow (?:spicy|hot|mild)\b|\bspic(?:e levels?|iness)\b|\bkitn[aie] (?:teekh[aei]|tikh[aei]|spicy)\b/],
+  ['kitchen_rating', /\b(?:good|nice|decent) (?:kitchen|restaurant)\b|\b(?:kitchen|restaurant)(?:'s)? rat(?:ing|ed)\b|\brating of (?:the|its|that) (?:kitchen|restaurant)\b|\b(?:kitchen|restaurant) (?:any )?good\b|\bhow good is (?:the|its|that) (?:kitchen|restaurant)\b/],
+  ['rating', /\brat(?:ing|ed)\b|\bstars?\b|\b(?:any|is it|it's|is that|are they) (?:any )?good\b(?! (?:for|with|to))|\btasty\b/],
+  ['km', /\bhow far\b|\bdistance\b|\bfar away\b|\bkitn[aie] door\b|\bkitne (?:km|kilomet\w+)\b/],
+  ['kitchen', /\b(?:which|what|kis) (?:kitchen|restaurant)\b|\bwho (?:makes|cooks|sells)\b|\bwhere (?:is|does) .{1,30}\b(?:from|come)\b/],
+  ['status', /\bwhere(?:'s| is)\b|\bwhen (?:will|does|is|do)\b|\bstatus\b|\b(?:arriv|reach|pahunch)\w*|\bkab (?:tak )?aa\w*|\bkahan (?:hai|tak)\b/],
+];
+/** The question in these words with everything that it asks, or null when it isn't one that the menu answers. "Is it spicy, and does it have nuts?" is two. */
 export function questionIn(raw: string): Inquiry | null {
+  const q = firstQuestion(raw);
+  if (!q || q.whatIf || q.about.includes('everything')) return q;
+  const text = tidy(apartFromKitchens(raw));
+  const terms = termsIn(raw);
+  const at = (topic: About) => { const found = facts.find(([other]) => other === topic)?.[1]; return found ? text.search(found) : -1; };
+  const cap = q.about.includes('price') ? null : priceIn(text), wait = q.about.includes('minutes') ? null : minutesIn(text);
+  const others = facts.filter(([topic, words]) => words.test(text) && !q.about.includes(topic) && (topic !== 'status' || q.at.length > 0) && !(topic === 'price' && cap) && !(topic === 'rating' && facts.find(([other]) => other === 'kitchen_rating')![1].test(text))).map(([topic]) => topic);
+  const about = [...q.about, ...others].filter(topic => !(topic === 'rating' && others.includes('kitchen_rating'))).sort((a, b) => (a === 'label' ? -1 : b === 'label' ? 1 : at(a) - at(b)));
+  // What a dish is comes on top of the first test: "Is it vegetarian and gluten free?"
+  const mark = (m: Meaning) => (m.is !== 'mark' ? null : m.mark === 'meat' ? 'nonveg' : m.mark);
+  const same = (a: Meaning, b: Meaning) => a.is === b.is && (mark(a) === mark(b) || q.which);
+  const said = [...q.test?.with ?? []].map(meaningOf);
+  const more = terms.filter(({ meaning, sort }) => !sort && ['mark', 'taste', 'cuisine', 'size'].includes(meaning!.is) && !said.some(other => same(other, meaning!)) && !(meaning!.is === 'taste' && about.includes('spice')));
+  // "Which of these is the cheapest without dairy?" is about these. "What is the cheapest without dairy?" is about the whole menu.
+  const sort = labelled(q) && those.test(text) ? terms.find(term => term.sort)?.sort ?? null : null;
+  const places = kitchenWishes(raw);
+  if (!more.length && !places.length && !sort && !cap && !wait) return about.length === q.about.length ? q : { ...q, about };
+  // "Does the first one have nuts, and is the second one spicy?" asks a fact of each, and looks for no dish that is both.
+  if (labelled(q) && !those.test(text) && placesIn(text, 6).length > 1) {
+    const kinds = { mark: 'diet', taste: 'spice', cuisine: 'cuisine', size: 'size' } as const;
+    return { ...q, about: [...new Set([...about, ...more.map(term => kinds[term.meaning!.is as keyof typeof kinds]), ...(cap ? ['price' as const] : []), ...(wait ? ['minutes' as const] : [])])] };
+  }
+  const [yes, no] = [true, false].map(wants => [...more.filter(term => (term.wants !== false) === wants).map(term => term.said), ...places.filter(place => place.wants === wants).map(place => place.name)]) as [string[], string[]];
+  const { with_any, exclude_allergens, ...first } = q.test ?? {};
+  // Among many dishes, it matters whether they hope for it or not.
+  const labels = [...with_any ?? [], ...exclude_allergens ?? []];
+  const { avoid } = allergiesIn(raw);
+  // "Which of these are vegetarian or have egg?" takes either.
+  if (those.test(text) && /\b(?:or|ya)\b/.test(text) && !/\b(?:and|aur|but|lekin)\b/.test(text) && !cap && !wait && !no.length && !avoid.length) {
+    const { with: some = [], ...others } = first;
+    return { ...q, about: about.filter(topic => topic !== 'label'), sort, test: { ...others, with_any: [...some, ...yes, ...labels.map(label => label.replaceAll('_', ' '))] } };
+  }
+  const without = !!exclude_allergens || (labels.length > 0 && labels.every(label => avoid.includes(label)));
+  return { ...q, about, sort, test: { ...first, ...(labels.length && (without ? { exclude_allergens: labels } : { with_any: labels })), ...((first.with || yes.length) && { with: [...first.with ?? [], ...yes] }), ...(no.length && { without: no }),
+    ...(cap && (cap.strict ? { under_inr: cap.inr } : { max_price_inr: cap.inr })), ...(wait && { max_eta_minutes: wait }) } };
+}
+const labelled = (q: Inquiry) => q.about.includes('label') && !!q.test;
+function firstQuestion(raw: string): Inquiry | null {
   const text = tidy(apartFromKitchens(raw));
   const labels = labelsIn(text);
   const pointsAt = placesIn(text, 6).length > 0 || it.test(text) || those.test(text);
-  const asking = asks.test(text) || nahiToh.test(text);
+  const either = orNot.test(text) || vegOrNot.test(text) || hotOrMild.test(text);
+  const asking = either || asks.test(text) || nahiToh.test(text);
+  const diet = /\bjain\b/.test(text) ? 'jain' : /\bvegan\b/.test(text) ? 'vegan' : /\b(?:veg|vegetarian|veggie|shakahari)\b/.test(text) ? 'veg' : undefined;
   if (orders.test(text) || basket.test(text)) {
     // What their order costs and where it is has other answers. What is in its dishes is on the labels.
     if (!placesIn(text, 6).length && ((labels.length && asking && (contains.test(text) || safe.test(text) || nahiToh.test(text))) || labelWords.test(text) || (asking && /\bsafe\b/.test(text))))
       return { at: [/\b(?:last|latest|previous|pichhl[aei])\b/.test(text) ? 'orders' : 'bill'], about: ['label'], test: labels.length ? { with_any: labels } : null, sort: null, ...(safe.test(text) && { safe: true }) };
+    const eats = /\bnon[ -]?veg\w*|\b(?:meat|maa?ns|maas)\b/.test(text) ? 'nonveg' : diet;
+    if (eats && asking && !placesIn(text, 6).length && !seeking.test(text) && !/\b(?:options?|(?:is|are) there|for my)\b/.test(text)) return { at: [/\b(?:last|latest|previous|pichhl[aei])\b/.test(text) ? 'orders' : 'bill'], about: [], test: { with: [vegOrNot.test(text) ? 'veg' : eats] }, sort: null, ...(either && { which: true }) };
     if (orders.test(text) || (!labelWords.test(text) && !made.test(text))) return null;
   }
   const quantity = portionsIn(text);
-  const about = (topic: About | null, test: SearchInput | null = null, more: Partial<Inquiry> = {}): Inquiry => ({ at: [], about: topic ? [topic] : [], test, sort: null, ...more });
-  const money = /\b(?:price|prices|costs?|rate|daam|total|pay|kitne (?:ka|ki|ke|mein|me|rupaye|paise)|kitn[ae] (?:hai|hoga|hoge|lagega|ka|paisa)|how much)\b/.test(text);
+  const about = (topic: About | null, test: SearchInput | null = null, more: Partial<Inquiry> = {}): Inquiry => ({ at: [], about: topic ? [topic] : [], test, sort: null, ...(either && { which: true }), ...more });
+  const money = /\b(?:price|prices|costs?|rate|daam|total|pay|kitne (?:ka|ki|ke|mein|me|rupaye|paise)|kitn[ae] (?:hai|hoga|hoge|lagega|ka|paisa)|how much(?! time))\b/.test(text);
   if ((money && /\b(?:if|agar|suppose|would)\b|\b(?:karun|karu|karoon|karein|kar dun|lun|loon|mangaun) toh?\b/.test(text)) || /\bwhat if (?:i|we)\b|^agar\b.*\b(?:dun|doon|karun|loon|lun)\b/.test(text)) {
     const times = /\b(?:doubl\w*|twice)\b/.test(text) ? 2 : /\btripl\w*\b/.test(text) ? 3 : undefined;
     const many = quantity ?? numberIn(text.match(new RegExp(`\\b(?:make|made|had|have|order(?:ed)?|take|took|get|got|add(?:ed)?|kar\\w*|lun|loon|le\\w*) (?:it |that |them |this )?${count}\\b`))?.[1] ?? text.match(new RegExp(`\\b${count} (?:kar\\w*|lun|loon|le\\w*|hote|hoti)\\b`))?.[1] ?? '-');
@@ -109,23 +167,31 @@ export function questionIn(raw: string): Inquiry | null {
   if (made.test(text) || kyaHai.test(text)) return { ...label(), made: true };
   if (seeking.test(text) && !pointsAt) return null;
   if (wishing.test(text) && !allergic.test(text) && !/\bsafe\b/.test(text) && !placesIn(text, 6).length) return null;
-  if (labels.length && (nahiToh.test(text) || (asking && (contains.test(text) || safe.test(text) || allergic.test(text) || pointsAt)))) {
+  if (labels.length && (nahiToh.test(text) || (asking && (either || contains.test(text) || safe.test(text) || allergic.test(text) || pointsAt)))) {
     // A new allergy without a dish is something to remember, and no question.
-    if (!pointsAt && !asks.test(text)) return null;
-    return label(safe.test(text), /\b(?:free|without|bina)\b/.test(text));
+    if (!pointsAt && !either && !asks.test(text)) return null;
+    return label(safe.test(text), !either && /\b(?:free|without|bina)\b/.test(text));
   }
   if (asking && /\b(?:safe|suitable)\b/.test(text)) return label(true);
   if (asking && /\b(?:can|could|should) (?:i|we) (?:eat|have) (?:it|this|that|the)\b|\bkya (?:main|mai|hum) .*kha sakt/.test(text)) return label(true);
   // "Cost of a palak bowl", "biryani ka daam".
   const priced = /\b(?:price|cost|rate|daam) (?:of|for)\b|\b(?:ka|ki|ke) (?:price|cost|rate|daam)\b/.test(text) && !!dishWords(text);
   if (!pointsAt && !asking && !priced) return null;
+  if (vegOrNot.test(text)) return about(null, { with: ['veg'] });
   if (asking && /\b(?:non[ -]?veg\w*|meat|chicken|mutton|fish|maa?ns|maas)\b/.test(text) && /\b(?:is|does|has|have|contain\w*|hai|any|which|kaun\w*|mein|me)\b/.test(text) && pointsAt) return about(null, { with: ['nonveg'] });
-  const diet = /\bjain\b/.test(text) ? 'jain' : /\bvegan\b/.test(text) ? 'vegan' : /\b(?:veg|vegetarian|veggie|shakahari)\b/.test(text) ? 'veg' : undefined;
-  if (asking && diet && pointsAt) return about(null, { with: [diet] });
+  if (asking && diet && (pointsAt || either)) return about(null, { with: [diet] });
+  // "Which of these are spicy?" wants to hear which, and "how spicy are these?" wants a number for each.
+  const hot = /\b(?:spicy|hot|teekh[aei]|tikh[aei])\b/.test(text);
+  if (asking && (hot || /\b(?:mild|halk[aei])\b/.test(text)) && /\b(?:which|any|kaun\w*|koi)\b/.test(text) && those.test(text) && !placesIn(text, 6).length) {
+    return about(null, { with: [hot && !/\b(?:not|aren'?t|isn'?t|nahi|nahin|nai)\b/.test(text) ? 'spicy' : 'mild'] });
+  }
+  // Without a dish in it, this is about all the dishes on the table.
+  if (either && !pointsAt && /\b(?:spicy|hot|mild|teekh[aei]|tikh[aei])\b/.test(text)) return about(null, { with: ['spicy'] });
   if (asking && /\b(?:spic(?:y|e|iness)|hot|mild|teekh[aei]|tikh[aei]|mirch\w*)\b/.test(text) && (pointsAt || /\bhow (?:spicy|hot)\b|\bkitn[ai] (?:teekh|tikh|spicy)/.test(text))) return about('spice');
-  if (/\b(?:how long|how many minutes|how soon|how fast|how quickly|delivery time|kitni der|kitna (?:time|samay|waqt)|kitne (?:minute|min))\b/.test(text) && (pointsAt || !/\b(?:order|food|delivery)\b/.test(text))) return about('minutes');
+  if (/\b(?:takes? (?:very |too |so )?long|how long|how much time|how many min(?:ute)?s|how soon|how fast|how quickly|delivery time|kitni der|kitna (?:time|samay|waqt)|kitne (?:minute|min))\b/.test(text) && (pointsAt || !/\b(?:order|food|delivery)\b/.test(text))) return about('minutes');
   if (money && !/\b(?:under|below|within|up to|less than|cheaper|any price|change)\b/.test(text)) return about('price', null, quantity ? { count: quantity } : {});
-  if (asking && /\b(?:rating|rated|stars?|any good|good|tasty)\b/.test(text) && pointsAt) return about('rating');
+  if (asking && pointsAt && facts.some(([topic, words]) => topic === 'kitchen_rating' && words.test(text))) return about('kitchen_rating');
+  if (asking && /\b(?:rating|rated|stars?|any good|good(?! (?:for|with)\b)|tasty)\b/.test(text) && pointsAt) return about('rating');
   if (asking && /\b(?:which (?:kitchen|restaurant)|who (?:makes|cooks|sells)|where (?:is|does) (?:it|this|that|the .+) (?:from|come)|kahan se|kis (?:kitchen|restaurant))\b/.test(text)) return about('kitchen');
   if (/\b(?:tell me (?:more |something )?about|describe|(?:know |hear |say )?more about|details? (?:of|for|about|on)|info\w* (?:of|for|about|on)|explain|ke ba?are (?:me|mein|main)|what (?:kind|sort|type) of)\b/.test(text)) return about('everything');
   if (/^(?:what is|what's|whats) (?:the )?(?:first|second|third|fourth|fifth|sixth|last|it|this|that)\b/.test(text) || (pointsAt && /\b(?:wal[aei]|yeh?|woh?) kya (?:hai|hota)\b/.test(text))) return about('everything');

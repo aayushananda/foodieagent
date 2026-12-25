@@ -361,7 +361,7 @@ export function TwiggyTable({ app: live, back = true }: Props) {
   }, [placed]);
 
   // Back can't return to a bill that has been placed, or to a dish or an order that is gone
-  useBack(back, scene, live.go, (to) => {
+  useBack(back, scene, !!panel, close, live.go, (to) => {
     const { dish: d, bill: b, order: o } = newest.current;
     return { opening: true, results: true, dish: !!d, bill: b.lines.length > 0 && b.state !== 'placed', tracking: !!o }[to];
   });

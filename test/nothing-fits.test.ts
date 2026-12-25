@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { offlinePlanner } from '../scripts/offline-planner.ts';
-import { testProvider } from '../scripts/test-provider.ts';
+import { disabled } from '../src/genie/provider.ts';
 import { Commerce } from '../src/commerce.ts';
 import type { SearchOutput } from '../src/contract.ts';
 import { authenticate } from '../src/identity.ts';
@@ -123,7 +123,7 @@ test('at night the first sentence says that everything is closed, and the next o
   assert.equal(offer!.label, 'Change what I avoid');
 });
 
-for (const [mode, provider] of [['rules', testProvider], ['model', offlinePlanner]] as const) test(`Genie says the same as the table when nothing fits, with ${mode}`, async t => {
+for (const [mode, provider] of [['rules', disabled], ['model', offlinePlanner]] as const) test(`Genie says the same as the table when nothing fits, with ${mode}`, async t => {
   const { app } = await open(t, { ...pune, provider });
   const sweet = (await app.ask('something sweet', { limits: { ...nothing, avoid: ['dairy', 'peanut'] }, fresh: true })).answer;
   assert.equal(sweet.says, "Every sweet that's open now has dairy or peanut, and you avoid both.");

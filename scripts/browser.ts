@@ -1,11 +1,12 @@
 /**
  * One customer's evening in Chrome: with buttons, with words, and with an order that needs a second yes, all the way to the
- * door. It runs in both modes of Genie, on a laptop and on a phone, all four at the same time. GENIE_MODE=rules or
- * GENIE_MODE=model runs only that one. Run `npm run build` first. Each of the four gets its own local server with an offline
- * provider and a clock that can jump ahead. The pictures go to .local/browser.
+ * door. It runs with a stand-in for Genie's model and without any model, on a laptop and on a phone, all four at the same time.
+ * GENIE_MODE=model or GENIE_MODE=rules runs only that one. Run `npm run build` first. Each of the four gets its own local server
+ * and a clock that can jump ahead. The pictures go to .local/browser.
  */
 import assert from 'node:assert/strict';
 import { mkdir } from 'node:fs/promises';
+import { pictureFor } from '../web/src/table/data/pictures.ts';
 import { fillAccount, offline, rest, sizes, start, type Mode, type Size } from './chrome.ts';
 
 const captures = '.local/browser';
@@ -41,6 +42,17 @@ function watch() {
   addEventListener('DOMContentLoaded', look);
 }
 
+/** Runs in the page. Names every button that lies under something else, so that a press on it would reach the wrong thing. A note may lie over the header, because it goes away by itself. */
+function covered() {
+  const name = (e: Element) => e.getAttribute('aria-label') ?? (e.textContent || e.className);
+  return [...document.querySelectorAll<HTMLElement>('.tw-nav button, .tw-sheet.now button, .tw-objs button[tabindex="0"]')].flatMap(e => {
+    const r = e.getBoundingClientRect();
+    const [x, y] = [r.x + r.width / 2, r.y + r.height / 2];
+    const top = x > 0 && y > 0 && x < innerWidth && y < innerHeight && r.width > 0 && !e.closest('[inert]') && getComputedStyle(e).visibility === 'visible' ? document.elementFromPoint(x, y) : null;
+    return top && !e.contains(top) && !top.closest('.tw-note') ? [`${name(e)} lies under ${name(top.closest('button, a, input') ?? top)}`] : [];
+  });
+}
+
 async function evening(mode: Mode, size: Size) {
   const { browser, url, skip, close } = await start(mode);
   const context = await browser.newContext({ viewport: sizes[size], isMobile: size === 'phone', hasTouch: size === 'phone' });
@@ -70,6 +82,12 @@ async function evening(mode: Mode, size: Size) {
       await still();
     };
     const names = () => page.locator('.tw-nm:not(.off) b').allInnerTexts();
+    /** Every link can be pressed, and every dish has its own picture. */
+    const sound = async (where: string) => {
+      assert.deepEqual(await page.evaluate(covered), [], where);
+      const shown = await page.evaluate(() => [...document.querySelectorAll('.tw-objs li:not([inert])')].map(li => ({ name: li.querySelector('.tw-nm b')?.textContent ?? '', src: li.querySelector('.tw-food img')?.getAttribute('src') ?? '' })));
+      for (const { name, src } of shown) if (name) assert.equal(src.match(/([\w-]+)-[sl]\.webp/)?.[1], pictureFor(name.replace(/ \([^)]*\)$/, ''), ''), `${where}: ${name}`);
+    };
     const seen = () => page.evaluate(() => (window as unknown as { seen: Seen }).seen);
     const type = async (field: string, words: string) => {
       await page.locator(field).fill(words);
@@ -116,9 +134,26 @@ async function evening(mode: Mode, size: Size) {
     });
     await results();
     await shot('2-results');
+    await sound('results');
+    // Back closes the card that lies on the table, and the table stays. The next one leads to the opening.
+    const before = await names();
+    await button('My limits').click();
+    await button('Save my limits').waitFor();
+    await still();
+    await page.goBack();
+    await button('Save my limits').waitFor({ state: 'hidden' });
+    await still();
+    assert.deepEqual([await names(), await page.locator('#tw-q2').isVisible()], [before, true], 'Back took the table away');
+    await type('#tw-q2', 'sushi');
+    await page.locator('.tw-sayp', { hasText: /sushi/ }).waitFor();
+    await still();
+    await sound('nobody has sushi');
+    await type('#tw-q2', 'find something spicy with paneer');
+    await results();
     await dishes.first().click();
     await still();
     await shot('3-dish');
+    await sound('dish');
     await button(/^Add ₹/).click();
     await says(/^Place order/);
     const once = await main.innerText();
@@ -155,6 +190,7 @@ async function evening(mode: Mode, size: Size) {
     await page.locator('.tw-sayp', { hasText: /dairy/ }).waitFor();
     assert.deepEqual([await names(), (await seen()).shut], [six, 0], 'a question moved the food');
     await shot('6-question');
+    await sound('question');
     await type('#tw-q2', 'add the third one');
     await says(/^Place order/);
     // Now they say that they never eat dairy. That dish has to go before anything can be ordered.
@@ -195,7 +231,7 @@ async function evening(mode: Mode, size: Size) {
     await still();
     await shot('8-delivered');
 
-    assert.equal(asked, 6, 'a button sent a chat message');
+    assert.equal(asked, 8, 'a button sent a chat message');
     assert.deepEqual(trouble, []);
     assert.deepEqual((await seen()).changes, [], 'food changed in plain sight');
     console.log(`${mode}, ${size}: “${once}” survived a reload and was cancelled. Words alone placed the next one. “${twice}” needed a second yes and arrived.`);

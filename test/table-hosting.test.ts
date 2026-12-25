@@ -4,7 +4,7 @@ import { randomUUID } from 'node:crypto';
 import { request, type IncomingHttpHeaders } from 'node:http';
 import { offlinePlanner } from '../scripts/offline-planner.ts';
 import { testProvider } from '../scripts/test-provider.ts';
-import type { Provider } from '../src/genie/provider.ts';
+import { disabled, type Provider } from '../src/genie/provider.ts';
 import { harness } from './genie-helpers.ts';
 import { nothing } from './table-helpers.ts';
 
@@ -47,7 +47,7 @@ async function hosted(t: TestContext, provider: Provider) {
   return { send };
 }
 
-for (const [mode, provider] of [['rules', testProvider], ['model', offlinePlanner]] as const) {
+for (const [mode, provider] of [['rules', disabled], ['model', offlinePlanner]] as const) {
   test(`with GENIE_MODE=${mode}, a whole order works under the live name over HTTPS`, async t => {
     const { send } = await hosted(t, provider);
     const created = await send('/api/auth/signup', { email: randomUUID() + '@example.test', password: randomUUID(),
@@ -87,8 +87,9 @@ for (const [mode, provider] of [['rules', testProvider], ['model', offlinePlanne
     const [news] = await follow('orders/live');
     assert.deepEqual([news!.name, news!.data[0].id, news!.data[0].status], ['orders', order, 'CANCELLED']);
     // Genie reaches its own tools from inside, whatever name the page was opened under.
-    const answer = (await follow('ask', { text: 'find something spicy under 300', fresh: true, ...seen, topic: {}, kitchen: null, screenDishIds: [] })).at(-1)!;
-    assert.deepEqual([answer.name, answer.data.failure, answer.data.lead, answer.data.limits.price], ['answer', null, 'results', 299]);
+    const alone = provider === disabled;
+    const answer = (await follow('ask', { text: 'find something spicy' + (alone ? '' : ' under 300'), fresh: true, ...seen, topic: {}, kitchen: null, screenDishIds: [] })).at(-1)!;
+    assert.deepEqual([answer.name, answer.data.failure, answer.data.lead, answer.data.limits.taste, answer.data.limits.price], ['answer', null, 'results', 'spicy', alone ? null : 299]);
     assert.ok(answer.data.table.dishes.length >= 6);
     assert.equal((await read('stop', {})).talk.version, answer.data.talk.version);
   });

@@ -6,7 +6,7 @@ import { kindOf, plainWords } from '../names.ts';
 import type { Principal } from '../profile.ts';
 import { inside, isKitchen, meaningOf, present, sameKitchen, settled, sortOf, type Sort } from '../wants.ts';
 import { join, nowhere, short, tidy as round } from '../why.ts';
-import { heat, superlative } from '../wording.ts';
+import { capital, heat, superlative } from '../wording.ts';
 import { actionPolicy, approval, consents, unverified } from './actions.ts';
 import { sets } from './baskets.ts';
 import { asksFor, countsIn, sides, which, type Which } from './change.ts';
@@ -537,9 +537,9 @@ export class Controller {
           const names = (labels: string[]) => join(spoken(labels), and);
           if (mine.length) return pick(`You avoid ${names(mine)} in My limits, so I keep it out. You can change that there.`, `My limits mein ${names(mine)} avoid karna likha hai, isliye nahi dikhaunga. Wahan badal sakte hain.`);
           const out = wish.labels.filter(label => told.includes(label as never));
-          if (!out.length) return pick(`I wasn't leaving out ${names(wish.labels)}. What would you like to eat?`, `${names(wish.labels)} par koi rok nahi thi. Kya khana hai?`);
+          if (!out.length) return pick(`I wasn't leaving out ${names(wish.labels)}. What would you like to eat?`, `${capital(names(wish.labels))} par koi rok nahi thi. Kya khana hai?`);
           next.pending = { kind: 'lift', labels: out };
-          return pick(`Shall I stop leaving out ${names(out)}?`, `${names(out)} wali dishes bhi dikhaun?`);
+          return pick(`Shall I stop leaving out ${names(out)}?`, `${capital(names(out))} wali dishes bhi dikhaun?`);
         }
         case 'like': {
           const { one } = which(text, choices, near());

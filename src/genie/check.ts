@@ -114,7 +114,7 @@ export function doubts(text: string, search: SearchInput, parts?: Requirement[],
 const topics: [About, RegExp][] = [
   ['km', /\bhow far\b|\bdistance\b|\bfar (?:away|is|from)\b|\bkitn[aei] door\b|\bdoori\b/],
   ['minutes', /\bhow (?:long|soon|quickly|many minutes)\b(?!.*\bopen\b)|\bdelivery time\b|\bkitn[aei] (?:der|time|samay|waqt|minute|min)\b|\bkab (?:tak )?(?:aa|mil|pahun)\w*/],
-  ['price', /\b(?:price|cost|costs|daam)\b|\bhow much\b(?! (?:time|longer|spic))|\bkitne (?:ka|ki|ke|rupaye|paise)\b/],
+  ['price', /\b(?:price(?! bands?)|cost|costs|daam)\b|\bhow much\b(?! (?:time|longer|spic))|\bkitne (?:ka|ki|ke|rupaye|paise)\b/],
   ['rating', /\b(?:rating|rated|stars?)\b/], ['spice', /\bhow (?:spicy|hot)\b|\bspice level\b|\bkitn[aei] (?:teekh|tikh|spicy|mirch)\w*/],
   ['hours', /\bopening (?:hours|times?)\b|\bhow (?:long|late) .*\bopen\b|\bwhen (?:do|does|will|is) .*\b(?:open|close)\b|\bkab (?:khul|band)\w*/],
 ];
@@ -127,7 +127,9 @@ export function asAsked(text: string, plan: Look): Look {
   const other = named.length > 0 && plainly && !plan.about.some(topic => named.includes(topic) || (topic === 'kitchen_rating' && named.includes('rating')));
   // "Which is the cheapest, and how far is it?" is two questions.
   const same: Partial<Record<About, About>> = { rating: 'kitchen_rating', price: 'total' };
-  const missing = named.filter(topic => !plan.about.includes(topic) && !plan.about.includes(same[topic]!) && !(plan.sort && fieldOf[topic as keyof typeof fieldOf] === plan.sort.by));
+  // "From a kitchen rated 4 or higher" is about the kitchen, and the test has it already.
+  const tested = (topic: About | undefined) => !!topic && topic in fieldOf && !!plan.test?.ranges?.[fieldOf[topic as keyof typeof fieldOf]];
+  const missing = named.filter(topic => !plan.about.includes(topic) && !plan.about.includes(same[topic]!) && !tested(topic) && !tested(same[topic]) && !(plan.sort && fieldOf[topic as keyof typeof fieldOf] === plan.sort.by));
   return { ...plan, ...(other ? { about: named } : missing.length > 0 && { about: [...plan.about, ...missing] }), ...(time && { open_at: time }) };
 }
 

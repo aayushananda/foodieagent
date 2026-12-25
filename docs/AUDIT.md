@@ -15,9 +15,9 @@ This is the log of the audit that began on 24 December 2026. It lists every bug 
 | Requests by field, in the place of part D | 327 written. Checks 1 and 2 pass and are part of the normal tests. Check 3 needs the real model |
 | A. Answers against the menu | Done. 34,350 answers compared: 19,402 wrong before, 0 now |
 | B. The tools, the way the judges use them | Done. Fifteen tasks in [tasks.test.ts](../test/tasks.test.ts) |
-| C. The screens, as a customer | Under way |
+| C. The screens, as a customer | Done. Sixteen journeys at all four sizes, and every picture looked at |
 | E. What is remembered | Done. Sixteen steps at all four sizes: nothing gets into the account without a yes |
-| F. Every sentence | Under way |
+| F. Every sentence | Done. Every sentence in the code, and every answer to the 327 requests with and without the model |
 
 "Before" is the version of 24 December, before the audit (`2fd37a7`).
 
@@ -428,10 +428,30 @@ The dishes were right in all of these, so the tests of the 327 requests had pass
 - **Cause:** when Genie asks something, the dishes stay where they are. That was also done when the same answer had just brought new ones, so the old ones were put in front.
 - **Fix:** a question only keeps the old dishes when there are no new ones ([controller.ts](../src/genie/controller.ts), `wonder`). A dish that breaks a limit can also no longer stand before one that fits, whoever puts it there ([lay.ts](../src/table/lay.ts)).
 
+### 58. "The cheapest kitchen that's open now is Masala Kitchen 17" (level 2)
+- **Did:** asked "which is cheaper, Masala Kitchen 17 or Spice Express 89?"
+- **Saw:** a sentence about the whole city, and a wrong one. Several other kitchens are cheaper.
+- **Should see:** "Masala Kitchen 17 is cheaper, in price band 2. Spice Express 89 is in price band 3."
+- **Cause:** the best of the kitchens they had named got the words for the best of all kitchens.
+- **Fix:** two or three kitchens that somebody names are held against each other, with the facts of both ([look.ts](../src/genie/look.ts), `aboutKitchens`).
+
+### 59. "4 or more" was read as "spicy" (level 2)
+- **Did:** asked in Hinglish which of the dishes are "4 ya zyada teekhi".
+- **Saw:** Butter Chicken among them, with a spice level of 3. "Which come from a kitchen in price band 1?" listed the prices, and "which are not from Chaat Point 23?" got "None of these is from Chaat Point 23 and not from Chaat Point 23."
+- **Should see:** what was asked for, and nothing else.
+- **Cause:** the code answered these questions by itself, and left out the part that it couldn't read.
+- **Fix:** a question with a number that the code has no place for goes to the model ([read.ts](../src/genie/read.ts), `hasSpareNumber`). Without the model, only the plain facts are told. A price band is no price, and a kitchen that they rule out isn't one that they want.
+
 ### Smaller ones
 
 | Did | Saw | Now | Level |
 | --- | --- | --- | :-: |
+| "Which of these comes from the best kitchen?" | "The best kitchen is Butter Chicken" | "Butter Chicken is from the best kitchen, Masala Kitchen 17, rated 4.7 out of 5." | 2 |
+| "Which of these come from Chaat Point 23?" | "Gulab Jamun, Rasmalai and Rasmalai" | "Gulab Jamun and 2 Rasmalai are from Chaat Point 23." | 3 |
+| "Which of these are not rice dishes?" | "Chilli Paneer and Veg Manchurian are no rice. The others aren't." | "Chilli Paneer and Veg Manchurian aren't rice dishes. The others are." | 2 |
+| "Is the first one a rice dish?" | "No, Butter Chicken isn't rice. It has meat or fish." | "No, Butter Chicken isn't a rice dish." | 3 |
+| "Kya pehla wala combo hai?" and other questions in Hinglish | English pieces in the middle: "a combo portion nahi hai", "under ₹150 nahi hai", "from Chaat Point 23 hain" | Hinglish throughout | 3 |
+| "Something mild and vegetarian" without the model | "No kitchen in Pune has a dish called “mild and vegetarian”." | "Genie can't chat right now. Try a dish name, or use the limits above." | 2 |
 | Avoided peanut, where no gulab jamun has a list of allergens | "The closest gulab jamun doesn't say which allergens it has." | "Every gulab jamun that's open now has no list of allergens, and you avoid peanut." | 2 |
 | "12 min" | "At least 12" | At most 12 minutes | 2 |
 | "Remove line 2" with one line on the bill | The only dish was gone | Genie says that there is only one line | 1 |

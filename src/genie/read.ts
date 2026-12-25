@@ -3,7 +3,7 @@ import { inName } from '../close.ts';
 import { kindOf, plainWords } from '../names.ts';
 import type { SearchInput } from '../contract.ts';
 import { isKitchen, kitchensIn, listed, meaningOf, oneName, type Meaning } from '../wants.ts';
-import { allergiesIn, hourIn, kitchenWishes, minutesIn, opens, priceIn, termsIn } from './heard.ts';
+import { allergiesIn, hourIn, kitchenWishes, minutesIn, numbersIn, opens, priceIn, termsIn } from './heard.ts';
 import type { Inquiry } from './look.ts';
 import type { About } from './plan.ts';
 
@@ -92,7 +92,7 @@ export function portionsIn(text: string) {
 
 /** Facts that somebody may want as well. What a dish is, such as spicy or vegetarian, is a word of the menu and heard with the rest of those. */
 const facts: [About, RegExp][] = [
-  ['price', /\b(?:prices?|costs?|rate|daam|how much(?! (?:time|spice|spicier|longer))|kitne (?:ka|ki|ke|rupaye|paise))\b/],
+  ['price', /\b(?:prices?(?! bands?)|costs?|rate|daam|how much(?! (?:time|spice|spicier|longer))|kitne (?:ka|ki|ke|rupaye|paise))\b/],
   ['minutes', /\b(?:takes? (?:very |too |so )?long|how (?:long|soon|fast|quickly)|how (?:many|much) (?:minutes|time)|delivery time|kitni der|kitna (?:time|samay|waqt)|kitne (?:minutes?|min)|(?<!\b(?:this|next|last|same|any|every|first) )time)\b/],
   ['spice', /\bhow (?:spicy|hot|mild)\b|\bspic(?:e levels?|iness)\b|\bkitn[aie] (?:teekh[aei]|tikh[aei]|spicy)\b/],
   ['kitchen_rating', /\b(?:good|nice|decent) (?:kitchen|restaurant)\b|\b(?:kitchen|restaurant)(?:'s)? rat(?:ing|ed)\b|\brating of (?:the|its|that) (?:kitchen|restaurant)\b|\b(?:kitchen|restaurant) (?:any )?good\b|\bhow good is (?:the|its|that) (?:kitchen|restaurant)\b/],
@@ -113,7 +113,7 @@ function aboutKitchen(raw: string): Inquiry | null {
   if (!name || others.length || !asks.test(text) || termsIn(raw).length || placesIn(text, 6).length || /^(?:can|could|will|would) you\b|\bwhat(?:'s| is|s)? good\b/.test(text)) return null;
   const about = ofKitchens.filter(([, words]) => words.test(text)).map(([topic]) => topic);
   const time = opens.test(text) ? hourIn(text) : null;
-  const left = ofKitchens.reduce((rest, [, words]) => rest.replace(new RegExp(words, 'g'), ' '), text).replace(/\b(?:how|late|till|until|tak|away|kab|tomorrow|kal|midnight|noon|[ap]m|baje|raat|night|morning|evening)\b/g, ' ');
+  const left = ofKitchens.reduce((rest, [, words]) => rest.replace(new RegExp(words, 'g'), ' '), text).replace(/\b(?:how|late|till|until|tak|away|kab|tomorrow|kal|midnight|noon|[ap]m|baje|raat|night|morning|evening|right|currently|kais[aei])\b/g, ' ');
   return about.length && !dishWords(left) ? { at: [name], about, test: null, sort: null, ...(time && { open_at: time }) } : null;
 }
 /** The question in these words with everything that it asks, or null when it isn't one that the menu answers. "Is it spicy, and does it have nuts?" is two. */
@@ -142,6 +142,8 @@ export function questionIn(raw: string): Inquiry | null {
   }
   const [yes, no] = [true, false].map(wants => [...more.filter(term => (term.wants !== false) === wants).map(term => term.said), ...places.filter(place => place.wants === wants).map(place => place.name)]) as [string[], string[]];
   const { with_any, exclude_allergens, ...first } = q.test ?? {};
+  // "Not from Dosa Point 12" names the kitchen, and wants none of it.
+  if (first.with) first.with = first.with.filter(word => !no.includes(word));
   // Among many dishes, it matters whether they hope for it or not.
   const labels = [...with_any ?? [], ...exclude_allergens ?? []];
   const { avoid } = allergiesIn(raw);
@@ -151,11 +153,17 @@ export function questionIn(raw: string): Inquiry | null {
     return { ...q, about: about.filter(topic => topic !== 'label'), sort, test: { ...others, with_any: [...some, ...yes, ...labels.map(label => label.replaceAll('_', ' '))] } };
   }
   const without = !!exclude_allergens || (labels.length > 0 && labels.every(label => avoid.includes(label)));
-  const test: SearchInput = { ...first, ...(labels.length && (without ? { exclude_allergens: labels } : { with_any: labels })), ...((first.with || yes.length) && { with: [...first.with ?? [], ...yes] }), ...(no.length && { without: no }),
+  const test: SearchInput = { ...first, ...(labels.length && (without ? { exclude_allergens: labels } : { with_any: labels })), ...((first.with?.length || yes.length) && { with: [...first.with ?? [], ...yes] }), ...(no.length && { without: no }),
     ...(cap && (cap.strict ? { under_inr: cap.inr } : { max_price_inr: cap.inr })), ...(wait && { max_eta_minutes: wait }) };
   return { ...q, about, sort, test: Object.keys(test).length ? test : null };
 }
 const labelled = (q: Inquiry) => q.about.includes('label') && !!q.test;
+/** "Rated above 4.5", "4 ya zyada teekhi": a number that this question has no place for. */
+export function hasSpareNumber(raw: string, q: Inquiry): boolean {
+  const { max_price_inr, under_inr, max_eta_minutes } = q.test ?? {};
+  const placed = new Set([max_price_inr, under_inr, max_eta_minutes, q.count, q.whatIf?.count, ...(q.open_at ? [0, 1].flatMap(i => { const n = Number(q.open_at!.split(':')[i]); return [n, n % 12 || 12]; }) : []), ...placesIn(tidy(raw), 6)]);
+  return numbersIn(apartFromKitchens(raw)).some(n => !placed.has(n));
+}
 function firstQuestion(raw: string): Inquiry | null {
   const text = tidy(apartFromKitchens(raw));
   const labels = labelsIn(text);
@@ -173,7 +181,7 @@ function firstQuestion(raw: string): Inquiry | null {
   }
   const quantity = portionsIn(text);
   const about = (topic: About | null, test: SearchInput | null = null, more: Partial<Inquiry> = {}): Inquiry => ({ at: [], about: topic ? [topic] : [], test, sort: null, ...(either && { which: true }), ...more });
-  const money = /\b(?:price|prices|costs?|rate|daam|total|pay|kitne (?:ka|ki|ke|mein|me|rupaye|paise)|kitn[ae] (?:hai|hoga|hoge|lagega|ka|paisa)|how much(?! time))\b/.test(text);
+  const money = /\b(?:prices?(?! bands?)|costs?|rate|daam|total|pay|kitne (?:ka|ki|ke|mein|me|rupaye|paise)|kitn[ae] (?:hai|hoga|hoge|lagega|ka|paisa)|how much(?! time))\b/.test(text);
   if ((money && /\b(?:if|agar|suppose|would)\b|\b(?:karun|karu|karoon|karein|kar dun|lun|loon|mangaun) toh?\b/.test(text)) || /\bwhat if (?:i|we)\b|^agar\b.*\b(?:dun|doon|karun|loon|lun)\b/.test(text)) {
     const times = /\b(?:doubl\w*|twice)\b/.test(text) ? 2 : /\btripl\w*\b/.test(text) ? 3 : undefined;
     const many = quantity ?? numberIn(text.match(new RegExp(`\\b(?:make|made|had|have|order(?:ed)?|take|took|get|got|add(?:ed)?|kar\\w*|lun|loon|le\\w*) (?:it |that |them |this )?${count}\\b`))?.[1] ?? text.match(new RegExp(`\\b${count} (?:kar\\w*|lun|loon|le\\w*|hote|hoti)\\b`))?.[1] ?? '-');

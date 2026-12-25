@@ -1,10 +1,10 @@
 import { inName } from '../close.ts';
 import { plainWords } from '../names.ts';
-import { isKitchen, kitchensIn, listed } from '../wants.ts';
+import { isKitchen, kitchensIn, listed, meaningOf } from '../wants.ts';
 import { allergiesIn, anyKitchen, eats, termsIn, type Term } from './heard.ts';
 import type { Inquiry } from './look.ts';
 import type { Change, Find, Plan } from './plan.ts';
-import { dishWords, it, labelsIn, numberIn, onlyPoints, placesIn, questionIn, tidy, count } from './read.ts';
+import { dishWords, hasSpareNumber, it, labelsIn, numberIn, onlyPoints, placesIn, questionIn, tidy, count } from './read.ts';
 import type { Option, State } from './store.ts';
 
 // What needs no model: buttons, exact commands, the name of a dish or a kitchen, an allergy, and any question about a label.
@@ -192,8 +192,10 @@ export function certainly(raw: string, previous: State, rules: { affirmative: bo
   if (rules.clear) return { by: 'forget' };
   const offer = pending && ['widen', 'instead', 'add', 'switch'].includes(pending.kind);
   const question = questionIn(raw) ?? (pending?.kind === 'about' && onlyPoints(raw) ? pending.question : null);
+  // Only a model can tell what "4 or more" is about. Without one, the facts are still an answer, but a test that leaves out the four is a wrong one.
+  const loose = question && !question.about.includes('label') && hasSpareNumber(raw, question);
   // "What is the cheapest without dairy?" is more than a question about a label. To compare two labels is to read both.
-  if (question && (question.sort || !termsIn(raw).some(term => term.sort)) && !/\b(?:better|than|except)\b/.test(text) && (question.about.includes('label') || !/\b(?:compare|difference|vs|versus|between)\b/.test(text))) return { by: 'question', question };
+  if (question && (!loose || (alone && !question.test)) && (question.sort || !termsIn(raw).some(term => term.sort)) && !/\b(?:better|than|except)\b/.test(text) && (question.about.includes('label') || !/\b(?:compare|difference|vs|versus|between)\b/.test(text))) return { by: 'question', question };
   const sure = sureOf(raw, !!offer);
   if (sure) return { by: 'sure', sure };
   if (rules.affirmative || rules.approved || rules.saveLabels) return { by: 'yes' };
@@ -237,7 +239,9 @@ export function certainly(raw: string, previous: State, rules: { affirmative: bo
   const words = onlyMenu(raw, previous);
   if (words) return find({ with: words });
   const guess = plainWords(text).split(' ').filter(word => !asksToSee.has(word));
-  if (alone && guess.length && guess.length <= 3 && !/[?\d]/.test(text) && guess.every(word => /^[a-z]{3,}$/.test(word) && !common.has(word) && numberIn(word) < 1) && !termsIn(text).some(term => term.sort || term.wants === false)) {
+  // "Mild and veg" is a wish for the model, and nothing that anybody would call a dish.
+  const wish = guess.every(word => ['and', 'or', 'aur', 'ya', 'portion', 'portions'].includes(word) || !['name', 'unsaid'].includes(meaningOf(word).is));
+  if (alone && !wish && guess.length && guess.length <= 3 && !/[?\d]/.test(text) && guess.every(word => /^[a-z]{3,}$/.test(word) && !common.has(word) && numberIn(word) < 1) && !termsIn(text).some(term => term.sort || term.wants === false)) {
     const name = guess.join(' ');
     return guess.some(inName) ? find({ with: [name] }) : { by: 'name', name };
   }

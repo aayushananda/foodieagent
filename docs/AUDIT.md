@@ -554,6 +554,13 @@ The dishes were right in all of these, so the tests of the 327 requests had pass
 - **Cause:** the tools had a list of seven other names. Genie reads the dictionary of the whole app.
 - **Fix:** one dictionary for both ([profile.ts](../src/profile.ts), `normalizeAllergens`). The label for a whole group covers each part of it. What no label covers, such as fish or sesame, still leaves out every dish. The description of the tool names the seven labels.
 
+### 76. "Non spicy biryani" found everything but that (level 2)
+- **Did:** searched with the tools for a dish in the words that people use: "show me aloo paratha", "non spicy biryani", "biryani between 200 and 300", "4 star dosa", "cheap street food", "dosa within an hour".
+- **Saw:** 450 dishes for "non spicy biryani", and "No open kitchen in Bengaluru has show aloo paratha right now." for the first one.
+- **Should see:** the same as for the exact search: mild biryani, aloo paratha, and so on.
+- **Cause:** the phrases were tested one at a time, so each new one could fall into a gap.
+- **Fix:** 118 ways to ask for a dish were tried with all 46 dishes on the menu, and compared with the exact search for the same. 33 of these ways went wrong. All of them now find the same dishes in the same order ([phrases.ts](../src/phrases.ts)), and a test goes through every one of them ([phrases.test.ts](../test/phrases.test.ts)).
+
 ### Smaller ones
 
 | Did | Saw | Now | Level |

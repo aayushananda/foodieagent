@@ -4,6 +4,7 @@ import { Commerce } from '../src/commerce.ts';
 import type { SearchInput, SearchOutput } from '../src/contract.ts';
 import type { Provider } from '../src/genie/provider.ts';
 import { authenticate } from '../src/identity.ts';
+import { onTheMenu } from '../src/names.ts';
 import { open } from './table-helpers.ts';
 
 /** What an assistant may send to search_restaurants, how it was read, and the kinds of dishes that must be among the first six. */
@@ -128,4 +129,47 @@ test('Genie keeps both wishes of "cheap and best", whichever of them a model hea
     assert.deepEqual([answer.topic, answer.limits.minutes], [topic, minutes], `${say} ${JSON.stringify(heard)}`);
     assert.ok(answer.table!.dishes.length, say);
   }
+});
+
+/** Every way to say it, and the exact search for the same. `d` is a dish on the menu, and `e` is another one. */
+type Way = [say: (d: string, e: string) => string, search: (d: string, e: string) => SearchInput];
+const ways: Way[] = [
+  [d => d, d => ({ query: d })], [d => d.toUpperCase(), d => ({ query: d })], [d => `some ${d}`, d => ({ query: d })], [d => `${d} please`, d => ({ query: d })], [d => `show me ${d}`, d => ({ query: d })], [d => `I want ${d}`, d => ({ query: d })], [d => `order ${d}`, d => ({ query: d })],
+  [d => `${d}s`, d => ({ query: d })], [d => `${d} dish`, d => ({ query: d })], [d => `${d} delivery`, d => ({ query: d })], [d => `${d} restaurants`, d => ({ query: d })], [d => `places with ${d}`, d => ({ query: d })],
+  [d => `cheap ${d}`, d => ({ query: d, sort_by: 'total_inr' })], [d => `the cheapest ${d}`, d => ({ query: d, sort_by: 'total_inr' })], [d => `best ${d}`, d => ({ query: d, sort_by: 'dish_rating' })], [d => `good ${d}`, d => ({ query: d })], [d => `fast ${d}`, d => ({ query: d, sort_by: 'eta_minutes' })],
+  [d => `${d} under 300`, d => ({ query: d, under_inr: 300 })], [d => `${d} under Rs 300`, d => ({ query: d, under_inr: 300 })], [d => `${d} below ₹300`, d => ({ query: d, under_inr: 300 })], [d => `${d} up to 300 rupees`, d => ({ query: d, max_price_inr: 300 })], [d => `${d} within 40 minutes`, d => ({ query: d, max_eta_minutes: 40 })], [d => `${d} in 40 min`, d => ({ query: d, max_eta_minutes: 40 })],
+  [d => `${d} between 200 and 300`, d => ({ query: d, ranges: { total_inr: { at_least: 200, at_most: 300 } } })], [d => `${d} rated above 4`, d => ({ query: d, ranges: { dish_rating: { over: 4 } } })], [d => `4 star ${d}`, d => ({ query: d, min_dish_rating: 4 })],
+  [d => `two ${d}`, d => ({ query: d, quantity: 2 })], [d => `2 x ${d}`, d => ({ query: d, quantity: 2 })], [d => `${d} for two people`, d => ({ query: d })], [d => `${d} for me`, d => ({ query: d })],
+  [d => `vegetarian ${d}`, d => ({ query: d, veg_only: true })], [d => `jain ${d}`, d => ({ query: d, jain_only: true })], [d => `spicy ${d}`, d => ({ query: d, min_spice: 3 })], [d => `mild ${d}`, d => ({ query: d, max_spice: 2 })], [d => `${d} not spicy`, d => ({ query: d, max_spice: 2 })], [d => `${d}, not too spicy`, d => ({ query: d, max_spice: 2 })],
+  [d => `${d} without nuts`, d => ({ query: d, exclude_allergens: ['peanut', 'tree_nut'] })], [d => `nut free ${d}`, d => ({ query: d, exclude_allergens: ['peanut', 'tree_nut'] })], [d => `dairy-free ${d}`, d => ({ query: d, exclude_allergens: ['dairy'] })], [d => `${d}, no dairy`, d => ({ query: d, exclude_allergens: ['dairy'] })], [d => `${d} with no dairy or gluten`, d => ({ query: d, exclude_allergens: ['dairy', 'gluten'] })],
+  [d => `large ${d}`, d => ({ with: [d, 'large'] })], [d => `${d} near me`, d => ({ query: d, sort_by: 'distance_km' })], [d => `nearest ${d}`, d => ({ query: d, sort_by: 'distance_km' })], [d => `${d} open now`, d => ({ query: d })],
+  [(d, e) => `${d} and ${e}`, (d, e) => ({ with_any: [d, e] })], [(d, e) => `${d} or ${e}`, (d, e) => ({ with_any: [d, e] })], [(d, e) => `${d}, ${e}`, (d, e) => ({ with_any: [d, e] })], [(d, e) => `${d} with ${e}`, (d, e) => ({ with_any: [d, e] })], [(d, e) => `either ${d} or ${e}`, (d, e) => ({ with_any: [d, e] })],
+  [d => `spicy vegetarian ${d} under 400`, d => ({ query: d, veg_only: true, min_spice: 3, under_inr: 400 })], [d => `cheap ${d} without dairy within 45 minutes`, d => ({ query: d, sort_by: 'total_inr', exclude_allergens: ['dairy'], max_eta_minutes: 45 })], [d => `best rated ${d} under 350 rupees`, d => ({ query: d, sort_by: 'dish_rating', under_inr: 350 })],
+  [d => `something like ${d}`, d => ({ query: d })], [d => `a plate of ${d}`, d => ({ query: d, quantity: 1 })], [d => `one portion of ${d}`, d => ({ query: d, quantity: 1 })], [d => `${d} for dinner tonight`, d => ({ query: d })], [d => `${d} for lunch`, d => ({ query: d })], [d => `${d} asap`, d => ({ query: d, sort_by: 'eta_minutes' })], [d => `${d} quickly`, d => ({ query: d, sort_by: 'eta_minutes' })],
+  [d => `highly rated ${d}`, d => ({ query: d, sort_by: 'dish_rating' })], [d => `top rated ${d}`, d => ({ query: d, sort_by: 'dish_rating' })], [d => `affordable ${d}`, d => ({ query: d, sort_by: 'total_inr' })], [d => `inexpensive ${d}`, d => ({ query: d, sort_by: 'total_inr' })], [d => `budget ${d}`, d => ({ query: d, sort_by: 'total_inr' })], [d => `low cost ${d}`, d => ({ query: d, sort_by: 'total_inr' })],
+  [d => `${d} less than 300`, d => ({ query: d, under_inr: 300 })], [d => `${d} < 300`, d => ({ query: d, under_inr: 300 })], [d => `${d} <= 300`, d => ({ query: d, max_price_inr: 300 })], [d => `${d} max 300`, d => ({ query: d, max_price_inr: 300 })], [d => `${d} ₹300 max`, d => ({ query: d, max_price_inr: 300 })], [d => `${d} 300 rupees or less`, d => ({ query: d, max_price_inr: 300 })], [d => `${d} not more than ₹300`, d => ({ query: d, max_price_inr: 300 })], [d => `${d} under 300/-`, d => ({ query: d, under_inr: 300 })], [d => `${d} costing less than 300 rupees`, d => ({ query: d, under_inr: 300 })],
+  [d => `${d} delivered in 40 minutes`, d => ({ query: d, max_eta_minutes: 40 })], [d => `${d} that arrives within 40 minutes`, d => ({ query: d, max_eta_minutes: 40 })], [d => `${d} in under 40 minutes`, d => ({ query: d, ranges: { eta_minutes: { under: 40 } } })], [d => `${d} within half an hour`, d => ({ query: d, max_eta_minutes: 30 })], [d => `${d} within an hour`, d => ({ query: d, max_eta_minutes: 60 })], [d => `${d} with fast delivery`, d => ({ query: d, sort_by: 'eta_minutes' })],
+  [d => `${d}, spicy`, d => ({ query: d, min_spice: 3 })], [d => `very spicy ${d}`, d => ({ query: d, min_spice: 4 })], [d => `non spicy ${d}`, d => ({ query: d, max_spice: 2 })], [d => `less spicy ${d}`, d => ({ query: d, sort_by: 'spice_level' , sort_order: 'asc' })],
+  [d => `pure veg ${d}`, d => ({ query: d, veg_only: true })], [d => `${d} veg only`, d => ({ query: d, veg_only: true })], [d => `${d} (vegetarian)`, d => ({ query: d, veg_only: true })], [d => `eggless ${d}`, d => ({ query: d, exclude_allergens: ['egg'] })], [d => `${d} no egg`, d => ({ query: d, exclude_allergens: ['egg'] })],
+  [d => `${d} that contains no dairy`, d => ({ query: d, exclude_allergens: ['dairy'] })], [d => `${d} free of dairy`, d => ({ query: d, exclude_allergens: ['dairy'] })], [d => `${d} that is dairy free`, d => ({ query: d, exclude_allergens: ['dairy'] })], [d => `${d} without dairy and without gluten`, d => ({ query: d, exclude_allergens: ['dairy', 'gluten'] })], [d => `${d} but no nuts`, d => ({ query: d, exclude_allergens: ['peanut', 'tree_nut'] })], [d => `${d} except nuts`, d => ({ query: d, exclude_allergens: ['peanut', 'tree_nut'] })],
+  [d => `${d} rated 4+`, d => ({ query: d, min_dish_rating: 4 })], [d => `${d} with a rating of 4 or higher`, d => ({ query: d, min_dish_rating: 4 })], [d => `${d} with rating above 4`, d => ({ query: d, ranges: { dish_rating: { over: 4 } } })], [d => `${d} with good ratings`, d => ({ query: d, sort_by: 'dish_rating' })],
+  [d => `${d} 200-300 rupees`, d => ({ query: d, ranges: { total_inr: { at_least: 200, at_most: 300 } } })], [d => `${d} from ₹200 to ₹300`, d => ({ query: d, ranges: { total_inr: { at_least: 200, at_most: 300 } } })], [d => `${d} around 300`, d => ({ query: d, ranges: { total_inr: { at_least: 240, at_most: 360 } } })], [d => `${d} in about 30 minutes`, d => ({ query: d, max_eta_minutes: 36 })],
+  [d => `${d} restaurant`, d => ({ query: d })], [d => `restaurants serving ${d}`, d => ({ query: d })], [d => `places that serve ${d}`, d => ({ query: d })], [d => `I'm looking for ${d}`, d => ({ query: d })], [d => `can I get ${d}`, d => ({ query: d })], [d => `can you find me some ${d}?`, d => ({ query: d })], [d => `craving ${d}`, d => ({ query: d })],
+  [d => `mujhe ${d} chahiye`, d => ({ query: d })], [d => `sasta ${d}`, d => ({ query: d, sort_by: 'total_inr' })], [d => `${d} 300 se kam`, d => ({ query: d, under_inr: 300 })], [d => `bina nuts ka ${d}`, d => ({ query: d, exclude_allergens: ['peanut', 'tree_nut'] })], [d => `teekha ${d}`, d => ({ query: d, min_spice: 3 })], [(d, e) => `${d} aur ${e}`, (d, e) => ({ with_any: [d, e] })], [(d, e) => `${d} ya ${e}`, (d, e) => ({ with_any: [d, e] })],
+];
+test('a hundred ways to ask for a dish find the same as the exact search', async t => {
+  const h = await open(t, { profile: { city: 'Mumbai' } });
+  const { principal } = (await authenticate(h.db, 'Bearer ' + h.web.cookie.split('=')[1]!, true))!;
+  const shop = new Commerce(h.db, async () => new Date('2026-12-21T14:00:00Z'));
+  const find = async (input: SearchInput) => { const r = (await shop.execute('search_restaurants', principal.id, { ...input, limit: 50 })) as SearchOutput; return [r.total_matches, r.matches.map(m => m.dish_id).join()]; };
+  const all = [...onTheMenu];
+  const wrong: string[] = [];
+  // Every way takes another four dishes, as the name of a dish and as one of the words.
+  for (const [i, [say, search]] of ways.entries()) for (const n of [0, 1, 2, 3]) {
+    const [d, e] = [all[(i * 4 + n) % all.length]!, all[(i * 4 + n + 17) % all.length]!];
+    const [found, exact] = [await find(n % 2 ? { with: [say(d, e)] } : { query: say(d, e) }), await find(search(d, e))];
+    if (found.join() !== exact.join()) wrong.push(`${say(d, e)}: ${found[0]}, and not ${exact[0]}`);
+  }
+  assert.ok(ways.length > 100);
+  assert.deepEqual(wrong, []);
 });

@@ -82,10 +82,11 @@ export interface Bill {
    * placing     the server is working on it
    * second-yes  the server wants one more yes (orders over ₹2,000)
    * stale       the price check has run out and must be done again
+   * refused     the server has said no to this order, and a note says why
    * placed      the server has confirmed it; the stamp comes down, then the screens call go('tracking')
    *             Set `order` at the same moment, and leave these lines alone until then.
    */
-  state: 'checking' | 'open' | 'placing' | 'second-yes' | 'stale' | 'placed';
+  state: 'checking' | 'open' | 'placing' | 'second-yes' | 'stale' | 'refused' | 'placed';
 }
 
 export interface Order {

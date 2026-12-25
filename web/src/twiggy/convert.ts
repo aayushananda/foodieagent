@@ -262,7 +262,7 @@ export function refusal(code: string, o: { labels?: string[]; kitchen?: string; 
     case 'OUTSIDE_DELIVERY_CITY':
       return `${kitchen} doesn't deliver to your city.`;
     case 'MULTIPLE_RESTAURANTS':
-      return 'An order can hold one kitchen. Yours has dishes from another one.';
+      return 'One order comes from one kitchen, and yours has dishes from another one.';
     case 'DISH_NOT_FOUND':
     case 'RESTAURANT_NOT_FOUND':
       return "That isn't on the menu any more.";

@@ -196,23 +196,29 @@ function closest(c: Case, w: Within, wish: Wish, hi: boolean) {
   return `The closest ${wish.many || wish.one === 'dish' ? 'match' : wish.one} is ${short(c.name)}, but it ${against(c, w)}.`;
 }
 
-/** Nobody has it. `until` is when the first kitchen that does have it opens. */
+/** Nobody has it. `until` is when the first kitchen that does have it opens. With `later`, these words go on where `shut` stops. */
 export function nowhere(wish: Wish, where: Where, until: string | null, instead: string | null, hi = false): string {
   const { kitchen, city, later } = where;
   const { any } = wish;
   const [no, ask] = hi ? [
-    kitchen ? `${kitchen} mein ${any} nahi hai.` : until ? `${city} mein ${until} se pehle kisi kitchen mein ${any} nahi milega.`
-      : `${city} mein ${later ? 'kisi' : 'abhi kisi khule'} kitchen mein ${any} nahi hai.`,
+    kitchen ? `${later ? 'Us' : kitchen + ' '}mein ${any} nahi hai.` : until ? `${later ? 'Kisi' : `${city} mein ${until} se pehle kisi kitchen`} mein ${any} ${later ? until + ' se pehle ' : ''}nahi milega.`
+      : later ? `Kisi mein ${any} nahi hai.` : `${city} mein abhi kisi khule kitchen mein ${any} nahi hai.`,
     instead && `Uski jagah ${kindOf(instead)} chalega?`,
   ] : [
-    kitchen ? `${kitchen} doesn't have ${any}.` : `No ${later ? '' : 'open '}kitchen in ${city} has ${any}${until ? ` until ${until}` : later ? '' : ' right now'}.`,
+    kitchen ? `${later ? 'It' : kitchen} doesn't have ${any}.` : `${later ? 'None of them' : 'No open kitchen in ' + city} has ${any}${until ? ' until ' + until : later ? '' : ' right now'}.`,
     instead && `Would you like ${kindOf(instead)} instead?`,
   ];
   return ask ? no + ' ' + ask : no;
 }
-/** Nothing can be ordered at this moment. `opens` is null when nobody knows when that changes. */
-export function shut(where: Where, opens: string | null, hi = false): string {
+/** Nothing can be ordered at this moment. `opens` is null when nobody knows when that changes. `more` is what there is to say about later. */
+export function shut(where: Where, opens: string | null, hi = false, more = ''): string {
   const { kitchen, city } = where;
+  if (more) {
+    const closed = hi ? `${kitchen ?? city + ' mein sab kitchens'} ${opens ? opens + ' tak' : 'abhi'} band hai${kitchen ? '' : 'n'}` : `${kitchen ?? 'Every kitchen in ' + city} is closed ${opens ? 'until ' + opens : 'right now'}`;
+    // "Every kitchen in Pune is closed until 10:00 am, and none of them has sushi."
+    const same = hi ? /^(?:Kisi|Us)mein |^Kisi mein /.test(more) : /^(?:None of them|It doesn't have) /.test(more);
+    return closed + (same ? (hi ? ', aur ' : ', and ') + more[0]!.toLowerCase() + more.slice(1) : '. ' + more);
+  }
   if (hi) return kitchen ? `${kitchen} abhi band hai.` + (opens ? ` ${opens} par khulega.` : '') : `${city} mein abhi sab kitchens band hain.` + (opens ? ` Pehla ${opens} par khulega.` : '');
   return kitchen ? `${kitchen} is closed right now.` + (opens ? ` It opens at ${opens}.` : '') : `Every kitchen in ${city} is closed right now.` + (opens ? ` The first one opens at ${opens}.` : '');
 }

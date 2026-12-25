@@ -88,8 +88,9 @@ export const Dabba = memo(function Dabba(p: Props) {
                 : 'Waiting for a dish'
             }
           >
-            {dish && <img src={img(`${dish.picture}-s`)} alt="" style={turn} fetchPriority={p.big ? 'high' : 'auto'} decoding="async" />}
-            {dish && p.big && <img src={img(`${dish.picture}-l`)} alt="" style={turn} fetchPriority="high" decoding="async" />}
+            {/* A new dish gets a new image. The same one would show the old food under the new name until its picture has loaded. */}
+            {dish && <img key={dish.picture} src={img(`${dish.picture}-s`)} alt="" style={turn} fetchPriority={p.big ? 'high' : 'auto'} decoding="async" />}
+            {dish && p.big && <img key={`${dish.picture}-l`} src={img(`${dish.picture}-l`)} alt="" style={turn} fetchPriority="high" decoding="async" />}
           </button>
         </div>
       </div>

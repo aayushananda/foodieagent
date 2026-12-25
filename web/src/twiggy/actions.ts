@@ -104,7 +104,12 @@ export function createTwiggy() {
     const { code, details } = error;
     const lines = shownLines(state);
     const o = { labels: details.conflicting_allergens, kitchen: lines[0]?.dish.kitchen, total: details.total_inr, cap: details.cap_inr, opens: details.opens_at, basket: { lines } };
-    return { text: refusal(code, o), tone: 'problem' };
+    const text = refusal(code, o);
+    if (code === 'RESTAURANT_CLOSED' && lines[0]) {
+      api.outdate();
+      send({ type: 'shut', kitchen: lines[0].dish.kitchenId, shut: text });
+    }
+    return { text, tone: 'problem' };
   }
   /** One press that solves what the server said about the bill. */
   function wayOut(error: unknown): Button | undefined {
@@ -250,7 +255,8 @@ export function createTwiggy() {
   function saveMine(mine: Limits) {
     if (JSON.stringify(mine) === JSON.stringify(state.mine)) return;
     changeMine({ type: 'mine', mine });
-    settle();
+    // Saving what counts on this table already changes nothing about it, so the dishes stay.
+    if (!state.found || outdated(state)) settle();
   }
   function loosen(kind: 'price' | 'minutes', to: number | null) {
     changeMine({ type: 'loosen', kind, to });
@@ -591,9 +597,7 @@ export function createTwiggy() {
         return signedOut();
       }
       if (error instanceof Refusal) {
-        const note = noteFor(error);
-        send({ type: 'unsaved', dish: dish.id, note });
-        if (error.code === 'RESTAURANT_CLOSED') send({ type: 'shut', kitchen: dish.kitchenId, shut: note.text });
+        send({ type: 'unsaved', dish: dish.id, note: noteFor(error) });
         return void refresh();
       }
       mistake(error);

@@ -167,7 +167,7 @@ export function nothingFits(rows: Row[], user: Principal, input: SearchInput, no
     const opens = nextOpening(inPlay, now);
     // Waiting only helps when there is something for them by then.
     const then = opens && nothingFits(rows, user, input, opens, asked, { later: true, hi });
-    return { ...nothing, code: 'RESTAURANT_CLOSED', opens, says: [shut(place, opens && timeOf(opens), hi), ...(then ? [then.says] : [])].join(' ') };
+    return { ...nothing, code: 'RESTAURANT_CLOSED', opens, says: shut(place, opens && timeOf(opens), hi, then?.says) };
   }
   const { limits: { taste }, topic } = onScreen(search);
   const wish = wishOf(topic, taste, hi);

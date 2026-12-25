@@ -18,10 +18,13 @@ export function useCovered({ busy, looking }: Pick<Covered, 'busy' | 'looking'>,
   const [cover, setCover] = useState<{ words: string; dishes: Dish[]; scene: Scene } | null>(null);
   const since = useRef(0);
   const before = useRef(scene);
-  if (looking && !cover) setCover({ words: busy ?? '', dishes, scene });
-  else if (looking && cover && busy && cover.words !== busy) setCover({ ...cover, words: busy });
+  // What is decided here holds for this drawing already. One with the old dishes on the new screen would put them into tins that nobody has covered.
+  let now = cover;
+  if (looking && !cover) now = { words: busy ?? '', dishes, scene };
+  else if (looking && cover && busy && cover.words !== busy) now = { ...cover, words: busy };
   // They asked from another screen, so the old dishes aren't on show. The new ones can come in under their lids at once.
-  else if (!looking && cover && cover.scene !== scene) setCover({ ...cover, dishes, scene });
+  else if (!looking && cover && cover.scene !== scene) now = { ...cover, dishes, scene };
+  if (now !== cover) setCover(now);
 
   const latest = useRef(dishes);
   useEffect(() => {
@@ -29,7 +32,11 @@ export function useCovered({ busy, looking }: Pick<Covered, 'busy' | 'looking'>,
   });
   useEffect(() => {
     if (looking) {
-      if (!since.current) since.current = performance.now() + (before.current === scene ? 0 : SHEET_FIRST);
+      if (since.current) return;
+      const late = before.current === scene ? 0 : SHEET_FIRST;
+      since.current = performance.now() + late;
+      // The lids set off with the next picture that the browser draws. On a slow phone that can take a while.
+      requestAnimationFrame(() => since.current && (since.current = performance.now() + late));
       return;
     }
     if (!since.current) return;
@@ -59,5 +66,5 @@ export function useCovered({ busy, looking }: Pick<Covered, 'busy' | 'looking'>,
     before.current = scene;
   }, [scene]);
 
-  return cover ? { busy: busy ?? cover.words, looking: true, dishes: cover.dishes } : { busy, looking, dishes };
+  return now ? { busy: busy ?? now.words, looking: true, dishes: now.dishes } : { busy, looking, dishes };
 }

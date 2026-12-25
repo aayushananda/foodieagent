@@ -244,7 +244,7 @@ export function TwiggyTable({ app: live, back = true }: Props) {
     longest: Math.max(1, ...name.map((l) => l.length)),
     clash: !!app.clash && !app.shut,
     extra: dish ? longLines(dish, phone) + (app.shut && phone ? 1 : 0) : 0,
-    reply: (app.genie.busy ?? app.genie.says).length,
+    reply: app.genie.busy ?? app.genie.says,
     stage: order?.stage ?? 0,
     news: order ? newsOf(order) : '',
     billLines: bill.bill.lines.length,
@@ -254,7 +254,7 @@ export function TwiggyTable({ app: live, back = true }: Props) {
     ),
     billOut,
     longWith: app.goesWith.slice(0, 3).some((d) => shortName(d.name).length > 21),
-    card: { height: cardHeight, out: !!card },
+    card: { height: cardHeight, out: !!card, list: card === 'limits' && now.length > 0 },
   });
 
   // ---- where the person last pressed, so the next sheet can start from there

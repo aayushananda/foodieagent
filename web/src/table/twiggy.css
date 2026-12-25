@@ -220,6 +220,8 @@
   width: 112px;
   height: 112px;
   transform: rotate(-34deg);
+  /* it reaches down to the heading, and a press on "Add a limit" there must not start everything over */
+  pointer-events: none;
 }
 .tw-twig img {
   position: absolute;
@@ -728,7 +730,10 @@
   line-height: 1.24;
   letter-spacing: -0.015em;
 }
+/* there is room below, so several answers, such as two orders, may take several lines */
 .tw-gen.alone .tw-lnk {
+  flex-wrap: wrap;
+  row-gap: 0;
   margin-top: 18px;
   letter-spacing: 0;
 }
@@ -2089,7 +2094,11 @@
     right: 10px;
     top: 7px;
     padding: 8px 16px 4px;
-    gap: 16px;
+    flex-wrap: wrap;
+    gap: 0 16px;
+  }
+  .tw-note > p {
+    flex: 1 1 150px;
   }
   .tw-pan {
     padding: 16px 20px 26px;

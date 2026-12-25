@@ -91,6 +91,46 @@ test('when the server refuses a change, the bill goes back and a note says why',
     [1, 'open', 'Tadka Cafe 73 is closed right now.']);
 });
 
+test('an order that the server has said no to can not be placed, only checked again', async t => {
+  const { add, look, dish, pass, to, hold, release, recheck } = await visit(t);
+  add(dish('paneer'), 1);
+  hold('POST /api/table/review');
+  await pass(10);
+  assert.equal(look().bill.state, 'checking');
+  last(to('review')).answer({ refused: { code: 'RESTAURANT_CLOSED', opens_at: '2026-12-22T10:00:00+05:30' } });
+  await pass(10);
+  assert.deepEqual([look().bill.state, look().note?.text], ['refused', 'Tadka Cafe 73 is closed right now. It opens at 10:00 am.']);
+  // A press asks the server once more. When the kitchen has opened, the order can be placed.
+  release();
+  recheck();
+  await pass(10);
+  assert.deepEqual([look().bill.state, to('review').length], ['open', 2]);
+});
+
+test('once the server says that a kitchen is closed, the page stops saying anything else', async t => {
+  const { openDish, add, look, dish, pass, to, hold, go, laid } = await visit(t);
+  go('results');
+  await pass(10);
+  openDish('paneer');
+  hold('POST /api/table/review');
+  add(dish('paneer'), 1);
+  await pass(10);
+  const searches = to('search').length;
+  last(to('review')).answer({ refused: { code: 'RESTAURANT_CLOSED', opens_at: '2026-12-22T10:00:00+05:30' } });
+  await pass(10);
+  go('dish');
+  await pass(10);
+  assert.deepEqual([look().scene, look().shut], ['dish', 'Tadka Cafe 73 is closed right now. It opens at 10:00 am.']);
+  // The dishes on the table are from before. Less than a minute has passed, and still nothing comes from memory.
+  hold('search');
+  go('results');
+  await pass(10);
+  assert.deepEqual([look().scene, to('search').length], ['results', searches + 1]);
+  last(to('search')).answer(laid(menu.slice(0, 6), { closed: true, opens: '2026-12-22T10:00:00+05:30' }));
+  await pass(10);
+  assert.equal(look().found?.closed?.opens, '2026-12-22T10:00:00+05:30');
+});
+
 test('a dish the server refuses never stays on the bill', async t => {
   const { openDish, add, look, pass, to, hold } = await visit(t);
   openDish('D1815');

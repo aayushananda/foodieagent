@@ -326,6 +326,8 @@ export function createApi(slow: (waiting: boolean) => void) {
       running.clear();
       kept.clear();
     },
+    /** A kitchen has closed, so what was fetched before is wrong now. */
+    outdate: () => kept.clear(),
   };
 }
 export type Api = ReturnType<typeof createApi>;

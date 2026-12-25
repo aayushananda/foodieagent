@@ -31,7 +31,7 @@ export function BillPaper({ at, city, name, date, bill, open, limits, cap, onQty
   const { lines, total, state } = bill;
   const n = Math.max(1, lines.length);
   const row = n > 3 ? BILL.row : 36;
-  const over = open && (state === 'open' || state === 'checking') && limits.price != null && total > limits.price;
+  const over = open && /open|checking|refused/.test(state) && limits.price != null && total > limits.price;
   const listed = [...new Set(lines.flatMap((l) => l.dish.allergens))];
   const two = ownLine(listed, limits.price != null);
   const height = billHeight(lines.length, two);
@@ -194,12 +194,12 @@ export function BillPaper({ at, city, name, date, bill, open, limits, cap, onQty
               </button>
               <p role="status">That's Rs. {rupees(Math.ceil(total - (limits.price ?? 0))).slice(1)} over. Or take something off.</p>
             </>
-          ) : state === 'stale' ? (
+          ) : state === 'stale' || state === 'refused' ? (
             <>
               <button type="button" className="tw-go" onClick={onRecheck}>
-                Check the price again
+                {state === 'stale' ? 'Check the price again' : 'Check again'}
               </button>
-              <p role="status">The price check ran out. Nothing was ordered.</p>
+              <p role="status">{state === 'stale' && 'The price check ran out. '}Nothing was ordered.</p>
             </>
           ) : state === 'second-yes' ? (
             <>

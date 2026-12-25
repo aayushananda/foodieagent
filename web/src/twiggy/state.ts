@@ -9,7 +9,7 @@ import { answer } from '../table/lib/answers.ts';
 import { fixLabel, mustGo, NONE, together, whyNot } from '../table/lib/limits.ts';
 import { clockTime, list, rupees, shortName } from '../table/lib/words.ts';
 import { sortOf } from '../../../src/wants.ts';
-import { nowhere, tidy as tidyUp, type Why } from '../../../src/why.ts';
+import { nowhere, shut, tidy as tidyUp, type Why } from '../../../src/why.ts';
 import { wishOf } from '../../../src/wording.ts';
 import type { Again, Answer, Laid, Me, Person, Receipt, Review, Topic, Tray } from './api.ts';
 import {
@@ -376,8 +376,12 @@ export function reduce(s: State, a: Action): State {
       return s.found ? { ...moveOn(s), ...IDLE, found: { ...s.found, dishes: a.dishes, more: a.more, page: a.page, ...UNSAID } } : s;
     case 'dish':
       return { ...leave(s, 'dish'), dish: a.dish, shut: a.shut };
-    case 'shut':
-      return s.dish?.kitchenId === a.kitchen && s.shut !== a.shut ? { ...s, shut: a.shut } : s;
+    case 'shut': {
+      const shut = s.dish?.kitchenId === a.kitchen ? a.shut : s.shut;
+      // This table was laid before the kitchen closed. It is looked up again when they go back to it.
+      const found = a.shut && s.found && !s.found.closed ? { ...s.found, about: 'closed' } : s.found;
+      return shut === s.shut && found === s.found ? s : { ...s, shut, found };
+    }
 
     case 'wish': {
       const kitchen = shownLines(s)[0]?.dish.kitchenId;
@@ -597,8 +601,7 @@ export function phaseOf(s: State): Bill['state'] {
   if (s.stale) return 'stale';
   const good = goodReview(s);
   if (good) return good.again ? 'second-yes' : 'open';
-  // The server has said no, and a note says why. Pressing the button asks it again.
-  return !s.wishes.length && s.refused === about(s) ? 'open' : 'checking';
+  return !s.wishes.length && s.refused === about(s) ? 'refused' : 'checking';
 }
 export function billOf(s: Pick<State, 'basket' | 'wishes' | 'placed'>, state: Bill['state']): Bill {
   if (s.placed) {
@@ -675,8 +678,9 @@ function offered(s: Pick<State, 'found' | 'limits' | 'mine' | 'city' | 'topic'>,
   const both = force(s);
   const { closed, kitchen, words, wanted } = found;
   const { says: now, why, instead } = reasonOf(s, found, both, six);
-  const shut = closed && closedWords(kitchen?.name ?? `Every kitchen in ${cityOf(s.city).name}`, closed.opens);
-  const says = words ?? (shut ? (why || !six.length ? `${shut} ${now}`.trim() : shut) : now);
+  const city = cityOf(s.city).name;
+  const says = words ?? (!closed ? now : now && (why || !six.length) ? shut({ kitchen: kitchen?.name, city }, closed.opens && clockTime(Date.parse(closed.opens)), false, now)
+    : closedWords(kitchen?.name ?? `Every kitchen in ${city}`, closed.opens));
   const change = why?.change;
   // They asked for more than their own cap allows, and Genie has said so. When nothing fits, only what helps is worth offering.
   if (wanted != null && mine.price != null && wanted > mine.price && !why && six.length) {
@@ -699,7 +703,7 @@ function reasonOf(s: Pick<State, 'topic'>, found: Found, both: Limits, six: Tabl
   if (!kitchen && found.about === spelled(both) && found.why) return { says: found.why.says, why: found.why, instead: found.why.instead };
   if (!kitchen) return { ...answer(six, both, wish), instead: null };
   // A menu is here as a whole, so nobody has to be asked.
-  const where = { kitchen: kitchen.name };
+  const where = { kitchen: kitchen.name, later: !!found.closed };
   if (!dishes.length) return { says: nowhere(wish, where, null, null), why: null, instead: null };
   const all = answer(dishes, both, wish, where);
   return { ...(all.why ? all : answer(six, both, wish)), instead: null };

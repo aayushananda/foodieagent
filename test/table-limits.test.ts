@@ -566,8 +566,10 @@ test('"Always avoid" says what it has saved, and can take it back', async t => {
     [[], [], ['No dairy', 'No peanut']], 'what is only said is only for now');
   const { offer } = says(page);
   assert.equal(offer?.label, 'Always avoid dairy and peanut');
+  const [table, words, searches] = [names(page), says(page).says, page.to('search').length];
   page.act(offer!.act);
-  await page.pass(10);
+  await page.pass(1000);
+  assert.deepEqual([names(page), says(page).says, page.to('search').length], [table, words, searches], 'nothing about the table has changed');
   assert.deepEqual([page.db.person.allergens, page.look().note?.text, page.look().note?.button?.label], [['dairy', 'peanut'], 'Saved in My limits: no dairy or peanut.', 'Undo']);
   assert.deepEqual(onlyNow(page.look().limits, page.look().mine), []);
   page.act(page.look().note!.button!.act);

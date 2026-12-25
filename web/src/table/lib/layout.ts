@@ -56,8 +56,8 @@ export interface LayoutInput {
   clash: boolean;
   /** Extra lines of text on the dish page, when a label or a kitchen's name is long. */
   extra: number;
-  /** Letters in Genie's answer on the results page. */
-  reply: number;
+  /** Genie's answer on the results page. */
+  reply: string;
   /** How far the order has got, 0 to 4. */
   stage: number;
   /** The words that say so. */
@@ -68,7 +68,8 @@ export interface LayoutInput {
   billOut: boolean;
   /** Does a dish beside the bill have a name of two lines? */
   longWith: boolean;
-  card: { height: number; out: boolean };
+  /** `list` says that things to remove stand right above the buttons. */
+  card: { height: number; out: boolean; list?: boolean };
 }
 
 const TURN = [-9, 6, 12, -5, 8, -12];
@@ -134,12 +135,15 @@ export function layout(i: LayoutInput) {
   };
 
   // results
-  const f = phone ? (w < 380 ? 20 : 22) : Math.max(24, Math.min(38, w * 0.0264));
+  const full = phone ? (w < 380 ? 20 : 22) : Math.max(24, Math.min(38, w * 0.0264));
   const room = w - (phone ? 40 : 80);
   const link = i.addLink && !phone;
   const chars = i.words.join(' ').length + (link ? 10 : 0);
   // a word that doesn't fit takes a new line, so a long kitchen's name can need one more than the letters alone
-  const rows = Math.max(Math.ceil((chars * f * 0.515) / room), rowsOf(link ? [...i.words, 'Add a limit'] : i.words, f, room));
+  const rowsAt = (size: number) => Math.max(Math.ceil((chars * size * 0.515) / room), rowsOf(link ? [...i.words, 'Add a limit'] : i.words, size, room));
+  // four rows at full size leave hardly any room for the food on a phone
+  const f = phone && rowsAt(full) > 3 ? 18 : full;
+  const rows = rowsAt(f);
   // two rows of choices fit on a phone. Seven allergies only do when they stand closer together
   const loose = rowsOf(i.chips, 17, room, 38, 10);
   const tight = phone && loose > 2;
@@ -147,15 +151,16 @@ export function layout(i: LayoutInput) {
   const say = small ? 56 : phone ? 64 : 80;
   const ruler = say + rows * f * 1.3 + (phone ? (small ? 6 : 12) + (i.addLink ? 36 : 0) : 16);
   const top = ruler + (phone ? (i.chips.length ? 4 + 52 * Math.max(2, chipRows) : small ? 50 : 62) : 12 + 52 * chipRows);
-  // on a laptop the answer usually takes one line
-  const tall = !phone && i.reply * 9.6 > w * 0.53;
-  const bottom = h - (phone ? (small ? 161 : 168) : tall ? 124 : 100);
+  // On a laptop the answer usually takes one line, and on a phone two. One more needs its room, or the links end up under the button.
+  const said = rowsOf(i.reply.split(' '), phone ? 17 : 19.6, phone ? room : w * 0.53);
+  const tall = phone ? (said > 2 ? 22 : 0) : said > 1 ? 24 : 0;
+  const bottom = h - tall - (phone ? (small ? 161 : 168) : 100);
   const results = {
     say,
     saySize: f,
     ruler,
     tight,
-    genie: phone ? h - 158 : h - (tall ? 112 : 86),
+    genie: h - tall - (phone ? 158 : 86),
     genieWidth: phone ? w - 40 : w * 0.53,
     alone: top + (phone ? 14 : 34),
     aloneWidth: phone ? w - 40 : Math.min(820, w * 0.66),
@@ -197,14 +202,15 @@ export function layout(i: LayoutInput) {
   const td = phone ? w * 0.3 : Math.min(h * 0.36, 226);
   // with the bill out, the tiffin moves over so it doesn't stand on it
   const tx = phone ? w * 0.345 : Math.min(w * 0.585, bill.out ? bill.x - td * 0.5 - 18 : w);
-  // a second line of news needs its room on a phone
-  const ty = phone ? h * 0.49 + 23 * (rowsOf(i.news.split(' '), 17, w - 40) - 1) : h * 0.405;
-  const R = phone ? w * 0.455 : Math.min(h * 0.55, w * 0.29);
-  const onTrack = scene === 'tracking';
-  const tiffin = onTrack ? { x: tx, y: ty, d: td, R } : { x: w * 0.6, y: -h * 0.7, d: 420, R: 200 };
   const stTop = phone ? 74 : Math.max(96, h * 0.19);
   const stSize = phone ? 50 : Math.min(98, w * 0.066, h * 0.155);
   const tracking = { head: stTop, headSize: stSize, more: stTop + stSize + (phone ? 8 : 20) };
+  // A second line of news needs its room on a phone. On a short one, the tiffin must not stand on the links under the times.
+  const line = 23 * (rowsOf(i.news.split(' '), 17, w - 40) - 1);
+  const ty = phone ? Math.max(h * 0.49, tracking.more + 168 + td / 2) + line : h * 0.405;
+  const R = phone ? w * 0.455 : Math.min(h * 0.55, w * 0.29);
+  const onTrack = scene === 'tracking';
+  const tiffin = onTrack ? { x: tx, y: ty, d: td, R } : { x: w * 0.6, y: -h * 0.7, d: 420, R: 200 };
 
   // the card: limits, sign in, details
   const ch = i.card.height;
@@ -215,7 +221,7 @@ export function layout(i: LayoutInput) {
 
   // the pencil rests beside whichever paper is out
   const pencil: [number, number] = card.out
-    ? [cx + card.w - (phone ? 60 : 4), card.y + card.h * (phone ? 0.86 : 0.5)]
+    ? [cx + card.w - (phone ? 60 : 4), card.y + card.h * (phone ? (i.card.list ? 0.93 : 0.86) : 0.5)]
     : !bill.out
       ? [w + 90, h * 0.4]
       : phone
@@ -274,7 +280,7 @@ export function layout(i: LayoutInput) {
       case 'packed':
         if (i.stage < 4) return at(tx, ty, td * 0.97, 0, 3);
         return phone
-          ? at(w * 0.765, h * 0.525 + r.n * td * 0.9, td * 1.15, -6, 16 + r.n)
+          ? at(w * 0.765, ty + h * 0.035 + r.n * td * 0.9, td * 1.15, -6, 16 + r.n)
           : at(tx + td * 1.55, ty + td * (0.08 + r.n * 0.8), td * 1.16, -6, 16 + r.n);
       default: {
         // off the edge, on the side that suits the screen

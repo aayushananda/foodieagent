@@ -325,7 +325,18 @@ function checked(sentence: string, q: Question, t: Truth, { seats, offer }: Show
     const dish = t.menu.find(d => d.id === offer?.dish);
     return dish && dish.kind === m[1] && isOpen(dish.kitchen, t.moment) && !breaks(dish, limits).length ? [] : ["that isn't a dish they could have"];
   }
-  if ((m = /^Every kitchen in (.+) is closed right now$/.exec(sentence))) return t.closed && m[1] === q.city ? [] : ['some are open'];
+  if ((m = /^Every kitchen in (.+?) is closed (?:right now|until (.+?)(?:, and none of them has (.+?)(?: until (.+))?)?)$/.exec(sentence))) {
+    const [, city, until, words, time] = m;
+    const wrong: string[] = [];
+    if (!t.closed || city !== q.city) wrong.push('some are open');
+    if (until && until !== spoken(t.moment)) wrong.push(`the first one opens at ${spoken(t.moment)}`);
+    if (words) {
+      if (!q.food.any.test(words)) wrong.push(`“${words}” isn't what they asked for`);
+      if (t.open.length) wrong.push('there is one');
+      if ((time ?? null) !== (t.later && spoken(t.later))) wrong.push(t.later ? `one has it from ${spoken(t.later)}` : 'nobody will have it later');
+    }
+    return wrong;
+  }
   if ((m = /^(?:You can look around, and order from|The first one opens at) (.+)$/.exec(sentence))) return m[1] === spoken(t.moment) ? [] : [`the first one opens at ${spoken(t.moment)}`];
   return null;
 }
@@ -340,7 +351,7 @@ function painted(lid: string, d: Dish, l: Limits): boolean | null {
     if (/^allergens not listed$/i.test(word)) return d.label === null && l.avoid.length > 0;
     if (/^not jain$/i.test(word)) return l.diet === 'jain' && !jain(d);
     if (/^not veg$/i.test(word)) return l.diet === 'veg' && d.mark !== 'veg';
-    if (/^has meat$/i.test(word)) return l.diet === 'eggetarian' && d.mark === 'nonveg';
+    if (/^(?:has meat|meat or fish)$/i.test(word)) return l.diet === 'eggetarian' && d.mark === 'nonveg';
     if ((m = /^₹([\d,.]+) over$/.exec(word))) return l.price !== null && [l.price, l.price + 1].includes(d.price - amount(m[1]!));
     if ((m = /^₹([\d,.]+) over ₹([\d,.]+)$/.exec(word))) return d.price === amount(m[1]!) && l.price === amount(m[2]!) && d.price > l.price;
     if ((m = /^exactly ₹([\d,.]+)$/i.exec(word))) return d.price === amount(m[1]!) && l.price === d.price - 1;
@@ -395,7 +406,7 @@ export function judge(q: Question, t: Truth, shown: Shown, strict = true): Fault
       else for (const what of wrong) fault(6, `“${sentence}”: ${what}`);
     }
     if (!fits.length && open.length && !/\b(?:limit|less than|avoid|you only eat|you don't eat|marked Jain|vegetarian|meat|exactly)\b/.test(says)) fault(4, `the words don't say why: “${says}”`);
-    if (!open.length && !/^(?:Every kitchen .* )?No (?:open )?kitchen/.test(says)) fault(4, `nobody has it, and the words don't say so: “${says}”`);
+    if (!open.length && !/^(?:Every kitchen .* )?No (?:open )?kitchen|^Every kitchen .*, and none of them has /.test(says)) fault(4, `nobody has it, and the words don't say so: “${says}”`);
     // The line at the top says how the request was read.
     const { price, minutes, diet, avoid } = limits;
     const parts = [

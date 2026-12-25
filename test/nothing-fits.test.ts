@@ -119,7 +119,7 @@ test('at night the first sentence says that everything is closed, and the next o
   const { app } = await open(t, { ...pune, clock: () => new Date(night) });
   const limits = { ...nothing, taste: 'sweet' as const, avoid: ['dairy', 'peanut'] };
   const { says, offer } = shows(await app.search(limits), limits);
-  assert.equal(says, 'Every kitchen in Pune is closed right now. You can look around, and order from 10:00 am. Every sweet then has dairy or peanut, and you avoid both.');
+  assert.equal(says, 'Every kitchen in Pune is closed until 10:00 am. Every sweet then has dairy or peanut, and you avoid both.');
   assert.equal(offer!.label, 'Change what I avoid');
 });
 
@@ -196,8 +196,8 @@ test('the button under a reason helps with that reason, or there is none', async
 test('at night Genie also says when waiting would not help', async t => {
   const night = () => new Date('2026-12-22T03:00:00+05:30');
   const { app } = await open(t, { ...pune, clock: night });
-  const closed = 'Every kitchen in Pune is closed right now. The first one opens at 10:00 am.';
-  assert.equal((await app.ask('gulab jamun', { fresh: true })).answer.says, closed);
-  assert.match((await app.ask('sushi', { fresh: true })).answer.says, new RegExp(`^${closed} No kitchen in Pune has sushi\\. Would you like .+ instead\\?$`));
-  assert.match((await app.ask('gulab jamun under 50', { fresh: true })).answer.says, new RegExp(`^${closed} The cheapest gulab jamun then costs ₹\\d+, and you want to pay less than ₹50\\.$`));
+  assert.equal((await app.ask('gulab jamun', { fresh: true })).answer.says, 'Every kitchen in Pune is closed right now. The first one opens at 10:00 am.');
+  const closed = 'Every kitchen in Pune is closed until 10:00 am';
+  assert.match((await app.ask('sushi', { fresh: true })).answer.says, new RegExp(`^${closed}, and none of them has sushi\\. Would you like .+ instead\\?$`));
+  assert.match((await app.ask('gulab jamun under 50', { fresh: true })).answer.says, new RegExp(`^${closed}\\. The cheapest gulab jamun then costs ₹\\d+, and you want to pay less than ₹50\\.$`));
 });

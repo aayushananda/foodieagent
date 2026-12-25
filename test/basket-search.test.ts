@@ -110,7 +110,7 @@ test('a later complete kitchen outranks incomplete pages and line edits invalida
   assert.deepEqual(removed.cart.lines, quote.cart.lines.slice(0,1));
   assert.equal(removed.quote?.total, quote.cart.lines[0]!.total);
   const absent = await h.web.say('Remove line 2');
-  assert.equal(absent.message, `Your order has only one line: ${quote.cart.lines[0]!.name}.`);
+  assert.equal(absent.message, `Your order has only one dish: ${quote.cart.lines[0]!.name}.`);
   assert.equal(absent.quote, undefined);
   assert.deepEqual(absent.cart, removed.cart);
   // Nothing is waiting for a yes, so it only shows the total again.

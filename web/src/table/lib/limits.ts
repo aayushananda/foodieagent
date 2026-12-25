@@ -53,7 +53,7 @@ export function reasons(d: Dish, l: Limits): Reason[] {
   else if (l.avoid.length && d.allergens.includes(BLANK)) add('avoid', 'Allergens not listed', `It doesn't say which allergens it has, and you avoid ${list(l.avoid)}`);
   if (l.diet === 'jain' && (!d.jain || d.mark !== 'veg')) add('diet', 'Not Jain', "It isn't marked Jain");
   if (l.diet === 'vegetarian' && (d.mark !== 'veg' || d.allergens.includes('egg'))) add('diet', 'Not veg', "It isn't vegetarian");
-  if (l.diet === 'eggetarian' && d.mark === 'nonveg') add('diet', 'Has meat', 'It has meat or fish');
+  if (l.diet === 'eggetarian' && d.mark === 'nonveg') add('diet', 'Meat or fish', 'It has meat or fish');
   if (l.price != null && d.price > l.price) {
     const { price } = asSaid(l.price);
     const over = d.price - price;

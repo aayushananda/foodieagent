@@ -54,8 +54,9 @@ export class Evidence {
     for (const [name] of says.matchAll(kitchens)) if (!said(name)) wrong.push(name);
     // Names of dishes are the only food that is written with capitals.
     for (const [name] of says.replace(kitchens, ' ').matchAll(/\b[A-Z][a-z]+(?: [A-Z][a-z]+)*/g)) {
-      const words = name.split(' ').filter(word => isFood(word.toLowerCase()));
-      if (words.length && !words.every(said)) wrong.push(name);
+      // All of it is spelled at once, because "pao" is bread on its own, and something else in "Kung Pao".
+      const words = plainWords(name).split(' ').filter(isFood);
+      if (words.some(word => !this.text.includes(` ${word} `) && !theirs.includes(` ${word} `))) wrong.push(name);
     }
     for (const label of allergen.options) {
       const name = label.replaceAll('_', ' ');

@@ -17,7 +17,7 @@ const families = [
 export const isDish = (words: string) => plainWords(words).split(' ').some(word => families.some(family => family.has(word)));
 /** Every word here that is food, with more that people ask for and nobody sells. */
 const foods = new Set([...families.flatMap(family => [...family]), ...`mushroom mushrooms corn palak spinach gobi cauliflower matar peas bhindi okra baingan toast tea coffee chai lassi juice water coke cola pepsi milkshake shake smoothies beer wine
-  thali hyderabadi dum coastal lemon rava medu millet peanut grilled vegetable veggies papad raita pickle achar platter sushi tiramisu cheesecake macaron croissant bagel falafel hummus kimchi bibimbap pho curries steak bbq barbecue ribs bacon ham pork beef turkey duck
+  thali hyderabadi dum coastal lemon rava medu millet peanut grilled vegetable veggies papad raita chutney pickle achar platter sushi tiramisu cheesecake macaron croissant bagel falafel hummus kimchi bibimbap pho curries steak bbq barbecue ribs bacon ham pork beef turkey duck
   keema biryanis gravy starters snacks chips popcorn omelettes congee porridge cereal muesli granola yogurt yoghurt fruit fruits mango banana apple salads soups`.split(/\s+/)]);
 /** Words that belong to the name of a dish, but don't say enough on their own. */
 const kinds = new Set('aloo gulab jeera kadai mysore pani chettinad fry fried masala cream malai shahi afghani achari hari garlic lemon special'.split(' '));

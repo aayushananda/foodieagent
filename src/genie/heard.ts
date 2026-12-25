@@ -1,6 +1,6 @@
 import { isFood } from '../close.ts';
 import { onTheMenu, plainWords } from '../names.ts';
-import { sorts } from '../phrases.ts';
+import { orders } from '../phrases.ts';
 import { unsaid } from '../silent.ts';
 import { kitchensIn, listed, oneName, spicy, type Meaning, type Sort } from '../wants.ts';
 
@@ -58,7 +58,7 @@ export function termsIn(raw: string): Term[] {
       const some = tokens.slice(i, i + n);
       if (some.length < n || some.includes(',')) continue;
       const said = some.join(' ').replaceAll('_', ' ');
-      const sort = sorts.get(said);
+      const sort = orders.get(said);
       const meaning = sort ? null : listed(said) ?? (n === 1 && (some[0]!.includes('_') || isFood(said) || unsaid(said)) ? { said, is: 'name' as const, names: [said] } : null);
       if (!sort && !meaning) continue;
       // "No spice" and "less spicy" have said it already.

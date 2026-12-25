@@ -6,7 +6,7 @@ import { Problem } from './errors.ts';
 import { closeTo, isDish, isFood } from './close.ts';
 import { goesBy, kindOf as kindOfDish, plainWords } from './names.ts';
 import { nearly, notThen, type Short } from './nearly.ts';
-import { phrased } from './phrases.ts';
+import { eachDish, phrased } from './phrases.ts';
 import { isOpen, kitchenFacts, listedAllergens, mealFacts, nextOpening, openAt, policy, timeOf, type Clock } from './policy.ts';
 import { normalizeAllergens, type Principal } from './profile.ts';
 import { normalize } from './units.ts';
@@ -41,7 +41,10 @@ export async function search(db: PoolClient, clock: Clock, user: Principal, aske
   // still say what somebody wants.
   const official = !cuisine || rows.some(({ r }) => normalize(r.cuisine) === normalize(cuisine));
   const loose = [...(query && !name ? [query] : []), ...(cuisine && !official ? [cuisine] : [])];
-  const input = phrased(loose.length ? { ...others, ...(name && { query }), ...(official && { cuisine }), with: [...others.with ?? [], ...loose] } : asked);
+  const said = eachDish(phrased(loose.length ? { ...others, ...(name && { query }), ...(official && { cuisine }), with: [...others.with ?? [], ...loose] } : asked));
+  // "Sweet dish" next to the cuisine Desserts says the same thing twice.
+  const again = (word: string) => { const m = listed(word); return m?.is === 'cuisine' && m.cuisines.some(kind => normalize(kind) === normalize(said.cuisine ?? '')); };
+  const input: SearchInput = said.cuisine && said.with?.some(again) ? { ...said, with: said.with.filter(word => !again(word)) } : said;
   const kitchens = name === 'kitchen';
   // Whoever asks for a kitchen in another city should hear which one it is.
   const { restaurant_id } = input;

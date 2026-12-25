@@ -1,5 +1,6 @@
 import type { SearchInput } from '../contract.ts';
 import { plainWords } from '../names.ts';
+import { alsoBy } from '../phrases.ts';
 import { isKitchen, meaningOf, present, sameKitchen, settled, type Field, type Meaning, type Range, type Ranges } from '../wants.ts';
 import { countsIn } from './change.ts';
 import { above, eats, hotOrNot, hourIn, kitchenWishes, minutesIn, numbersIn, opens, priceIn, termsIn, withoutKitchens, type Term } from './heard.ts';
@@ -56,7 +57,7 @@ function meets(a: Meaning, b: Meaning): boolean {
 
 /** A search with one more wish. */
 export function plus(search: SearchInput, term: Term, wants = term.wants !== false): SearchInput {
-  if (term.sort) return search.sort_by ? search : { ...search, sort_by: term.sort.by, sort_order: term.sort.down ? 'desc' : 'asc' };
+  if (term.sort) return alsoBy(search, term.sort);
   const list = wants ? 'with' : 'without';
   return settled({ ...search, [list]: [...search[list] ?? [], term.said] });
 }

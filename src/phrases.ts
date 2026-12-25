@@ -4,12 +4,12 @@
  * dishes however it was written down. Only the server needs it.
  */
 import type { SearchInput } from './contract.ts';
-import { isDish } from './close.ts';
+import { isDish, isFood } from './close.ts';
 import { goesBy, onTheMenu, plainWords } from './names.ts';
-import { countOf, isKitchen, isManner, listed, oneName, present, tighter, type Field, type Range, type Ranges, type Sort } from './wants.ts';
+import { countOf, isKitchen, isManner, listed, oneName, present, sortOf, tighter, type Field, type Range, type Ranges, type Sort } from './wants.ts';
 
 /** Words for an order: whoever says "cheap" wants the cheapest first. */
-export const sorts = new Map(([
+export const orders = new Map(([
   ['total_inr', false, 'cheap,cheaper,cheapest,sasta,saste,sasti,affordable,lowest price,low price,lowest priced,least expensive,budget friendly,kam daam'],
   ['total_inr', true, 'expensive,costly,costliest,priciest,most expensive,mehnga,mehenga,mehngi,mahanga'],
   ['eta_minutes', false, 'quick,quicker,quickest,fast,faster,fastest,soonest,asap,jaldi,turant,earliest'],
@@ -27,9 +27,10 @@ const around = new Set(('food foods dish dishes meal meals item items option opt
 /** Two words that mean something else than each of them does. */
 const whole = new Set('fast food,junk food,best seller,best sellers,best selling,comfort food,finger food,main course,side dish,side dishes'.split(','));
 const onMenu = (word: string) => [...onTheMenu].some(name => goesBy(name, word));
+const isSweet = (word: string) => { const m = listed(word); return m?.is === 'cuisine' && m.cuisines[0] === 'Desserts'; };
 const isWhole = (phrase: string) => !!listed(phrase) || isManner(phrase) || isKitchen(phrase) || onTheMenu.has(plainWords(phrase)) || whole.has(plainWords(phrase)) || oneName.test(phrase.toLowerCase());
 /** Whether the menu can do something with this word by itself. */
-const means = (word: string) => !!listed(word) || sorts.has(plainWords(word)) || onMenu(word);
+const means = (word: string) => !!listed(word) || orders.has(plainWords(word)) || onMenu(word);
 
 /** "Fruits" are on no menu here, and "fruit" is. */
 function known(phrase: string): string {
@@ -45,7 +46,25 @@ function bare(phrase: string): string {
   // "High in protein" and "protein rich" ask for protein.
   const amount = left.find(word => countOf(plainWords(word)));
   if (amount && !isManner(left.join(' '))) return amount;
-  return !left.length || isWhole(left.join(' ')) || isDish(left.join(' ')) || left.some(means) ? left.join(' ') : phrase;
+  const said = left.join(' ');
+  // Nobody has "rice with dal", and then it is called the way they said it.
+  if (/ with /.test(phrase) && !onMenu(said) && left.every(word => isFood(word) && !listed(word))) return phrase.replace(/^(?:an?|the|some|any) /, '');
+  return !left.length || isWhole(said) || isDish(said) || left.some(means) ? said : phrase;
+}
+const menu = [...onTheMenu].sort((a, b) => b.length - a.length);
+/** Nobody sells one dish that is a dosa and an idli at the same time. Whoever names both wants each of them. */
+const apart = (words: string[]) => words.length > 1 && !menu.some(name => words.every(word => goesBy(name, word)));
+/** Whole dishes next to each other, and nothing else: "dal makhani jeera rice". */
+function dishesIn(phrase: string): string[] | null {
+  let left = ` ${plainWords(phrase)} `;
+  const found: [at: number, name: string][] = [];
+  for (const name of menu) {
+    const at = left.indexOf(` ${name} `);
+    if (at < 0) continue;
+    found.push([at, name]);
+    left = left.slice(0, at + 1) + ' '.repeat(name.length) + left.slice(at + 1 + name.length);
+  }
+  return found.length > 1 && !left.replace(/\b(?:and|aur|with|plus)\b/g, '').trim() ? found.sort(([a], [b]) => a - b).map(([, name]) => name) : null;
 }
 const split = (words: string, at: RegExp) => words.split(at).map(word => bare(word.trim())).filter(Boolean);
 
@@ -65,12 +84,26 @@ function boundIn(text: string): { left: string; ranges: Ranges } | null {
   return { left: text.replace(all, ' ').replace(/\s+/g, ' ').trim(), ranges: { [field]: range } };
 }
 
-type Pieces = { yes: string[]; any: string[]; no: string[]; sort?: Sort; ranges?: Ranges };
+const joined = /\s*[,&]\s*|\b(?:and|aur)\b/;
+/** Kitchens of different kinds: nobody makes Chinese South Indian food. "Healthy and sweet" only says what it should be like. */
+function kindsApart(words: string[]) {
+  const kinds = words.map(word => { const m = listed(word); return m?.is === 'cuisine' && !/^(?:sweet|healthy|meeth\w*)$/i.test(word) ? m.cuisines : null; });
+  return words.length > 1 && kinds.every((some, i) => some?.length && !kinds.slice(0, i).some(before => before!.some(cuisine => some.includes(cuisine))));
+}
+const isMark = (word: string) => ['mark', 'taste', 'size'].includes(listed(word)?.is ?? '');
+/** Whether a list holds things that no single dish can be. */
+const twoWishes = (words: string[], text: string) => apart(words) && (kindsApart(words) ||
+  /(?:\b(?:and|aur|with|plus)|[,&+]) ?(?:something|some|an?|kuch) /.test(text) || (words.every(word => (onMenu(word) && !isMark(word)) || isSweet(word)) && words.some(onMenu)));
+/** What is good enough when something else sets the order: "cheap and best" is the cheapest of the dishes rated 4 or more. */
+const enough = ({ by, down }: Sort): Ranges => (by === 'dish_rating' && down ? { dish_rating: { at_least: 4 } } : by === 'eta_minutes' && !down ? { eta_minutes: { at_most: 30 } } :
+  by === 'spice_level' ? { spice_level: down ? { at_least: 3 } : { at_most: 2 } } : by === 'distance_km' && !down ? { distance_km: { at_most: 5 } } : {});
+
+type Pieces = { yes: string[]; any: string[]; no: string[]; sorts: Sort[]; ranges?: Ranges };
 function piecesOf(phrase: string): Pieces {
-  if (isWhole(phrase)) return { yes: [phrase], any: [], no: [] };
+  if (isWhole(phrase)) return { yes: [phrase], any: [], no: [], sorts: [] };
   const number = boundIn(phrase.toLowerCase());
   if (number) {
-    const rest = number.left ? piecesOf(number.left) : { yes: [], any: [], no: [] };
+    const rest = number.left ? piecesOf(number.left) : { yes: [], any: [], no: [], sorts: [] };
     return { ...rest, ranges: both(number.ranges, rest.ranges) };
   }
   const no: string[] = [];
@@ -83,28 +116,51 @@ function piecesOf(phrase: string): Pieces {
     .replace(/(?:^|\s)(?:without|no|not|non(?! ?veg)|zero|bina|minus|except)\s+(?:any |too |very |so |much )*(.+)$/, (_, words) => out(words)).trim();
   if (no.length) text = bare(text);
   const list = (at: RegExp) => { const each = split(text, at); return each.length > 1 && each.every(means) ? each : null; };
-  const any = isWhole(text) ? null : list(/\b(?:or|ya)\b/);
-  if (any) return { yes: [], any, no };
-  let sort: Sort | undefined;
-  const all = isWhole(text) ? null : list(/\s*[,&]\s*|\b(?:and|aur)\b/);
-  // No dish is a dosa and an idli at the same time, so they want either.
-  if (all?.every(onMenu) && ![...onTheMenu].some(name => all.every(word => goesBy(name, word)))) return { yes: [], any: all, no };
-  const yes = all ?? [bare(text)];
-  const left = yes.flatMap(piece => {
-    if (!piece || isWhole(piece)) return piece || [];
+  // "Veg and non-veg" is everything.
+  if (/^veg(?:etarian)?(?: | ?\/ ?)(?:(?:and|or|both|aur|ya) )?non ?veg(?:etarian)?(?: both)?$/.test(text)) return { yes: [], any: [], no, sorts: [] };
+  const any = isWhole(text) ? null : list(/\s*\/\s*|\b(?:or|ya)\b/);
+  if (any) return { yes: [], any, no, sorts: [] };
+  const all = isWhole(text) ? null : list(joined);
+  // "Paneer with rice", "biryani and something sweet". "Idli with sambar" is one dish.
+  const beside = isWhole(text) ? null : list(/\s*[,&+]\s*|\b(?:and|aur|with|plus)\b/);
+  const each = isWhole(text) ? null : dishesIn(text) ?? (beside?.some(word => onTheMenu.has(plainWords(word)) || isSweet(word)) ? beside : all);
+  if (each && twoWishes(each, text)) return { yes: [], any: each, no, sorts: [] };
+  // "Veg and tasty" is one wish that a menu can answer, and "dessert and drinks" are two. Nobody has "dosa and coke", and that is one answer.
+  const loose = all || isWhole(text) || !joined.test(text) ? [] : split(text, joined);
+  const yes = all ?? (loose.length === 1 || loose.some(word => !means(word) && !isDish(word) && !isFood(plainWords(word))) ? loose : [bare(text)]);
+  const sorts: Sort[] = [];
+  /** "Cheap", "best" and "quickest" at either end say in which order, and what is left says what. */
+  const without = (piece: string): string[] => {
+    if (!piece || isWhole(piece)) return piece ? [piece] : [];
     const words = piece.split(' ');
-    for (const n of [3, 2, 1]) for (const [front, rest] of [[words.slice(0, n), words.slice(n)], [words.slice(-n), words.slice(0, -n)]] as const) {
-      const order = front.length === n ? sorts.get(plainWords(front.join(' '))) : undefined;
-      if (!order || sort) continue;
-      sort = order;
-      return rest.length ? [bare(rest.join(' '))].filter(Boolean) : [];
+    for (const n of [3, 2, 1]) for (const [some, rest] of [[words.slice(0, n), words.slice(n)], [words.slice(-n), words.slice(0, -n)]] as const) {
+      const order = some.length === n ? orders.get(plainWords(some.join(' '))) : undefined;
+      if (!order) continue;
+      sorts.push(order);
+      return without(bare(rest.join(' ').replace(/^(?:and|aur|or|with) | (?:and|aur|or|with)$/g, '')));
     }
-    return piece;
-  });
-  return { yes: left.map(known), any: [], no: no.map(known), ...(sort && { sort }) };
+    return [piece];
+  };
+  return { yes: yes.flatMap(without).map(known), any: [], no: no.map(known), sorts };
 }
 
 const both = (a: Ranges = {}, b: Ranges = {}): Ranges => Object.fromEntries(([...new Set([...Object.keys(a), ...Object.keys(b)])] as Field[]).map(field => [field, tighter(a[field], b[field])]));
+
+/** "All of these" can't be two whole dishes, or the food of two kinds of kitchens. They get either. */
+export function eachDish(input: SearchInput): SearchInput {
+  const words = [...new Set(input.with)];
+  const either = [words.filter(word => onTheMenu.has(plainWords(word))), words.filter(word => listed(word)?.is === 'cuisine')].find((some, i) => (i ? kindsApart(some) : apart(some)));
+  return !either || input.with_any?.length ? input : present({ ...input, with: words.filter(word => !either.includes(word)), with_any: either }) as SearchInput;
+}
+
+/** The same search with one more order. A search has one. The price goes first, and the other becomes a limit that everybody can see. */
+export function alsoBy(search: SearchInput, sort: Sort): SearchInput {
+  const now = sortOf(search);
+  if (now?.by === sort.by) return search;
+  const [first, second] = now && sort.by !== 'total_inr' ? [now, sort] : [sort, now];
+  const ranges = both(search.ranges, second ? enough(second) : {});
+  return present({ ...search, sort_by: first.by, sort_order: first.down ? 'desc' : 'asc', ranges: Object.keys(ranges).length ? ranges : undefined }) as SearchInput;
+}
 
 /** A search with every phrase in its lists taken apart. Doing it twice changes nothing. */
 export function phrased(input: SearchInput): SearchInput {
@@ -112,17 +168,17 @@ export function phrased(input: SearchInput): SearchInput {
   if (!given?.length && !some?.length && !none?.length) return input;
   const [every, any, never] = [given ?? [], some ?? [], none ?? []].map(words => words.map(word => ({ word, ...piecesOf(word) }))) as [(Pieces & { word: string })[], (Pieces & { word: string })[], (Pieces & { word: string })[]];
   const yes: string[] = [], no = never.flatMap(piece => [...piece.no, ...piece.yes, ...piece.any]);
-  let either = any.flatMap(piece => (piece.no.length || piece.sort || piece.ranges ? [piece.word] : [...piece.yes, ...piece.any]));
-  let order: Sort | undefined;
+  let either = any.flatMap(piece => (piece.no.length || piece.ranges ? [piece.word] : [...piece.yes, ...piece.any]));
   let ranges = input.ranges;
   for (const piece of every) {
-    // A search has one order. A second one stays a word, and then the answer says that no menu knows it.
-    if (piece.sort && (order || input.sort_by)) { yes.push(piece.word); continue; }
-    order ??= piece.sort;
     yes.push(...piece.yes);
     no.push(...piece.no);
     if (piece.ranges) ranges = both(ranges, piece.ranges);
     if (piece.any.length) { if (either.length) yes.push(piece.word); else either = piece.any; }
   }
-  return present({ ...input, with: yes, with_any: either, without: [...new Set(no)], ...(ranges && { ranges }), ...(order && { sort_by: order.by, sort_order: order.down ? 'desc' : 'asc' }) }) as SearchInput;
+  // An order that was chosen for the whole search stays.
+  const sorts = [...every, ...any].flatMap(piece => piece.sorts);
+  const order = sortOf(input) ?? sorts.find(sort => sort.by === 'total_inr') ?? sorts[0];
+  for (const sort of sorts) if (sort.by !== order!.by) ranges = both(ranges, enough(sort));
+  return present({ ...input, with: yes, with_any: either, without: [...new Set(no)], ...(ranges && Object.keys(ranges).length && { ranges }), ...(order && !input.sort_by && { sort_by: order.by, sort_order: order.down ? 'desc' : 'asc' }) }) as SearchInput;
 }

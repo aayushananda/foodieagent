@@ -47,8 +47,8 @@ test('a phrase finds the same dishes as the words in it, whatever list it is in'
   }
   // A phrase that belongs together stays together.
   for (const word of ['sweet corn soup', 'street food', 'sweet and sour chicken', 'fast food']) assert.ok(!/cheap|quick|sweets/.test((await find({ with: [word] })).understood), word);
-  // Two orders are one too many. The second one isn't left out without a word.
-  assert.deepEqual((await find({ with: ['cheap'], sort_by: 'dish_rating' })).nothing_fits!.unanswered, ['cheap']);
+  // The order that was chosen for the whole search holds, and the answer says which one that is.
+  assert.equal((await find({ with: ['cheap'], sort_by: 'dish_rating' })).understood, 'Something of any taste, best rated first');
 });
 
 /** What somebody asks for, and what they hear. */

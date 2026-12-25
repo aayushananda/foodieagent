@@ -533,6 +533,13 @@ The dishes were right in all of these, so the tests of the 327 requests had pass
 - **Cause:** only a kitchen named in full was understood.
 - **Fix:** such words stand for the kitchen whose menu is on the table, the one in Genie's last answer, or the one that makes the dish they talked about. When none is clear, Genie asks which one. "Do they have nuts?" is still about the dishes.
 
+### 73. "Cheap paneer", sorted by price, found nothing (level 2)
+- **Did:** searched for "cheap paneer" with the tools and asked for the lowest price first, or asked for something "cheap and best".
+- **Saw:** "No open kitchen in Bengaluru has cheap paneer right now." and "No menu in Bengaluru mentions “best”." Genie showed the cheapest dishes and forgot "best".
+- **Should see:** paneer, cheapest first. For "cheap and best", the cheapest of the dishes that are rated 4 or higher.
+- **Cause:** a search has one order. A second one stayed behind as a word, and then no menu knew it.
+- **Fix:** the price sets the order, and the other wish becomes a limit that everybody can see: rated 4 or higher, within 30 minutes, or within 5 km ([phrases.ts](../src/phrases.ts)). An order that was chosen for the whole search stays. Genie does the same, whichever of the two wishes the model heard.
+
 ### Smaller ones
 
 | Did | Saw | Now | Level |
@@ -628,3 +635,7 @@ The dishes were right in all of these, so the tests of the 327 requests had pass
 | "Biryani with raita" as a vegetarian | "Nothing else fits your limits either", over six open lids | The menu doesn't say which dishes have raita, and an offer to show biryani anyway | 2 |
 | "That's all", "bas", "kitna hua?" | "Which dish should I look for?", or "No menu in Mumbai mentions “hua”." | The order and its total | 2 |
 | "Actually no" | The last search again | "Okay, nothing has changed." | 2 |
+| Searched for "dal makhani with jeera rice", "dosa/idli" or "chinese and south indian" with the tools | "No open kitchen in Bengaluru has dal makhani jeera rice right now." | Either of them, because no dish is both | 2 |
+| "Veg and tasty" with the tools | "No menu in Bengaluru mentions “and”." | Everything vegetarian. Words that say nothing are left out together with their "and" | 2 |
+| "Veg and rice", or "veg food with rice", with the tools | 370 dishes that are vegetarian or rice | Vegetarian rice | 2 |
+| Cuisine "Desserts" and the words "sweet dish" with the tools | It was read as "Sweet sweets" | "Something sweet" | 3 |

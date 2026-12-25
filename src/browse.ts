@@ -8,10 +8,10 @@ import { goesBy, kindOf as kindOfDish, plainWords } from './names.ts';
 import { nearly, notThen, type Short } from './nearly.ts';
 import { eachDish, phrased } from './phrases.ts';
 import { isOpen, kitchenFacts, listedAllergens, mealFacts, nextOpening, openAt, policy, timeOf, type Clock } from './policy.ts';
-import { normalizeAllergens, type Principal } from './profile.ts';
+import { normalizeAllergens, resolveCity, type Principal } from './profile.ts';
 import { normalize } from './units.ts';
 import { elsewhere, isQuality, nobodySays, unsaid } from './silent.ts';
-import { inOrder, isKitchen, listed, meaningOf, noMeat, onScreen, sameKitchen, settled, sortOf, wanted, type Field, type Range } from './wants.ts';
+import { inOrder, isKitchen, listed, meaningOf, noMeat, onScreen, present, sameKitchen, settled, sortOf, wanted, type Field, type Range } from './wants.ts';
 import { heat, understood, wishOf } from './wording.ts';
 import { join, nearer, nowhere, shut, why, type Case, type Kind, type Why, type Within } from './why.ts';
 
@@ -34,14 +34,17 @@ async function namedBy(db: PoolClient, query: string): Promise<'dish' | 'kitchen
 }
 
 export async function search(db: PoolClient, clock: Clock, user: Principal, asked: SearchInput, guard: Guard = {}) {
-  const { query, cuisine, ...others } = asked;
+  const { query, cuisine: kind, exclude_allergens, ...more } = asked;
+  const others: SearchInput = { ...more, ...(exclude_allergens && { exclude_allergens: normalizeAllergens(exclude_allergens) as never }) };
+  const cuisine = kind && /^(?:all|any|every|everything)$/i.test(kind) ? undefined : kind;
   const rows = await cityDishes(db, user.city);
-  const name = query ? await namedBy(db, query) : null;
+  // "Veg" is part of a few names, and says much more on its own.
+  const name = query && listed(query)?.is !== 'mark' ? await namedBy(db, query) : null;
   // "Spicy food" and "gluten free" are the name of nothing, and "sea food" is no cuisine the way it is written on the menu. They
   // still say what somebody wants.
   const official = !cuisine || rows.some(({ r }) => normalize(r.cuisine) === normalize(cuisine));
   const loose = [...(query && !name ? [query] : []), ...(cuisine && !official ? [cuisine] : [])];
-  const said = eachDish(phrased(loose.length ? { ...others, ...(name && { query }), ...(official && { cuisine }), with: [...others.with ?? [], ...loose] } : asked));
+  const said = eachDish(phrased(loose.length ? { ...others, ...(name && { query }), ...(official && { cuisine }), with: [...others.with ?? [], ...loose] } : present({ ...others, query, cuisine })));
   // "Sweet dish" next to the cuisine Desserts says the same thing twice.
   const again = (word: string) => { const m = listed(word); return m?.is === 'cuisine' && m.cuisines.some(kind => normalize(kind) === normalize(said.cuisine ?? '')); };
   const input: SearchInput = said.cuisine && said.with?.some(again) ? { ...said, with: said.with.filter(word => !again(word)) } : said;
@@ -92,7 +95,7 @@ export function sift(rows: Row[], user: Principal, input: SearchInput, now: Date
   const later = new Set<Restaurant>();
   const places = new Map<string, { kitchen: ReturnType<typeof kitchenFacts>; open: boolean }>();
   for (const { r, d } of silent.length ? [] : rows) {
-    if (search.city && normalize(r.city) !== normalize(search.city)) continue;
+    if (search.city && r.city !== resolveCity(search.city)) continue;
     if (search.restaurant_id && r.id !== search.restaurant_id) continue;
     if (query && !(kitchens ? normalize(r.name).includes(query) : goesBy(d.name, query))) continue;
     if (search.open_at && !openAt(r.open_hours, search.open_at)) continue;
@@ -163,7 +166,7 @@ export function nothingFits(rows: Row[], user: Principal, input: SearchInput, no
   const { city } = user;
   if (rules.unknown) return { ...nothing, code: 'MISSING_ALLERGEN_EVIDENCE', says: hi ? 'Yahan ke labels us allergy ke baare mein kuch nahi batate, isliye koi dish safe nahi bata sakta.'
     : "The labels here don't mention that allergy, so nobody can tell which dishes are safe for you." };
-  if (input.city && normalize(input.city) !== normalize(city)) return { ...nothing, code: 'OUTSIDE_DELIVERY_CITY',
+  if (input.city && resolveCity(input.city) !== city) return { ...nothing, code: 'OUTSIDE_DELIVERY_CITY',
     says: `Your account is set to ${city}, so only kitchens in ${city} can deliver to you.` };
 
   if (silent.length) return { ...nothing, silent, code: 'MENU_DOES_NOT_SAY', says: nobodySays(silent, { city }, hi, word => !!search.without?.includes(word)) };

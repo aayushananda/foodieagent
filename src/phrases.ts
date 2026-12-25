@@ -5,6 +5,7 @@
  */
 import type { SearchInput } from './contract.ts';
 import { isDish, isFood } from './close.ts';
+import { mend } from './genie/spelling.ts';
 import { goesBy, onTheMenu, plainWords } from './names.ts';
 import { countOf, isKitchen, isManner, listed, oneName, present, sortOf, tighter, type Field, type Range, type Ranges, type Sort } from './wants.ts';
 
@@ -54,7 +55,9 @@ function bare(phrase: string): string {
 const menu = [...onTheMenu].sort((a, b) => b.length - a.length);
 /** Nobody sells one dish that is a dosa and an idli at the same time. Whoever names both wants each of them. */
 const apart = (words: string[]) => words.length > 1 && !menu.some(name => words.every(word => goesBy(name, word)));
-/** Whole dishes next to each other, and nothing else: "dal makhani jeera rice". */
+const number = '\\d{1,2}|one|two|three|four|five|six|seven|eight|nine|ten';
+const counted = new RegExp(`\\b(?:and|aur|with|plus|an?|${number})\\b`, 'g');
+/** Whole dishes next to each other, and nothing else: "dal makhani jeera rice", "one masala dosa and two idli sambar". */
 function dishesIn(phrase: string): string[] | null {
   let left = ` ${plainWords(phrase)} `;
   const found: [at: number, name: string][] = [];
@@ -64,11 +67,11 @@ function dishesIn(phrase: string): string[] | null {
     found.push([at, name]);
     left = left.slice(0, at + 1) + ' '.repeat(name.length) + left.slice(at + 1 + name.length);
   }
-  return found.length > 1 && !left.replace(/\b(?:and|aur|with|plus)\b/g, '').trim() ? found.sort(([a], [b]) => a - b).map(([, name]) => name) : null;
+  return found.length > 1 && !left.replace(counted, '').trim() ? found.sort(([a], [b]) => a - b).map(([, name]) => name) : null;
 }
 const split = (words: string, at: RegExp) => words.split(at).map(word => bare(word.trim())).filter(Boolean);
 
-const most = 'under|below|less than|cheaper than|up ?to|at most|within|in|max(?:imum)?(?: of)?|(?:not|no) more than';
+const most = 'for|under|below|less than|cheaper than|up ?to|at most|within|in|max(?:imum)?(?: of)?|(?:not|no) more than';
 const least = 'over|above|more than|at least|min(?:imum)?(?: of)?';
 const bound = new RegExp(`(?:\\b(rated|rating) )?\\b(?:(${most})|(${least})) (?:₹|rs\\.?|inr)? ?(\\d[\\d,]*(?:\\.\\d+)?)(?: ?(rupees?|rs|inr|bucks|₹|min(?:ute)?s?|stars?|rating))?(?![\\w.])`);
 /** "Under 300", "within 30 minutes" and "rated above 4" are numbers, and a search has its own place for those. */
@@ -78,7 +81,7 @@ function boundIn(text: string): { left: string; ranges: Ranges } | null {
   const n = Number(digits!.replaceAll(',', ''));
   const field: Field = unit.startsWith('min') ? 'eta_minutes' : rated || /^(?:star|rating)/.test(unit) ? 'dish_rating' : 'total_inr';
   // "In 5" could be anything, and nobody pays ₹5 for a meal.
-  if (field === 'total_inr' && !unit && !/₹|rs|inr/.test(all) && (n < 20 || up === 'in')) return null;
+  if (field === 'total_inr' && !unit && !/₹|rs|inr/.test(all) && (n < (up === 'for' ? 50 : 20) || up === 'in')) return null;
   const strict = /^(?:under|below|less|cheaper|over|above|more)/.test(up ?? down!);
   const range: Range = up ? (strict ? { under: n } : { at_most: n }) : strict ? { over: n } : { at_least: n };
   return { left: text.replace(all, ' ').replace(/\s+/g, ' ').trim(), ranges: { [field]: range } };
@@ -98,14 +101,29 @@ const twoWishes = (words: string[], text: string) => apart(words) && (kindsApart
 const enough = ({ by, down }: Sort): Ranges => (by === 'dish_rating' && down ? { dish_rating: { at_least: 4 } } : by === 'eta_minutes' && !down ? { eta_minutes: { at_most: 30 } } :
   by === 'spice_level' ? { spice_level: down ? { at_least: 3 } : { at_most: 2 } } : by === 'distance_km' && !down ? { distance_km: { at_most: 5 } } : {});
 
-type Pieces = { yes: string[]; any: string[]; no: string[]; sorts: Sort[]; ranges?: Ranges };
+type Pieces = { yes: string[]; any: string[]; no: string[]; sorts: Sort[]; ranges?: Ranges; portions?: number };
+/** What says nothing about a dish: every kitchen here is open now, and no menu says how many a dish is for. */
+const asides = new RegExp(`\\b(?:that(?:'s| is| are) |which (?:is|are) |currently )?(?:open|available|serving|delivering)(?: right)? now\\b|\\b(?:currently|right now)\\b|\\bfor (?:${number})(?: (?:people|persons?|adults|friends|guests|of us))?(?=$|[^\\w ]| (?:and|with|for|under|up|within|from|below|less|at)\\b)`, 'g');
+/** "Two biryanis", "3 plates of idli". */
+const several = new RegExp(`^(${number}) (?:x |(?:plates?|portions?|servings?|orders?) (?:of )?)?(?=\\p{L})`, 'u');
+const units = ['', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine', 'ten'];
+
 function piecesOf(phrase: string): Pieces {
   if (isWhole(phrase)) return { yes: [phrase], any: [], no: [], sorts: [] };
-  const number = boundIn(phrase.toLowerCase());
-  if (number) {
-    const rest = number.left ? piecesOf(number.left) : { yes: [], any: [], no: [], sorts: [] };
-    return { ...rest, ranges: both(number.ranges, rest.ranges) };
+  const none: Pieces = { yes: [], any: [], no: [], sorts: [] };
+  const bounds = boundIn(phrase.toLowerCase());
+  if (bounds) {
+    const rest = bounds.left ? piecesOf(bounds.left) : none;
+    return { ...rest, ranges: both(bounds.ranges, rest.ranges) };
   }
+  const short = phrase.toLowerCase().replace(asides, ' ').replace(/\s+/g, ' ').trim();
+  if (/^(?:all|any|every|everything)?$/.test(short)) return none;
+  if (short !== phrase.toLowerCase().trim()) return piecesOf(short);
+  const [front, count] = several.exec(short) ?? [];
+  if (front && isDish(short.slice(front.length))) return { ...piecesOf(short.slice(front.length)), portions: Number(count) || units.indexOf(count!) };
+  // "Masala dosa from Dosa Express 24"
+  const [, what, where] = /^(.+?) (?:from|at) (?:the )?(.+)$/.exec(phrase.trim()) ?? [];
+  if (where && isKitchen(where)) { const rest = piecesOf(what!); return { ...rest, yes: [...rest.yes, where] }; }
   const no: string[] = [];
   const out = (words: string) => { no.push(...split(words, /\s*[,&]\s*|\b(?:and|or|nor|aur|ya|no|not|without)\b/)); return ' '; };
   // "Nut allergy" never asks for nuts. "Gluten free noodles", "free of nuts", "rice without egg", "no onion no garlic". "Non veg" is one word.
@@ -166,7 +184,7 @@ export function alsoBy(search: SearchInput, sort: Sort): SearchInput {
 export function phrased(input: SearchInput): SearchInput {
   const { with: given, with_any: some, without: none } = input;
   if (!given?.length && !some?.length && !none?.length) return input;
-  const [every, any, never] = [given ?? [], some ?? [], none ?? []].map(words => words.map(word => ({ word, ...piecesOf(word) }))) as [(Pieces & { word: string })[], (Pieces & { word: string })[], (Pieces & { word: string })[]];
+  const [every, any, never] = [given ?? [], some ?? [], none ?? []].map(words => words.map(mend).map(word => ({ word, ...piecesOf(word) }))) as [(Pieces & { word: string })[], (Pieces & { word: string })[], (Pieces & { word: string })[]];
   const yes: string[] = [], no = never.flatMap(piece => [...piece.no, ...piece.yes, ...piece.any]);
   let either = any.flatMap(piece => (piece.no.length || piece.ranges ? [piece.word] : [...piece.yes, ...piece.any]));
   let ranges = input.ranges;
@@ -180,5 +198,6 @@ export function phrased(input: SearchInput): SearchInput {
   const sorts = [...every, ...any].flatMap(piece => piece.sorts);
   const order = sortOf(input) ?? sorts.find(sort => sort.by === 'total_inr') ?? sorts[0];
   for (const sort of sorts) if (sort.by !== order!.by) ranges = both(ranges, enough(sort));
-  return present({ ...input, with: yes, with_any: either, without: [...new Set(no)], ...(ranges && Object.keys(ranges).length && { ranges }), ...(order && !input.sort_by && { sort_by: order.by, sort_order: order.down ? 'desc' : 'asc' }) }) as SearchInput;
+  const portions = input.quantity ?? every.find(piece => piece.portions)?.portions;
+  return present({ ...input, ...(portions && { quantity: portions }), with: yes, with_any: either, without: [...new Set(no)], ...(ranges && Object.keys(ranges).length && { ranges }), ...(order && !input.sort_by && { sort_by: order.by, sort_order: order.down ? 'desc' : 'asc' }) }) as SearchInput;
 }

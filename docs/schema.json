@@ -71,7 +71,7 @@
         "type": "object",
         "properties": {
           "exclude_allergens": {
-            "description": "Extra exclusions in addition to profile restrictions.",
+            "description": "Extra exclusions in addition to profile restrictions. The labels are dairy, egg, gluten, peanut, shellfish, soy and tree_nut. No dish counts as free of anything that these do not cover.",
             "maxItems": 64,
             "type": "array",
             "items": {
@@ -1923,7 +1923,7 @@
         "type": "object",
         "properties": {
           "exclude_allergens": {
-            "description": "Extra exclusions in addition to profile restrictions.",
+            "description": "Extra exclusions in addition to profile restrictions. The labels are dairy, egg, gluten, peanut, shellfish, soy and tree_nut. No dish counts as free of anything that these do not cover.",
             "maxItems": 64,
             "type": "array",
             "items": {
@@ -2167,7 +2167,7 @@
             "type": "object",
             "properties": {
               "exclude_allergens": {
-                "description": "Extra exclusions in addition to profile restrictions.",
+                "description": "Extra exclusions in addition to profile restrictions. The labels are dairy, egg, gluten, peanut, shellfish, soy and tree_nut. No dish counts as free of anything that these do not cover.",
                 "maxItems": 64,
                 "type": "array",
                 "items": {

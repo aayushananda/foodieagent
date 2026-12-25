@@ -9,7 +9,7 @@ const quantity = z.int().min(1).max(99);
 const minutes = count.describe('Whole minutes from ordering to delivery.');
 const currency = z.literal('INR');
 const additional = {
-  exclude_allergens: restrictions.optional().describe('Extra exclusions in addition to profile restrictions.'),
+  exclude_allergens: restrictions.optional().describe('Extra exclusions in addition to profile restrictions. The labels are dairy, egg, gluten, peanut, shellfish, soy and tree_nut. No dish counts as free of anything that these do not cover.'),
   veg_only: z.boolean().optional(), jain_only: z.boolean().optional(),
   under_inr: inr.optional().describe('Strict upper bound on the payable total.'),
   max_price_inr: inr.optional().describe('Inclusive upper bound on the payable total.'),

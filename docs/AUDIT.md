@@ -540,6 +540,20 @@ The dishes were right in all of these, so the tests of the 327 requests had pass
 - **Cause:** a search has one order. A second one stayed behind as a word, and then no menu knew it.
 - **Fix:** the price sets the order, and the other wish becomes a limit that everybody can see: rated 4 or higher, within 30 minutes, or within 5 km ([phrases.ts](../src/phrases.ts)). An order that was chosen for the whole search stays. Genie does the same, whichever of the two wishes the model heard.
 
+### 74. "Bangalore" was refused in Bengaluru (level 2)
+- **Did:** searched with the tools for the city Bangalore, Bombay or Madras, on an account in that same city. Or searched for the words "veg" and the cuisine South Indian.
+- **Saw:** "Your account is set to Bengaluru, so only kitchens in Bengaluru can deliver to you." And no vegetarian South Indian food at all.
+- **Should see:** the dishes.
+- **Cause:** only the official spelling of a city counted. "Veg" was looked for in the names of dishes, and no South Indian dish has it in its name.
+- **Fix:** the old names of the cities stand for the new ones ([profile.ts](../src/profile.ts), `resolveCity`). A word such as "veg" or "jain" on its own says how somebody eats ([browse.ts](../src/browse.ts)).
+
+### 75. An allergy to lactose or cashews closed the whole menu to the tools (level 2)
+- **Did:** left out "lactose", "cashew", "wheat" or "peanuts and tree nuts" with the tools. Genie understands all of these.
+- **Saw:** "The labels here don't mention that allergy, so nobody can tell which dishes are safe for you."
+- **Should see:** no dish with dairy, tree nuts, gluten, or either kind of nuts, and the rest of the menu.
+- **Cause:** the tools had a list of seven other names. Genie reads the dictionary of the whole app.
+- **Fix:** one dictionary for both ([profile.ts](../src/profile.ts), `normalizeAllergens`). The label for a whole group covers each part of it. What no label covers, such as fish or sesame, still leaves out every dish. The description of the tool names the seven labels.
+
 ### Smaller ones
 
 | Did | Saw | Now | Level |
@@ -639,3 +653,6 @@ The dishes were right in all of these, so the tests of the 327 requests had pass
 | "Veg and tasty" with the tools | "No menu in Bengaluru mentions “and”." | Everything vegetarian. Words that say nothing are left out together with their "and" | 2 |
 | "Veg and rice", or "veg food with rice", with the tools | 370 dishes that are vegetarian or rice | Vegetarian rice | 2 |
 | Cuisine "Desserts" and the words "sweet dish" with the tools | It was read as "Sweet sweets" | "Something sweet" | 3 |
+| "Two biryanis", "biryani for 2 people" or "biryani open now" with the tools | "No open kitchen in Mumbai has two biryani right now." | Biryani, with two portions in the price where they said how many | 2 |
+| "Masala Dosa from Dosa Express" in one phrase with the tools | "No open kitchen in Mumbai has masala dosa dosa express right now." | Masala dosa from every kitchen of that name | 2 |
+| "Chiken biryani" with the tools | "No menu in Mumbai mentions “chiken”." | Typing mistakes are put right, the way Genie does it | 2 |

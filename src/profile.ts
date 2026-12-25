@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { city, coordinates } from './catalog.ts';
 import { normalize, toPaise } from './units.ts';
+import { listed } from './wants.ts';
 
 export const id = z.string().trim().min(1).max(128).regex(/^[^\0]+$/);
 export const inr = z.number().min(0).max(21_474_836.47).multipleOf(0.01);
@@ -31,19 +32,25 @@ export const principalSchema = z.strictObject({
   address: address.nullable(), ...coordinates.shape, profile_revision: z.int().nonnegative(),
 });
 export type Principal = z.infer<typeof principalSchema>;
+/** The names that people still use. */
+const oldNames = new Map(Object.entries({ bangalore: 'Bengaluru', bombay: 'Mumbai', madras: 'Chennai', poona: 'Pune', 'new delhi': 'Delhi' }));
 export function resolveCity(input: string) {
-  return city.options.find(name => normalize(name) === normalize(input));
+  const said = oldNames.get(normalize(input)) ?? input;
+  return city.options.find(name => normalize(name) === normalize(said));
 }
 export function normalizeAllergens(labels: string[]) {
-  const aliases = new Map([
-    ['peanuts', 'peanut'], ['groundnut', 'peanut'], ['groundnuts', 'peanut'],
-    ['tree_nuts', 'tree_nut'], ['eggs', 'egg'], ['milk', 'dairy'], ['soya', 'soy'],
-  ]);
-  return [...new Set(labels.flatMap(label => {
-    const key = normalize(label).replace(/[\s-]+/g, '_');
-    if (key === 'nuts' || key === 'nut') return ['peanut', 'tree_nut'];
-    return [aliases.get(key) ?? key];
-  }))].sort();
+  // Lactose is dairy, and cashews are tree nuts: the label for the whole group covers them. What no label covers stays as it was
+  // said, and then no dish counts as free of it.
+  const covered = (words: string): string[] | null => {
+    const m = listed(words.replaceAll('_', ' '));
+    if (m?.is === 'allergen') return m.labels;
+    // "Wheat flour" is gluten twice.
+    const each = words.trim().split(/\s+/);
+    const all = each.length > 1 ? each.map(covered) : [];
+    return all.length && all.every(found => found) ? all.flatMap(found => found!) : null;
+  };
+  return [...new Set(labels.flatMap(label => covered(label) ??
+    label.split(/\s*[,;/&+]\s*|\s+(?:and|or|aur|ya)\s+/i).filter(word => word.trim()).flatMap(word => covered(word) ?? [normalize(word).replace(/[\s-]+/g, '_')])))].sort();
 }
 
 // What a customer asks for once can only add to the limits in their profile, never loosen them.

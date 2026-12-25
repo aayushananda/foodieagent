@@ -1,14 +1,14 @@
 import type { Commerce } from '../src/commerce.ts';
 import type { SearchInput, SearchOutput } from '../src/contract.ts';
 
-/** A search as the plan of a model that has heard everything right. */
-export function planOf(s: SearchInput) {
+/** A search as the plan of a model that has heard everything right. `lifts` is a limit that no longer counts, such as "any price". */
+export function planOf(s: SearchInput, lifts?: string) {
   const sorts: Record<string, [string, string]> = { total_inr: ['price', 'least'], dish_rating: ['rating', 'most'], eta_minutes: ['minutes', 'least'], distance_km: ['km', 'least'], spice_level: ['spice', 'least'] };
   const bounds = (name: string, { at_least, at_most, over, under }: { at_least?: number; at_most?: number; over?: number; under?: number } = {}) => (at_least !== undefined && at_most !== undefined ? [`${name} ${at_least}-${at_most}`]
     : ([['>=', at_least], ['<=', at_most], ['>', over], ['<', under]] as const).flatMap(([sign, n]) => (n === undefined ? [] : [name + sign + n])));
   const limits = [
     ...bounds('price', { under: s.under_inr, at_most: s.max_price_inr, ...s.ranges?.total_inr }), ...bounds('minutes', { at_most: s.max_eta_minutes, ...s.ranges?.eta_minutes }), ...bounds('km', s.ranges?.distance_km),
-    ...bounds('spice', { at_least: s.min_spice, at_most: s.max_spice, ...s.ranges?.spice_level }), ...bounds('rating', { at_least: s.min_dish_rating, ...s.ranges?.dish_rating }),
+    ...bounds('spice', { at_least: s.min_spice, at_most: s.max_spice, ...s.ranges?.spice_level }), ...bounds('rating', { at_least: s.min_dish_rating, ...s.ranges?.dish_rating }), ...(lifts ? [lifts] : []),
   ];
   const [by, first] = sorts[s.sort_by ?? ''] ?? [];
   const without = [...s.exclude_allergens ?? [], ...s.without ?? []];

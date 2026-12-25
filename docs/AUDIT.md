@@ -589,7 +589,7 @@ The dishes were right in all of these, so the tests of the 327 requests had pass
 - **Saw:** the cheapest dishes from every kitchen, and no biryani. The page had forgotten it as well.
 - **Should see:** biryani, cheapest first.
 - **Cause:** a model has to give back the whole new search. When it gave back only the change, nothing noticed that the rest was missing.
-- **Fix:** when a message only changes something, and the plan has lost all of the last search, the rest goes back in ([finding.ts](../src/genie/finding.ts), `onTop`). A message that may ask for something new, such as "something spicy", is left to the model. The follow-ups were tried with a model that gives back only the change, and the second test in [follow-ups.test.ts](../test/follow-ups.test.ts) does the same.
+- **Fix:** when a message only changes something, and the plan has lost all of the last search, the rest goes back in ([finding.ts](../src/genie/finding.ts), `onTop`). The same holds when a model says no more than "any price". A message that may ask for something new, such as "something spicy", is left to the model. The follow-ups were tried with a model that gives back only the change, and the second test in [follow-ups.test.ts](../test/follow-ups.test.ts) does the same.
 
 ### Smaller ones
 

@@ -33,15 +33,17 @@ const spice = (more: Search) => (s: Search) => ({ ...without('spice_level')(s), 
 const range = (more: Search['ranges']) => (s: Search): Search => ({ ...s, ranges: { ...s.ranges, ...more } });
 const leaves = (word: string) => (s: Search): Search => ({ ...s, without: [...s.without ?? [], word] });
 
-const followUps: [string, (s: Search) => Search][] = [
-  ...['cheaper', 'show me cheaper ones', 'anything cheaper?', 'sasta dikhao', 'a little cheaper', 'sabse sasta'].map(say => [say, by('total_inr')] as [string, (s: Search) => Search]),
+/** What they say, the search it makes of the last one, and the limit that a model lifts for it. */
+type FollowUp = [say: string, change: (s: Search) => Search, lifts?: string];
+const followUps: FollowUp[] = [
+  ...['cheaper', 'show me cheaper ones', 'anything cheaper?', 'sasta dikhao', 'a little cheaper', 'sabse sasta'].map((say): FollowUp => [say, by('total_inr')]),
   ['more expensive ones', by('total_inr', 'desc')], ['the most expensive one', by('total_inr', 'desc')], ['spicier', by('spice_level', 'desc')], ['the spiciest', by('spice_level', 'desc')], ['less spicy', by('spice_level')], ['kam teekha', by('spice_level')], ['faster', by('eta_minutes')],
   ['which is the quickest?', by('eta_minutes')], ['jaldi wala', by('eta_minutes')], ['the best rated ones', by('dish_rating', 'desc')], ['nearest first', by('distance_km')],
-  ['under 300', price({ under_inr: 300 })], ['ok, under 300 then', price({ under_inr: 300 })], ['300 se kam', price({ under_inr: 300 })], ['up to 250', price({ max_price_inr: 250 })], ['250 tak', price({ max_price_inr: 250 })], ['make it 350 max', price({ max_price_inr: 350 })], ['any price is fine', price({})], ['no limit on price', price({})], ['mehenga bhi chalega', price({})],
+  ['under 300', price({ under_inr: 300 })], ['ok, under 300 then', price({ under_inr: 300 })], ['300 se kam', price({ under_inr: 300 })], ['up to 250', price({ max_price_inr: 250 })], ['250 tak', price({ max_price_inr: 250 })], ['make it 350 max', price({ max_price_inr: 350 })], ['any price is fine', price({}), 'any price'], ['no limit on price', price({}), 'any price'], ['mehenga bhi chalega', price({}), 'any price'], ['money is no problem', price({}), 'any price'],
   ['only veg', adds({ veg_only: true })], ['veg ones please', adds({ veg_only: true })], ['sirf veg', adds({ veg_only: true })], ['same but veg', adds({ veg_only: true })], ['I am vegetarian', adds({ veg_only: true })], ['jain', adds({ jain_only: true })],
   ['no nuts', adds({ exclude_allergens: ['peanut', 'tree_nut'] })], ["I'm allergic to nuts", adds({ exclude_allergens: ['peanut', 'tree_nut'] })], ['without gluten', adds({ exclude_allergens: ['gluten'] })], ['same thing without gluten', adds({ exclude_allergens: ['gluten'] })], ['but no dairy', adds({ exclude_allergens: ['dairy'] })], ['bina dairy ke', adds({ exclude_allergens: ['dairy'] })], ['mujhe dairy se allergy hai', adds({ exclude_allergens: ['dairy'] })],
-  ['spicy ones', spice({ min_spice: 3 })], ['mild please', spice({ max_spice: 2 })], ['not spicy please', spice({ max_spice: 2 })], ['any spice is fine', spice({})],
-  ['within 40 minutes', minutes(40)], ['30 min mein', minutes(30)], ['in half an hour', minutes(30)], ['no time limit', without('eta_minutes')], ['time does not matter', without('eta_minutes')],
+  ['spicy ones', spice({ min_spice: 3 })], ['mild please', spice({ max_spice: 2 })], ['not spicy please', spice({ max_spice: 2 })], ['any spice is fine', spice({}), 'any spice'], ['it can be mild too', spice({}), 'any spice'],
+  ['within 40 minutes', minutes(40)], ['30 min mein', minutes(30)], ['in half an hour', minutes(30)], ['no time limit', without('eta_minutes'), 'any minutes'], ['time does not matter', without('eta_minutes'), 'any minutes'], ["I'm in no hurry", without('eta_minutes'), 'any minutes'], ['the rating does not matter', without('dish_rating'), 'any rating'],
   ['rated above 4', s => range({ dish_rating: { over: 4 } })(without('dish_rating')(s))], ['with a rating of 4 or more', s => ({ ...without('dish_rating')(s), min_dish_rating: 4 })], ['within 5 km', range({ distance_km: { at_most: 5 } })], ['open at midnight', s => ({ ...s, open_at: '00:00' })],
   ['combo only', adds({ with: ['combo'] })], ['with paneer', adds({ with: ['paneer'] })], ['only from Dosa Express', adds({ with: ['Dosa Express'] })], ['not from Dosa Express', leaves('Dosa Express')], ['without noodles', leaves('noodles')],
   ['cheaper and without nuts', s => by('total_inr')(and(s, { exclude_allergens: ['peanut', 'tree_nut'] }))], ['under 300 and spicy', s => spice({ min_spice: 3 })(price({ under_inr: 300 })(s))], ['quick and under 300', s => by('eta_minutes')(price({ under_inr: 300 })(s))], ['cheaper but still spicy', s => by('total_inr')(spice({ min_spice: 3 })(s))],
@@ -52,20 +54,21 @@ const followUps: [string, (s: Search) => Search][] = [
 /** Asks every follow-up after one of the searches, and says which answers differ from the exact search. `heard` is what the model gives back. */
 async function wrongAfter(t: TestContext, heard: (change: (s: Search) => Search, before: Search) => Search, left: string[] = []) {
   let search: Search = {};
-  const provider: Provider = { label: 'Offline', propose: async () => structuredClone(planOf(search)) };
+  let lifted: string | undefined;
+  const provider: Provider = { label: 'Offline', propose: async () => structuredClone(planOf(search, lifted)) };
   const { app, ...h } = await open(t, { provider, profile: { city: 'Mumbai' } });
   const { principal } = (await authenticate(h.db, 'Bearer ' + h.web.cookie.split('=')[1]!, true))!;
   const shop = new Commerce(h.db, async () => new Date('2026-12-21T14:00:00Z'));
   const plain = (s: Search): Search => JSON.parse(JSON.stringify(s));
   const wrong: string[] = [];
   // Every follow-up comes after one of the searches, and every search has four or five turns.
-  for (const [i, [say, change]] of followUps.entries()) {
+  for (const [i, [say, change, lifts]] of followUps.entries()) {
     if (left.includes(say)) continue;
     const [first, before] = searches[(i * 5 + 8) % searches.length]!;
-    search = before;
+    [search, lifted] = [before, undefined];
     const { answer: { limits, topic, kitchen, table } } = await app.ask(first, { fresh: true });
     const right = await everything(shop, principal.id, plain(change(before)));
-    search = plain(heard(change, before));
+    [search, lifted] = [plain(heard(change, before)), lifts];
     const { answer } = await app.ask(say, { limits, topic, kitchen, screenDishIds: table!.dishes.slice(0, 6).map(dish => dish.id) });
     const found = (answer.table?.dishes ?? []).filter(dish => right.has(dish.id)).length;
     if (!answer.table || found !== Math.min(30, right.size)) wrong.push(`${first}, and then ${say}: ${found} of ${right.size}. ${answer.says}`);
@@ -79,6 +82,6 @@ test('a follow-up changes one thing about the last search, and leaves the rest a
 
 test('a model that gives back only the change does not lose the last search', async t => {
   // "Biryani", and then "cheaper": a model that says no more than "cheapest first" used to bring the cheapest dishes of the whole city.
-  // Two of these are left out. One lifts a limit, so nothing would be left to say, and the other names a food of its own.
-  assert.deepEqual(await wrongAfter(t, change => change({}), ['mehenga bhi chalega', 'with paneer']), []);
+  // "With paneer" is left out, because it names a food of its own.
+  assert.deepEqual(await wrongAfter(t, change => change({}), ['with paneer']), []);
 });

@@ -6,7 +6,7 @@ import { capital, heading, inOneLine, inside } from '../wording.ts';
 import { anyOfThese, doubts, exactly, minus, plus, theirKitchens, type Doubt } from './check.ts';
 import { anyKitchen, hourIn, kitchenWishes, minutesIn, priceIn, termsIn } from './heard.ts';
 import { tidy } from './read.ts';
-import type { Find } from './plan.ts';
+import { numbers, type Find } from './plan.ts';
 import type { Choice, Kept, Option, Requirement } from './store.ts';
 
 // Turns a wish into the search on the table. What holds for every search is put back in, whatever got lost is found again, and
@@ -72,7 +72,7 @@ export function onTop(raw: string, plan: Find, last: SearchInput, parts: Asked['
   const text = ' ' + tidy(raw) + ' ';
   const terms = termsIn(raw);
   const food = (s: SearchInput) => !!s.cuisine || !!s.restaurant_id || [...s.with ?? [], ...s.with_any ?? []].some(word => !['mark', 'size'].includes(meaningOf(word).is));
-  if (plan.more || plan.parts || plan.always || food(plan.search) || !Object.values(plan.search).flat().length || (startsNew.test(text) && !goesOn.test(text))) return plan;
+  if (plan.more || plan.parts || plan.always || food(plan.search) || !(plan.free.length || Object.values(plan.search).flat().length) || (startsNew.test(text) && !goesOn.test(text))) return plan;
   if (kitchenWishes(raw).some(({ wants }) => wants) || terms.some(({ meaning, wants }) => wants !== false && !!meaning && ['name', 'cuisine', 'allergen'].includes(meaning.is))) return plan;
   if (parts?.length) return { ...plan, parts };
   const fields = ({ max_price_inr, under_inr, max_eta_minutes, ranges = {}, veg_only, jain_only, open_at, without }: SearchInput) => ({
@@ -89,11 +89,13 @@ export function onTop(raw: string, plan: Find, last: SearchInput, parts: Asked['
   if (!food(last) && (!names.some(name => had[name]) || names.some(name => had[name] && has[name] && !spoken[name]))) return plan;
   const { with: all = [], with_any: any, without = [], ranges, exclude_allergens = [], ...rest } = plan.search;
   const left: SearchInput = { ...terms.reduce((search, term) => (term.sort ? search : minus(search, term)), last) };
+  // A new number takes the place of the old one, and "any price" lifts it.
   const gone = (name: 'price' | 'minutes' | 'spice') => has[name] || plan.free.includes(name);
   const kept = { ...left.ranges };
   if (gone('price')) { delete left.max_price_inr; delete left.under_inr; delete kept.total_inr; }
   if (gone('minutes')) { delete left.max_eta_minutes; delete kept.eta_minutes; }
   if (gone('spice')) delete kept.spice_level;
+  for (const name of plan.free) if (name !== 'diet') delete kept[numbers[name]];
   if (plan.free.includes('diet') || all.some(word => { const m = meaningOf(word); return m.is === 'mark' && ['nonveg', 'meat'].includes(m.mark); })) { delete left.veg_only; delete left.jain_only; }
   return { ...plan, search: settled(present({
     ...left, ...rest, ranges: { ...kept, ...ranges }, with: [...left.with ?? [], ...all], with_any: any ?? left.with_any, without: [...left.without ?? [], ...without],

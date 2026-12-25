@@ -255,7 +255,8 @@ export class Controller {
       filters = settled({ ...search, exclude_allergens: [...new Set([...avoid(), ...search.exclude_allergens ?? []])] as SearchInput['exclude_allergens'] });
       // With food on the order, a new price is for the dish they are looking for. What they have set by hand still counts for everything.
       const [price, all = Infinity] = [priceOf(filters), previous.kept?.max_price_inr];
-      const each = Number.isFinite(price) && (price === priceOf(previous.filters) ? previous.each : cart.lines.length > 0 && price < all && !forAll.test(text));
+      const newPrice = price !== priceOf(previous.filters) || !!priceIn(text);
+      const each = Number.isFinite(price) && (newPrice ? cart.lines.length > 0 && price < all && !forAll.test(text) : previous.each);
       if (each && all < Infinity) kept = { ...kept, max_price_inr: all };
       Object.assign(next, { filters, parts, kept, met: undefined, each: each || undefined, eggOnly: kept.eggs || filters.without?.some(word => plainWords(word) === 'meat') || undefined });
     };
@@ -1083,7 +1084,7 @@ export class Controller {
 }
 const page = 6;
 /** A price for everything together, and not for one more dish. */
-const forAll = /\b(?:budget|cap|limit|total|altogether|overall|in all|whole order|everything|spend|paas|poora|pura|sab)\b/i;
+const forAll = /\b(?:budget|cap|limit|total|altogether|overall|in all|whole order|for everything|everything together|spend|bill|kul|paas|poora|pura|sab mil\w*|keep (?:it|this|that|everything)|stay\w*|(?:my|the|this|mera) order (?:under|below|within|up to|at most|max))\b/i;
 /** They haven't picked a dish yet. */
 const anyDish = /\b(?:something|anything|some|any|kuch|koi)\b/i;
 /** Words that could be about an order that is on its way. The model then hears which ones there are. */

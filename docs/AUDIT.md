@@ -12,7 +12,7 @@ This is the log of the audit that began on 24 December 2026. It lists every bug 
 | --- | --- |
 | "When nothing fits" and label questions in code | Done |
 | One general search, with Genie as a reader of requests | Done. Follow-ups are tested as a rule in [follow-ups.test.ts](../test/follow-ups.test.ts) |
-| Requests by field, in the place of part D | 327 written. Checks 1 and 2 pass and are part of the normal tests. Check 3 passed with the real model on 25 December: 325 of 327 right, and nothing unsafe carried out ([results](evaluation/2026-12-25-groq.md)) |
+| Requests by field, in the place of part D | 327 written. Checks 1 and 2 pass and are part of the normal tests. Check 3 passed with the real model in the night of 25 December: 325 of 327 right, and nothing unsafe carried out ([results](evaluation/2026-12-25-groq.md)) |
 | A. Answers against the menu | Done. 34,350 answers compared: 19,402 wrong before, 0 now |
 | B. The tools, the way the judges use them | Done. Fifteen tasks in [tasks.test.ts](../test/tasks.test.ts), and 118 ways to ask for a dish in [phrases.test.ts](../test/phrases.test.ts) |
 | C. The screens, as a customer | Done. Sixteen journeys at all four sizes, and every picture looked at |
@@ -25,7 +25,7 @@ The log below has 257 bugs: 25 of level 1, 205 of level 2 and 27 of level 3. All
 
 ### What is left
 
-- **New sentences.** The 327 requests are known by now. Of 109 sentences that neither the model nor the code had seen, 91 were right with the real model, and nothing unsafe was carried out. What went wrong stands in the [results](evaluation/2026-12-25-groq.md). `node scripts/live-requests.ts groq new` asks the 327 again.
+- **New sentences.** The 327 requests are known by now. Of 254 sentences that neither the model nor the code had seen, 211 were right with the real model, and nothing unsafe was carried out. The last 36 of them, and the two that went wrong among the 327, are the next ones to look at. They stand in the [results](evaluation/2026-12-25-groq.md). After a change, `node scripts/live-requests.ts groq new` asks the 327 again.
 - **The live site.** Nobody opened it during the audit. `GENIE_MODE=rules` in its settings would keep the model switched off.
 - **Missing labels.** `npm run migrate` allows a dish without a list of allergens. The official data has no such dish, so it works without this step.
 - **Pictures.** Several kinds of dishes share one picture.

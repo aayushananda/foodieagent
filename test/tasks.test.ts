@@ -301,3 +301,42 @@ task('15. "Cancel it." Once in time, and once too late.', { diet: 'jain', allerg
   assert.equal((await page.cancel(mine)).refused?.code, 'TOO_LATE_TO_CANCEL');
   assert.equal((await me.use<Receipt>('track_order', { order_id: second.order_id })).status, 'PREPARING');
 });
+
+task('When nothing fits, the tools say which limit is in the way and how far off the nearest dish is.', { diet: 'nonveg', allergens: [], city: 'Pune' }, '20:00', async ({ me, known }) => {
+  const [all, paneer, sweets] = [known({}).fits, known({ with: ['paneer'] }).fits, known({ with: ['sweet'] }).fits];
+  const most = (dishes: Known[], by: (d: Known) => number) => Math.max(...dishes.map(by));
+  const least = (dishes: Known[], by: (d: Known) => number) => Math.min(...dishes.map(by));
+  const near = least(sweets, d => d.kitchen.km).toFixed(1);
+  const cases: [object, string, string[], RegExp][] = [
+    [{ min_rating: 5 }, 'NOT_AVAILABLE', ['min_rating'], new RegExp(`^The best open kitchen is rated ${most(all, d => d.kitchen.rating)}, and you asked for 5 or higher\\. `)],
+    [{ with: ['paneer'], min_dish_rating: 5 }, 'NOT_AVAILABLE', ['min_dish_rating'], new RegExp(`^The best rated paneer that's open now has ${most(paneer, d => d.rating)}, and you asked for 5 or higher\\. `)],
+    [{ with: ['sweet'], ranges: { distance_km: { at_most: 1 } } }, 'NOT_AVAILABLE', ['ranges.distance_km'], new RegExp(`^The nearest open kitchen that has anything sweet is ${near} km away, and you asked for 1 km or less\\. `)],
+    [{ ranges: { prep_minutes: { under: 10 } } }, 'NOT_AVAILABLE', ['ranges.prep_minutes'], new RegExp(`^The quickest dish that's open now takes ${least(all, d => d.cooking)} minutes to cook, and you asked for less than 10 minutes\\. `)],
+    [{ ranges: { total_inr: { over: 5000 } } }, 'NOT_AVAILABLE', ['ranges.total_inr'], new RegExp(`^The most expensive dish that's open now costs ₹${most(all, d => d.price)}, and you asked for more than ₹5,000\\. `)],
+    [{ ranges: { price_band: { at_least: 4 } } }, 'NOT_AVAILABLE', ['ranges.price_band'], new RegExp(`^The most expensive open kitchen is in price band ${most(all, d => d.kitchen.band)}, and you asked for 4 or more\\. `)],
+    [{ with: ['paneer'], open_at: '23:30' }, 'NOT_AVAILABLE', ['open_at'], /^No kitchen in Pune that has paneer is open at 11:30 pm\.$/],
+    [{ max_price_inr: 20 }, 'BUDGET_EXCEEDED', ['max_price_inr'], new RegExp(`^The cheapest dish that's open now costs ₹${least(all, d => d.price)}, and your limit is ₹20\\.$`)],
+    [{ with: ['idli', 'biryani'], min_rating: 4 }, 'NOT_AVAILABLE', [], /^No open kitchen in Pune has idli biryani from a kitchen rated 4 or higher right now\. /],
+    [{ city: 'Mumbai' }, 'OUTSIDE_DELIVERY_CITY', [], /^Your account is set to Pune, /],
+    [{ restaurant_id: 'R001' }, 'OUTSIDE_DELIVERY_CITY', [], /^Chaat Hub 1 is in Bengaluru and doesn't deliver to Pune\.$/],
+    [{ restaurant_id: 'R999' }, 'NOT_AVAILABLE', [], /^No kitchen has this ID\.$/],
+  ];
+  for (const [args, code, limits, message] of cases) {
+    const { total_matches, nothing_fits: nothing } = await me.use<Found>('search_restaurants', args);
+    assert.deepEqual([total_matches, nothing!.code, nothing!.limits], [0, code, limits], JSON.stringify(args));
+    assert.match(nothing!.message, message);
+    // The dish in the question can be ordered, and it is the one that comes nearest.
+    if (nothing!.instead) assert.ok(all.some(d => d.id === nothing!.instead!.dish_id) && nothing!.message.endsWith('?'));
+  }
+});
+
+test('an evening kitchen that will be open at that hour is worth waiting for', async () => {
+  const place = await meet(db, { diet: 'nonveg', allergens: [], city: 'Hyderabad' }, '13:00');
+  try {
+    const { nothing_fits: nothing } = await (await place.assistant()).use<Found>('search_restaurants', { open_at: '00:30' });
+    assert.deepEqual([nothing!.code, nothing!.message, nothing!.opens_at],
+      ['RESTAURANT_CLOSED', "The kitchens in Hyderabad that are open at 12:30 am don't open before 6:00 pm.", '2026-12-21T12:30:00.000Z']);
+  } finally {
+    await place.leave();
+  }
+});

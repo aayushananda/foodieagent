@@ -172,7 +172,7 @@ export function wishOf(t: Topic, taste: Limits['taste'] = null, hi = false): Wis
   const noun = named && named.any !== 'anything sweet' ? named : null;
   const hot = taste === 'spicy' ? 'spicy' : heat(t.ranges?.spice_level);
   const { quantity: _q, sort_by: _s, ...rest } = t;
-  const tail = [has, ...extras(rest).map(({ text }) => text.replace(/^no(?=\s)/, hi ? 'bina' : 'without').replace(/^not from/, 'from another kitchen than').replace(/^\w+ portion$/, 'in a $&'))]
+  const tail = [has, ...extras(rest).map(({ text }) => text.replace(/^no(?=\s)/, hi ? 'bina' : 'without').replace(/^not from/, 'from another kitchen than').replace(/^\w+ portion$/, 'in a $&').replace(/^(?=kitchen )/, 'from a ').replace(/^(?=open at )/, 'from a kitchen '))]
     .map(words => words && ' ' + words).join('');
   const labels = [...new Set([...t.with ?? [], ...(t.with_any?.length === 1 ? t.with_any : [])].flatMap(word => { const m = meaningOf(word); return m.is === 'allergen' && !m.part ? m.labels : []; }))];
   const more = { ...(noun?.many && { many: true }), ...(labels.length && { labels }) };

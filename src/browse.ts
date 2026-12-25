@@ -4,12 +4,13 @@ import type { Dish, Restaurant } from './catalog.ts';
 import { type SearchInput, type SearchOutput } from './contract.ts';
 import { Problem } from './errors.ts';
 import { closeTo, isDish } from './close.ts';
-import { goesBy } from './names.ts';
+import { goesBy, kindOf as kindOfDish } from './names.ts';
+import { nearly, notThen, type Short } from './nearly.ts';
 import { isOpen, kitchenFacts, listedAllergens, mealFacts, nextOpening, openAt, policy, timeOf, type Clock } from './policy.ts';
 import { normalizeAllergens, type Principal } from './profile.ts';
 import { normalize } from './units.ts';
 import { noWord, unsaid } from './silent.ts';
-import { inOrder, isKitchen, meaningOf, noMeat, onScreen, sameKitchen, settled, sortOf, wanted } from './wants.ts';
+import { inOrder, isKitchen, meaningOf, noMeat, onScreen, sameKitchen, settled, sortOf, wanted, type Field, type Range } from './wants.ts';
 import { heat, understood, wishOf } from './wording.ts';
 import { join, nearer, nowhere, shut, why, type Case, type Kind, type Why, type Within } from './why.ts';
 
@@ -33,14 +34,19 @@ async function meansKitchen(db: PoolClient, query: string) {
 export async function search(db: PoolClient, clock: Clock, user: Principal, input: SearchInput, guard: Guard = {}) {
   const { query } = input;
   const kitchens = !!query && await meansKitchen(db, query);
-  return qualify(await cityDishes(db, user.city), user, input, await clock(db), { ...guard, ...(kitchens && { kitchens }) });
+  const rows = await cityDishes(db, user.city);
+  // Whoever asks for a kitchen in another city should hear which one it is.
+  const { restaurant_id } = input;
+  const { rows: [elsewhere] } = restaurant_id && !rows.some(({ r }) => r.id === restaurant_id)
+    ? await db.query<{ name: string; city: string }>('SELECT name, city FROM restaurants WHERE id=$1', [restaurant_id]) : { rows: [] };
+  return qualify(rows, user, input, await clock(db), { ...guard, ...(kitchens && { kitchens }), elsewhere });
 }
 
 const kindOf: Record<string, Kind> = { ALLERGEN_CONFLICT: 'avoid', MISSING_ALLERGEN_EVIDENCE: 'avoid', DIET_CONFLICT: 'diet', BUDGET_EXCEEDED: 'price', ETA_EXCEEDED: 'minutes' };
 type Match = SearchOutput['matches'][number];
 /** A dish that is what they asked for, from a kitchen that is open, and what stands in the way of ordering it. */
 export type Found = { meal: Match; issues: string[]; about: Case };
-export type Asked = Pick<Guard, 'kitchens' | 'besides'>;
+export type Asked = Pick<Guard, 'kitchens' | 'besides'> & { elsewhere?: { name: string; city: string } };
 
 const spoken = (label: string) => label.replaceAll('_', ' ');
 /** Words that neither a name nor a label here can answer. Leaving one out without a word would be a lie. */
@@ -116,7 +122,22 @@ export type Nothing = {
   instead: Match | null;
   /** Words that the menu can't answer. */
   silent?: string[];
+  /** The number or the hour in the way, when a dish would fit without it. */
+  short?: Field | 'open_at';
 };
+/** The one number that no dish reaches, such as a kitchen rated 4.9. */
+function shortOf(rows: Row[], user: Principal, search: SearchInput, now: Date, asked: Asked): Short | null {
+  for (const [field, range] of Object.entries(search.ranges ?? {}) as [Field, Range][]) {
+    // "Mild" is a word like any other. Nobody asked for a number.
+    if (field === 'spice_level' && heat(range)) continue;
+    const { [field]: _gone, ...ranges } = search.ranges!;
+    const fits = sift(rows, user, { ...search, ranges }, now, asked).found.filter(({ issues }) => !issues.length).map(({ meal }) => meal);
+    const off = (d: Match) => Math.max((range.at_least ?? range.over ?? -Infinity) - d[field], d[field] - (range.at_most ?? range.under ?? Infinity));
+    const [meal] = fits.sort((a, b) => off(a) - off(b) || quickest(a, b));
+    if (meal) return { field, range, meal };
+  }
+  return null;
+}
 /**
  * Why nobody can order what they asked for, or null when somebody can. `later` is set when every kitchen is closed and `now` is
  * the moment the first one opens.
@@ -135,7 +156,8 @@ export function nothingFits(rows: Row[], user: Principal, input: SearchInput, no
 
   const kitchens = [...new Map(rows.map(({ r }) => [r.id, r])).values()];
   const named = input.restaurant_id ? kitchens.find(r => r.id === input.restaurant_id) : undefined;
-  if (input.restaurant_id && !named) return { ...nothing, code: 'OUTSIDE_DELIVERY_CITY', says: `That kitchen isn't in ${city}, so it can't deliver to you.` };
+  if (input.restaurant_id && !named) return asked.elsewhere ? { ...nothing, code: 'OUTSIDE_DELIVERY_CITY', says: `${asked.elsewhere.name} is in ${asked.elsewhere.city} and doesn't deliver to ${city}.` }
+    : { ...nothing, code: 'NOT_AVAILABLE', says: 'No kitchen has this ID.' };
   const called = asked.kitchens ? kitchens.filter(r => normalize(r.name).includes(normalize(input.query!))) : [];
   if (asked.kitchens && !called.length) return { ...nothing, code: 'NOT_AVAILABLE',
     says: hi ? `${city} mein “${input.query}” naam ka koi kitchen nahi hai.` : `There's no kitchen called “${input.query}” in ${city}.` };
@@ -151,6 +173,16 @@ export function nothingFits(rows: Row[], user: Principal, input: SearchInput, no
   const wish = wishOf(topic, taste, hi);
   if (!found.length) {
     const opens = nextOpening(closed, now);
+    const { open_at, ...anyTime } = topic;
+    if (open_at && sift(rows, user, { ...search, open_at: undefined }, now, asked).found.length) {
+      return { ...nothing, code: opens ? 'RESTAURANT_CLOSED' : 'NOT_AVAILABLE', opens, short: 'open_at', says: notThen(open_at, wishOf(anyTime, taste, hi), place, opens && timeOf(opens), hi) };
+    }
+    const short = opens ? null : shortOf(rows, user, search, now, asked);
+    if (short) {
+      const { [short.field]: _gone, ...ranges } = topic.ranges!;
+      return { ...nothing, code: 'NOT_AVAILABLE', instead: short.meal, short: short.field,
+        says: nearly(short, wishOf({ ...topic, ranges }, taste, hi), hi) + (hi ? ` ${kindOfDish(short.meal.dish_name)} chalega?` : ` Would you like ${kindOfDish(short.meal.dish_name)}?`) };
+    }
     const { query = '', cuisine = '', with: all = [], with_any: any = [], quantity } = search;
     const others = sift(rows, user, { ...limitsOf(search), restaurant_id: input.restaurant_id, quantity }, now).found.filter(({ meal, issues }) => !issues.length && !asked.besides?.includes(meal.dish_id));
     const like = taste ?? (heat(search.ranges?.spice_level) === 'mild' ? 'mild' : null);
@@ -171,7 +203,7 @@ export function nearest(found: Found[], user: Principal, input: SearchInput) {
 export const quickest = (a: Match, b: Match) => a.eta_minutes - b.eta_minutes || b.dish_rating - a.dish_rating ||
   a.total_inr - b.total_inr || a.dish_id.localeCompare(b.dish_id, 'en');
 
-export function qualify(rows: Row[], user: Principal, input: SearchInput, now: Date, guard: Guard = {}): SearchOutput {
+export function qualify(rows: Row[], user: Principal, input: SearchInput, now: Date, guard: Guard & Asked = {}): SearchOutput {
   const { rules, found, search } = sift(rows, user, input, now, guard);
   const matches = found.filter(({ issues }) => !issues.length).map(({ meal }) => meal);
   // Private Genie suggestions rank dishes before pagination. The public
@@ -191,8 +223,13 @@ export function qualify(rows: Row[], user: Principal, input: SearchInput, now: D
   };
 }
 
+/** The names of the arguments that hold this number. */
+const argumentsFor = (field: Field | 'open_at', input: SearchInput): string[] => field === 'open_at' ? ['open_at'] : [
+  ...({ rating: ['min_rating'], dish_rating: ['min_dish_rating'], spice_level: ['min_spice', 'max_spice'] } as Partial<Record<Field, (keyof SearchInput)[]>>)[field]?.filter(name => input[name] !== undefined) ?? [],
+  ...(input.ranges?.[field] ? ['ranges.' + field] : []),
+];
 /** The same for programs, which need the numbers and the names of the limits as well as the words. */
-function publicReason({ code, says, why, opens, instead, silent }: Nothing, found: Found[], user: Principal, input: SearchInput): NonNullable<SearchOutput['nothing_fits']> {
+function publicReason({ code, says, why, opens, instead, silent, short }: Nothing, found: Found[], user: Principal, input: SearchInput): NonNullable<SearchOutput['nothing_fits']> {
   const { price, under } = within(user, settled(input));
   const cap = (user.budget_paise ?? Infinity) / 100;
   const { ranges: { total_inr, eta_minutes } = {} } = input;
@@ -212,7 +249,7 @@ function publicReason({ code, says, why, opens, instead, silent }: Nothing, foun
   const { change } = why ?? {};
   const first = near[0]?.meal;
   return {
-    code, message: says, limits: (why?.because ?? []).flatMap(inTheWay),
+    code, message: says, limits: short ? argumentsFor(short, input) : (why?.because ?? []).flatMap(inTheWay),
     ...(why?.labels.length && { conflicting_allergens: why.labels.map(label => label.replaceAll(' ', '_')) }),
     ...(change && change.kind !== 'avoid' && first && { enough: change.kind === 'price' ? { max_price_inr: first.total_inr } : { max_eta_minutes: first.eta_minutes } }),
     ...(silent && { unanswered: silent }), ...(opens && { opens_at: opens.toISOString() }),

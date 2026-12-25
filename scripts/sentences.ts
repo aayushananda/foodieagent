@@ -46,7 +46,9 @@ export function dishesIn(raw: string): { dishes: { name: string; quantity: numbe
     // They ask for it when it comes right after "show me" or right before "chahiye".
     const wanted = part.match(/\b(?:show|find|get|give|want|need|order|search(?: for)?|craving|looking for|have|sell|serve|try)\s+(?:me |us )?(?:some |a |an |the |any )?([a-z' -]+)$/)?.[1] ?? part.match(/^\s*(?:mujhe |hume |koi |kuch )?([a-z' -]+?) (?:chahiye|khana hai|khani hai|dikhao|dikha do|mangao|milega|milegi)\b/)?.[1] ?? '';
     const asked = !enough && left.length > 0 && left.every(word => plainWords(wanted).split(' ').includes(word));
-    if (!known.length && !asked && !enough && left.length && raw.trim().split(/\s+/).length <= 3) guess = left.join(' ');
+    // "Haggis, under 500, no dairy" starts with the dish.
+    const first = part === parts[0] && /,/.test(raw) ? part : raw;
+    if (!known.length && !asked && !enough && left.length && first.trim().split(/\s+/).length <= 3) guess ??= left.join(' ');
     const name = known.length ? words.filter(inName).join(' ') : left.length <= 3 && asked ? left.join(' ') : '';
     if (!name) continue;
     const before = part.match(new RegExp(`(?:^|\\s)${count}(?:\\s+(?:x|plates?|portions?|servings?|pieces?)(?: of)?)?\\s+(?!(?:min|rupees|rs)\\b)`));

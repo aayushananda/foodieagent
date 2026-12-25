@@ -1,9 +1,9 @@
 import type { SearchInput } from '../contract.ts';
-import { plainWords } from '../names.ts';
+import { onTheMenu, plainWords } from '../names.ts';
 import { isKitchen, meaningOf, onScreen, present, sameKitchen, settled } from '../wants.ts';
 import { capital, heading, inOneLine } from '../wording.ts';
 import { doubts, exactly, minus, plus, theirKitchens, type Doubt } from './check.ts';
-import { anyKitchen } from './heard.ts';
+import { anyKitchen, termsIn } from './heard.ts';
 import { tidy } from './read.ts';
 import type { Find } from './plan.ts';
 import type { Choice, Kept, Option, Requirement } from './store.ts';
@@ -78,6 +78,8 @@ export function either(one: Asked, two: Asked, hi: boolean): Either | null {
   return { options, asks: hi ? `Aapka matlab ${small(a)} ya ${small(b)}?` : `Did you mean ${small(a)} or ${small(b)}?` };
 }
 
+/** Whether they say how they eat, next to the name of a dish such as "veg thali". */
+const saysVeg = (text: string) => termsIn(text).some(term => term.meaning?.is === 'mark' && term.wants !== false);
 /**
  * Holds a model's search against the customer's own words. What they said clearly is put back in. What could be meant another way
  * comes back as a question, and so does a number that has no place yet.
@@ -88,7 +90,15 @@ export function inTheirWords(text: string, asked: Asked, hi: boolean, free: Find
   if (Object.keys(doubt.bounds).length) search = settled({ ...search, ...doubt.bounds });
   // "Without nuts" is plain enough. Nobody has to ask about it, and leaving it out could hurt somebody. The search itself says it
   // when the menu knows nothing about a word, such as "light".
-  for (const term of doubt.missing) if (term.wants !== null || term.sort || term.meaning!.is === 'unsaid') search = plus(search, term);
+  // Neither has anybody to ask about a dish that they call by its whole name. It takes the place of one from the last search.
+  const said = ' ' + plainWords(text) + ' ';
+  for (const term of doubt.missing) {
+    const whole = onTheMenu.has(term.said) && term.wants !== false;
+    // A model may have made "veg" and "manchurian" of a veg manchurian.
+    const others = (words?: string[]) => words?.filter(word => meaningOf(word).is !== 'name' || isKitchen(word) || (said.includes(' ' + plainWords(word) + ' ') && !plainWords(word).split(' ').every(part => term.said.split(' ').includes(part))));
+    if (whole) search = present({ ...search, with: others(search.with), with_any: others(search.with_any), ...(term.said.startsWith('veg ') && !asked.kept.veg_only && !saysVeg(text) && { veg_only: undefined }) });
+    if (whole || term.wants !== null || term.sort || term.meaning!.is === 'unsaid') search = plus(search, term);
+  }
   doubt = doubts(text, search, asked.parts, free);
   const now = { ...asked, search };
   const [turned] = doubt.turned;

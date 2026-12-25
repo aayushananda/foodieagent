@@ -9,7 +9,7 @@ import { isOpen, kitchenFacts, listedAllergens, mealFacts, nextOpening, openAt, 
 import { normalizeAllergens, type Principal } from './profile.ts';
 import { normalize } from './units.ts';
 import { noWord, unsaid } from './silent.ts';
-import { inOrder, isKitchen, meaningOf, onScreen, sameKitchen, settled, sortOf, wanted } from './wants.ts';
+import { inOrder, isKitchen, meaningOf, noMeat, onScreen, sameKitchen, settled, sortOf, wanted } from './wants.ts';
 import { heat, understood, wishOf } from './wording.ts';
 import { join, nearer, nowhere, shut, why, type Case, type Kind, type Why, type Within } from './why.ts';
 
@@ -59,10 +59,12 @@ function unanswered(rows: Row[], { with: all = [], with_any: any = [], without: 
   const either = any.filter(word => open(word, false));
   return [...all.filter(word => open(word, false)), ...(either.length === any.length ? either : []), ...none.filter(word => open(word, true))];
 }
+/** "No meat" in a search is the same as an account that says so. */
+const eater = (user: Principal, search: SearchInput): Principal => (user.diet === 'nonveg' && noMeat(search) ? { ...user, diet: 'eggetarian' } : user);
 /** Goes through the dishes of a city once. What they asked for and the limits they set are two different things. */
 export function sift(rows: Row[], user: Principal, input: SearchInput, now: Date, { kitchens }: Asked = {}) {
   const search = settled(input);
-  const rules = policy(user, search);
+  const rules = policy(eater(user, search), search);
   const quantity = search.quantity ?? 1;
   const query = normalize(search.query ?? '');
   const isWanted = wanted(search);
@@ -98,7 +100,8 @@ const clockTime = new Intl.DateTimeFormat('en-IN', { hour: 'numeric', minute: '2
 export const timeOf = (at: Date) => clockTime.format(at);
 
 /** The limits of the profile and of this search together, for the words. */
-function within(user: Principal, input: SearchInput): Within {
+function within(account: Principal, input: SearchInput): Within {
+  const user = eater(account, input);
   const caps = [{ price: user.budget_paise === null ? undefined : user.budget_paise / 100 }, { price: input.max_price_inr }, { price: input.under_inr, under: true }]
     .filter((c): c is { price: number; under?: boolean } => c.price !== undefined).sort((a, b) => a.price - b.price || Number(!!b.under) - Number(!!a.under));
   return {
@@ -142,7 +145,9 @@ export function nothingFits(rows: Row[], user: Principal, input: SearchInput, no
   const place = { city, kitchen: named?.name ?? (called.length === 1 ? called[0]!.name : undefined), later };
   if (!inPlay.some(r => isOpen(r, now))) {
     const opens = nextOpening(inPlay, now);
-    return { ...nothing, code: 'RESTAURANT_CLOSED', opens, says: shut(place, opens && timeOf(opens), hi) };
+    // Waiting only helps when there is something for them by then.
+    const then = opens && nothingFits(rows, user, input, opens, asked, { later: true, hi });
+    return { ...nothing, code: 'RESTAURANT_CLOSED', opens, says: [shut(place, opens && timeOf(opens), hi), ...(then ? [then.says] : [])].join(' ') };
   }
   const { limits: { taste }, topic } = onScreen(search);
   const wish = wishOf(topic, taste, hi);
@@ -158,8 +163,8 @@ export function nothingFits(rows: Row[], user: Principal, input: SearchInput, no
   const reason = why(found.map(({ about }) => about), within(user, search), wish, place, hi)!;
   return { ...nothing, why: reason, says: reason.says, code: reason.because.length > 1 ? 'SEVERAL_LIMITS' : reason.because[0] === 'avoid' && !reason.labels.length ? 'MISSING_ALLERGEN_EVIDENCE' : Object.keys(kindOf).find(code => kindOf[code] === reason.because[0])! };
 }
-const limitsOf = ({ exclude_allergens, veg_only, jain_only, under_inr, max_price_inr, max_eta_minutes }: SearchInput): SearchInput =>
-  ({ exclude_allergens, veg_only, jain_only, under_inr, max_price_inr, max_eta_minutes });
+const limitsOf = ({ exclude_allergens, veg_only, jain_only, under_inr, max_price_inr, max_eta_minutes, without }: SearchInput): SearchInput =>
+  ({ exclude_allergens, veg_only, jain_only, under_inr, max_price_inr, max_eta_minutes, ...(noMeat({ without }) && { without: ['meat'] }) });
 /** The nearest dish first. Dishes that are as near as each other come quickest first. */
 export function nearest(found: Found[], user: Principal, input: SearchInput) {
   const near = nearer(within(user, settled(input)));
@@ -201,7 +206,7 @@ function publicReason({ code, says, why, opens, instead, silent }: Nothing, foun
       case 'minutes': return [...(input.max_eta_minutes !== undefined ? ['max_eta_minutes'] : []), ...(eta_minutes ? ['ranges.eta_minutes'] : [])];
       case 'avoid': return both(!why!.labels.length || why!.labels.some(label => user.allergens.map(spoken).includes(label)),
         [...(input.exclude_allergens?.length ? ['exclude_allergens'] : []), ...(input.without?.some(word => meaningOf(word).is === 'allergen') ? ['without'] : [])]);
-      case 'diet': return both(user.diet !== 'nonveg', [...(['veg_only', 'jain_only'] as const).filter(name => input[name]), ...(input.with?.some(word => meaningOf(word).is === 'mark') ? ['with'] : [])]);
+      case 'diet': return both(user.diet !== 'nonveg', [...(['veg_only', 'jain_only'] as const).filter(name => input[name]), ...(noMeat(settled(input)) && !input.with?.some(word => meaningOf(word).is === 'mark') ? ['without'] : []), ...(input.with?.some(word => meaningOf(word).is === 'mark') ? ['with'] : [])]);
     }
   };
   const near = nearest(found, user, input).slice(0, 3);

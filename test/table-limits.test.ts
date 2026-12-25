@@ -504,9 +504,10 @@ test('Genie offers the one thing that helps', async t => {
   const near = page.laid([menu[0]!], { why: { says: 'Nothing fits.', change: { kind: 'price', to: 280 }, instead: null } });
   const none = { price: 500, minutes: null, taste: 'spicy' as const, diet: 'any' as const, avoid: [] };
   await asked(page, 'spicy under 500', { limits: none, table: near, says: 'Nothing fits.' });
-  assert.deepEqual([says(page).says, says(page).offer?.label], ['Your cap is ₹200, so I kept to that. Nothing fits.', 'Raise my cap to ₹500']);
+  // The smallest change that lets a dish in, although they asked for more. Genie's words already say what the limit is.
+  assert.deepEqual([says(page).says, says(page).offer?.label], ['Nothing fits.', 'Raise my cap to ₹280']);
   page.act(says(page).offer!.act);
-  assert.deepEqual([page.look().mine.price, says(page).says, page.look().six.length], [500, 'Only Kadai Paneer fits. It takes 27 minutes.', 1]);
+  assert.deepEqual([page.look().mine.price, says(page).says, page.look().six.length], [280, 'Only Kadai Paneer fits. It takes 27 minutes.', 1]);
   await asked(page, 'no peanuts please', { limits: { ...none, price: null, taste: null, avoid: ['peanut'] }, talk: { version: 2, avoid: ['peanut'], words: [] } });
   assert.equal(says(page).offer?.label, 'Always avoid peanut');
   page.act(says(page).offer!.act);

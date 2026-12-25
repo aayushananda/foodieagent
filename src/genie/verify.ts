@@ -4,7 +4,7 @@ import type { SearchInput } from '../contract.ts';
 import { goesBy, plainWords } from '../names.ts';
 import { listedAllergens } from '../policy.ts';
 import type { Principal } from '../profile.ts';
-import { UNLISTED, wanted } from '../wants.ts';
+import { noMeat, UNLISTED, wanted } from '../wants.ts';
 import { cap } from './intent.ts';
 import type { Match } from './store.ts';
 
@@ -17,7 +17,7 @@ export function misfits(matches: Match[], search: SearchInput, user: Principal):
   const fits = wanted(search);
   const most = cap((user.budget_paise ?? Infinity) / 100, search);
   const avoid = new Set<string>([...user.allergens, ...search.exclude_allergens ?? []]);
-  const diet = user.diet === 'jain' || search.jain_only ? 'jain' : user.diet === 'veg' || search.veg_only ? 'veg' : user.diet;
+  const diet = user.diet === 'jain' || search.jain_only ? 'jain' : user.diet === 'veg' || search.veg_only ? 'veg' : noMeat(search) ? 'eggetarian' : user.diet;
   return matches.filter(d => {
     const labels = listedAllergens(d);
     return !fits(d) || (search.query && !goesBy(d.dish_name, search.query)) || (search.restaurant_id && d.restaurant_id !== search.restaurant_id) || !d.is_open || d.city !== user.city ||

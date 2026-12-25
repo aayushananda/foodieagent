@@ -11,6 +11,7 @@ import { rank } from '../web/src/table/lib/answers.ts';
 import { lidOf, NONE, reasons, whyNot } from '../web/src/table/lib/limits.ts';
 import { dishFrom, limitsFrom } from '../web/src/twiggy/convert.ts';
 import { dishesOf, foundFrom, speech } from '../web/src/twiggy/state.ts';
+import { understood } from '../src/wording.ts';
 import { evening, nothing, open, six } from './table-helpers.ts';
 import { menu, visit } from './web-helpers.ts';
 
@@ -154,4 +155,49 @@ test('search_restaurants tells every program which limit is in the way', async t
   const dairy = await find({ cuisine: 'Desserts' });
   assert.deepEqual([dairy.code, dairy.limits, dairy.conflicting_allergens, dairy.enough], ['ALLERGEN_CONFLICT', ['profile allergens'], ['dairy', 'peanut'], undefined]);
   assert.ok(dairy.closest.length && dairy.closest.every(d => d.cuisine === 'Desserts' && d.issues.includes('ALLERGEN_CONFLICT')));
+});
+
+test('a dish keeps the whole name it has on the menu, and a word such as "veg" in front of others stays a limit', async t => {
+  const { app } = await open(t, { profile: { city: 'Bengaluru' } });
+  const words = async (name: string) => (await app.search({}, { topic: { with: [name] } })).why?.says;
+  assert.match((await words('veg dum biryani'))!, /^No open kitchen in Bengaluru has veg dum biryani right now\./);
+  assert.match((await words('veg thali'))!, /^No open kitchen in Bengaluru has veg thali right now\./);
+  const manchurian = await app.search({ price: 100 }, { topic: { with: ['veg manchurian'] } });
+  assert.match(manchurian.why!.says, /^The cheapest veg manchurian that's open now costs ₹\d+, and your limit is ₹100\.$/);
+  // "Pao" is bread everywhere else.
+  assert.equal(understood({ with: ['kung pao chicken'] }), 'Kung pao chicken of any taste');
+  assert.equal(understood({ with: ['vada pao'] }), 'Vada pav of any taste');
+  assert.ok((await app.search({}, { topic: { with: ['kung pav chicken'] } })).dishes.every(d => /^Kung Pao Chicken/.test(d.name)));
+  // A "veg biryani" isn't on the menu under that name. It is any biryani for a vegetarian.
+  assert.equal(understood({ with: ['veg biryani'] }), 'Biryani of any taste, vegetarian');
+});
+
+test('when nothing fits, up to six dishes show why, also when only a few of them are too expensive', async t => {
+  const { app } = await open(t, { profile: { city: 'Bengaluru' }, instant: new Date('2026-12-21T20:00:00+05:30') });
+  const limits = { ...nothing, taste: 'spicy' as const, price: 150, minutes: 45, diet: 'jain' as const, avoid: ['peanut'] };
+  const laid = await app.search(limits);
+  assert.match(laid.why!.says, /^The cheapest Jain spicy dish/);
+  const { lids } = shows(laid, limits);
+  assert.equal(lids.length, 6);
+  assert.ok(lids.every(Boolean));
+});
+
+test('the button under a reason helps with that reason, or there is none', async t => {
+  const { app } = await open(t, pune);
+  const limits = { ...nothing, price: 100, minutes: 20, avoid: ['gluten'] };
+  const { says, offer } = shows(await app.search(limits, { topic: { with: ['schezwan fried rice'] } }), limits, { with: ['schezwan fried rice'] });
+  assert.match(says, /^The closest schezwan fried rice costs ₹\d+ more than your limit and takes \d+ minutes longer than your limit\.$/);
+  assert.equal(offer, null);
+  // As long as something fits, it's a good moment to save what they have only said.
+  const fine = { ...nothing, avoid: ['gluten'] };
+  assert.equal(shows(await app.search(fine), fine).offer?.label, 'Always avoid gluten');
+});
+
+test('at night Genie also says when waiting would not help', async t => {
+  const night = () => new Date('2026-12-22T03:00:00+05:30');
+  const { app } = await open(t, { ...pune, clock: night });
+  const closed = 'Every kitchen in Pune is closed right now. The first one opens at 10:00 am.';
+  assert.equal((await app.ask('gulab jamun', { fresh: true })).answer.says, closed);
+  assert.match((await app.ask('sushi', { fresh: true })).answer.says, new RegExp(`^${closed} No kitchen in Pune has sushi\\. Would you like .+ instead\\?$`));
+  assert.match((await app.ask('gulab jamun under 50', { fresh: true })).answer.says, new RegExp(`^${closed} The cheapest gulab jamun then costs ₹\\d+, and you want to pay less than ₹50\\.$`));
 });

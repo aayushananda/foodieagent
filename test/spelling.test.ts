@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { actionPolicy } from '../src/genie/actions.ts';
 import { language } from '../src/genie/language.ts';
 import { mend } from '../src/genie/spelling.ts';
+import { open } from './table-helpers.ts';
 
 test('a slip in a word that matters is put right', () => {
   for (const [typed, meant] of [
@@ -31,3 +32,17 @@ test('Genie answers in the language they write in, and keeps to it for a name', 
   for (const text of ['kuch teekha', 'ek aur', 'dosa ya idli', 'kisi bhi kitchen se chalega', 'sirf veg', '200 se kam', 'wahi, bina dairy ke']) assert.equal(language(text, 'english'), 'hinglish', text);
   for (const text of ['Masala Kitchen 17', 'Paneer Butter Masala', 'ok', 'biryani']) assert.deepEqual([language(text, 'english'), language(text, 'hinglish')], ['english', 'hinglish'], text);
 });
+
+test('how somebody eats is a diet, and never a wish for a dish with egg', async t => {
+  for (const says of ['I eat eggs but no meat', 'eggs are ok, no meat', "I don't eat meat but I eat eggs", 'no meat but eggs are fine', 'main anda khata hoon par meat nahi', 'anda chalega, non veg nahi']) assert.equal(mend(says), "I'm eggetarian", says);
+  for (const says of ['something with egg but no meat', 'egg biryani, no meat', 'I eat eggs']) assert.equal(mend(says), says);
+  const { app } = await open(t, { profile: { city: 'Pune' } });
+  // The dish they asked for used to get lost behind the diet, and the diet behind a wish for egg.
+  const sweet = (await app.ask("gulab jamun, I'm eggetarian", { fresh: true })).answer;
+  assert.ok(sweet.table!.dishes.every(d => d.name.startsWith('Gulab Jamun')), sweet.says);
+  assert.equal(sweet.limits.diet, 'eggetarian');
+  const chinese = (await app.ask('chinese food, I eat eggs but no meat', { fresh: true })).answer;
+  assert.deepEqual([chinese.limits.diet, chinese.topic], ['eggetarian', { cuisine: 'Chinese' }]);
+  assert.deepEqual([...new Set(chinese.table!.dishes.map(d => d.mark))].sort(), ['egg', 'veg']);
+});
+

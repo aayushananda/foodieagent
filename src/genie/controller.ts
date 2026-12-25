@@ -264,8 +264,10 @@ export class Controller {
     };
 
     // The search itself says why nothing fits. Genie passes that on word for word, and offers what would help.
-    const explain = ({ message, enough, instead: other, unanswered }: NonNullable<SearchOutput['nothing_fits']>) => {
+    let inTheWay = '';
+    const explain = ({ code, message, enough, instead: other, unanswered }: NonNullable<SearchOutput['nothing_fits']>) => {
       note({ result: 'no_matches' });
+      inTheWay = code;
       const price = enough?.max_price_inr;
       const asked: Asked = { search: filters, parts: next.parts, kept: next.kept ?? {} };
       if (unanswered?.length) return message + ' ' + wonder(instead(unanswered, asked, [...avoid(), ...user.allergens], hi));
@@ -361,7 +363,8 @@ export class Controller {
       if (spare !== undefined && !next.pending) after += ' ' + whatFor(spare, asked);
       if (!above) return says;
       return next.choices?.length ? pick(`Your saved cap is ${rupees(saved)}, so I looked up to that. `, `Aapka saved cap ${rupees(saved)} hai, isliye wahin tak dekha. `) + says
-        : says + (price ? pick(' You can raise your cap in My limits.', ' Cap aap My limits mein badha sakte hain.') : '');
+        // Only when that helps. Nobody gets a dish that isn't there for a higher price.
+        : says + (price && inTheWay === 'BUDGET_EXCEEDED' ? pick(' You can raise your cap in My limits.', ' Cap aap My limits mein badha sakte hain.') : '');
     };
     /** A price above the saved cap never counts, and nobody should wonder why. */
     const beyondCap = (search: SearchInput) => {

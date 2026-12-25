@@ -4,7 +4,7 @@
  * it is an allergen, a cuisine, a category, a kitchen or part of a dish's name. The browser uses it too.
  */
 import type { SearchInput } from './contract.ts';
-import { goesBy, plainWords } from './names.ts';
+import { goesBy, onTheMenu, plainWords } from './names.ts';
 import { normalize } from './units.ts';
 import type { Diet } from './why.ts';
 
@@ -100,10 +100,10 @@ export const kitchensIn = (text: string) => [...text.matchAll(kitchens)].map(([n
 
 /** "Sweet corn" isn't sweet, and a "hot dog" isn't hot. */
 export const oneName = /\b(?:sweet (?:corn|potato(?:es)?|lime|(?:and|n|&) sour|chill?i|chutney|lassi)|hot (?:dogs?|chocolate|coffee|tea|milk|pot))\b/;
-/** "Spicy veg biryani" is three wishes. The name of a dish stays in one piece. */
+/** "Spicy veg biryani" is three wishes. The name of a dish stays in one piece: "veg dum biryani" is called that on the menu. */
 function apart(phrase: string): string[] {
   const words = phrase.trim().split(/\s+/);
-  if (words.length < 2 || listed(phrase) || isKitchen(phrase) || oneName.test(phrase.toLowerCase())) return [phrase];
+  if (words.length < 2 || listed(phrase) || isKitchen(phrase) || oneName.test(phrase.toLowerCase()) || onTheMenu.has(plainWords(phrase))) return [phrase];
   const loose = (some: string[]) => { const m = some.length ? listed(some.join(' ')) : null; return !!m && ['mark', 'taste', 'size', 'cuisine'].includes(m.is); };
   for (const n of [2, 1]) {
     if (words.length > n && loose(words.slice(0, n))) return [words.slice(0, n).join(' '), ...apart(words.slice(n).join(' '))];
@@ -211,11 +211,13 @@ export function settled(input: SearchInput): SearchInput {
   return present(out);
 }
 
+/** "No meat" is how they eat, like "no dairy". It rules a dish out, and says nothing about what they asked for. */
+export const noMeat = ({ without }: Pick<SearchInput, 'without'>) => !!without?.some(word => plainWords(word) === 'meat');
 /** Whether a dish is what they asked for. Limits such as a price, a diet or an allergy are for others to check. */
 export function wanted(search: Pick<SearchInput, 'cuisine' | 'with' | 'with_any' | 'without' | 'ranges'>): (d: Facts) => boolean {
   const { cuisine, with: all = [], with_any: any = [], without: none = [], ranges = {} } = search;
   // A dish comes from one kitchen, so two kitchens mean either of them.
-  const [every, places, either, never] = [all.filter(word => !isKitchen(word)), all.filter(isKitchen), any, none].map(words => words.map(meaningOf)) as [Meaning[], Meaning[], Meaning[], Meaning[]];
+  const [every, places, either, never] = [all.filter(word => !isKitchen(word)), all.filter(isKitchen), any, none.filter(word => plainWords(word) !== 'meat')].map(words => words.map(meaningOf)) as [Meaning[], Meaning[], Meaning[], Meaning[]];
   const spans = Object.entries(ranges) as [Field, Range][];
   return d => (!cuisine || normalize(d.cuisine) === normalize(cuisine)) && every.every(m => has(d, m)) && [places, either].every(some => !some.length || some.some(m => has(d, m))) &&
     !never.some(m => has(d, m, true)) && spans.every(([field, range]) => inside(d[field], range));

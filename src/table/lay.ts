@@ -98,7 +98,7 @@ export async function lay(db: PoolClient, clock: Clock, user: Principal, want: W
     const near = nearest(found.filter(({ meal, issues }) => issues.length && !taken.has(meal.dish_id)), shopper, input);
     // An allergy or a diet is never a near miss. Such a dish is only here to show why nothing fits.
     const soft = near.filter(({ about }) => !about.breaks.includes('avoid') && !about.breaks.includes('diet'));
-    const others = !fits.length && near[0] !== soft[0] ? near : soft;
+    const others = fits.length ? soft : near;
     chosen = seat(others.map(({ meal }) => meal), chosen.length + seats - chosen.length % seats, chosen);
   }
   const nothing = nothingFits(rows, shopper, input, at, {}, { later: closed, hi });

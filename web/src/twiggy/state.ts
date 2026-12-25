@@ -659,16 +659,17 @@ function offered(s: Pick<State, 'found' | 'limits' | 'mine' | 'city' | 'topic'>,
   const shut = closed && closedWords(kitchen?.name ?? `Every kitchen in ${cityOf(s.city).name}`, closed.opens);
   const says = words ?? (shut ? (why || !six.length ? `${shut} ${now}`.trim() : shut) : now);
   const change = why?.change;
-  if (wanted != null && mine.price != null && wanted > mine.price) {
-    // What they asked for may still be too little for anything on the menu.
-    const to = Math.max(tidyUp('price', wanted), change?.kind === 'price' ? change.to : 0);
-    return { says: `Your cap is ${rupees(mine.price)}, so I kept to that. ${says}`, offer: { label: `Raise my cap to ${rupees(to)}`, act: { do: 'loosen', kind: 'price', to } } };
+  // They asked for more than their own cap allows, and Genie has said so. When nothing fits, only what helps is worth offering.
+  if (wanted != null && mine.price != null && wanted > mine.price && !why && six.length) {
+    const to = tidyUp('price', wanted);
+    return { says, offer: { label: `Raise my cap to ${rupees(to)}`, act: { do: 'loosen', kind: 'price', to } } };
   }
   if (limits.avoid.includes(UNLISTED)) return { says, offer: { label: 'That was a mistake', act: { do: 'forget', name: UNLISTED } } };
   if (change?.kind === 'avoid') return { says, offer: { label: fixLabel('avoid', null, mine), act: { do: 'limits' } } };
   if (change) return { says, offer: { label: fixLabel(change.kind, change.to, mine), act: { do: 'loosen', kind: change.kind, to: change.to } } };
   if (instead) return { says, offer: { label: `See ${shortName(instead.name)}`, act: { do: 'open', dish: instead.id } } };
-  const once = limits.avoid.filter((a) => !mine.avoid.includes(a));
+  // Under a reason why nothing fits, a button has to help with that.
+  const once = why ? [] : limits.avoid.filter((a) => !mine.avoid.includes(a));
   return { says, offer: once.length ? { label: `Always avoid ${list(once)}`, act: { do: 'avoid', names: once } } : null };
 }
 /** Which of these dishes can be ordered, or why none of them can. */

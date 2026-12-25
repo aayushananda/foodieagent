@@ -22,6 +22,8 @@ function inSearch(term: Term, search: SearchInput, parts: Requirement[] = []): b
   }
   const m = term.meaning!;
   const same = (word: string) => { const other = meaningOf(word); return meets(m, other); };
+  // "Egg biryani, but no egg" leaves the egg out. Then every egg biryani has a reason on its lid.
+  if (m.is === 'allergen' && term.wants === false && m.labels.every(label => exclude_allergens.includes(label as never))) return false;
   // The word itself, such as "rice" in "fried rice".
   const own = term.said.split(' ').map(single);
   if (own.every(word => tokens(wants).has(word)) || wants.some(same)) return true;
@@ -157,8 +159,14 @@ export function backed(plan: Find, text: string, before: SearchInput, kept: Sear
   }
   // "Veg biryani" is about this one dish. "I'm vegetarian" is about every dish from now on.
   const once = plan.always && plan.always !== eats(text) && !/\b(?:i|i'm|im|we|we're|main|mai|hum|mera|hamara|always|hamesha|khat[aei])\b/i.test(text);
+  const how = eats(text);
+  // "I eat eggs but no meat" is how they eat. It asks for no dish with egg in it, whatever a model makes of it.
+  if (how === 'eggetarian' && !termsIn(text).some(term => term.said === 'egg')) {
+    const others = (words?: string[]) => words?.filter(word => plainWords(word) !== 'egg');
+    Object.assign(rest, { with: others(rest.with), with_any: others(rest.with_any) });
+  }
   return {
-    ...plan, ...(once && { always: undefined }), free: plan.free.filter(name => (about[name] ?? /./).test(text)),
+    ...plan, always: once ? undefined : plan.always ?? how ?? undefined, free: plan.free.filter(name => (about[name] ?? /./).test(text)),
     search: settled(present({
       ...rest, ...(once && plan.always !== 'eggetarian' && { with: [...rest.with ?? [], plan.always!] }),
       max_price_inr: near(max_price_inr, prices) ? max_price_inr : undefined, under_inr: near(under_inr, prices) ? under_inr : undefined,

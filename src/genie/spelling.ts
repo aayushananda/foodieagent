@@ -66,9 +66,19 @@ function meant(word: string): string {
   return first && others.every(other => other === first + 's') ? first : word;
 }
 
-/** A message with its typing mistakes put right. Names of kitchens, numbers and everything that isn't clearly a slip stay as they are. */
-export function mend(raw: string): string {
+/** Puts typing mistakes right. Names of kitchens, numbers and everything that isn't clearly a slip stay as they are. */
+function spelled(raw: string): string {
   const names = kitchensIn(raw);
   const parts = names.length ? raw.split(new RegExp(`(${names.map(name => name.replace(/[^\p{L}\p{N}]/gu, '\\$&')).join('|')})`)) : [raw];
   return parts.map(part => (names.includes(part) ? part : part.replace(/w\/o\b|(?<![\p{L}\p{N}'’])[A-Za-z]{1,}(?![\p{L}\p{N}'’])|\bb4\b/gu, word => { const right = meant(word.toLowerCase()); return right === word.toLowerCase() ? word : right; }))).join('');
 }
+
+const meat = "(?:meat|non[ -]?veg|chicken|maas|fish)(?:,? (?:or|and|ya|aur) (?:meat|fish|chicken|non[ -]?veg))?";
+const noMeat = `(?:(?:i |we )?(?:do not|don'?t|never|can'?t) (?:eat |have |take |touch |want )?(?:any )?${meat}|(?:no|not|without|bina) (?:any )?${meat}|${meat} (?:nahi|nahin|nai|mat)(?: (?:kha\\w*|chalega|chahiye))?(?: (?:hoon|hu|hun|hain|hai))?)`;
+const eggsToo = "(?:(?:i |we )(?:do |only |can |also |usually )*(?:eat|have|take) (?:only )?eggs?|eggs? (?:are |is )?(?:ok|okay|fine|allowed|alright|all right)|(?:main |mai |hum )?(?:anda|ande|eggs?) (?:kha\\w* (?:hoon|hu|hun|hain|hai)|chalega|chalta hai|chalte hain|theek hai|thik hai))";
+const but = "(?:,? (?:but|and|though|par|lekin|magar|aur)|,)?";
+/** "I eat eggs but no meat" is how somebody eats, and no wish for a dish with egg. There is one word for it. */
+const eggetarian = new RegExp(`(?<![\\p{L}])(?:${eggsToo}${but} ${noMeat}|${noMeat}${but} ${eggsToo})(?![\\p{L}])`, 'giu');
+
+/** A message with its typing mistakes put right, and with one word for how somebody eats. */
+export const mend = (raw: string) => spelled(raw).replace(eggetarian, "I'm eggetarian");

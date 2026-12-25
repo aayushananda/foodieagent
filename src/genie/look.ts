@@ -2,7 +2,7 @@ import type { Cart, SearchInput, SearchOutput } from '../contract.ts';
 import { kindOf, plainWords } from '../names.ts';
 import { listedAllergens } from '../policy.ts';
 import type { Principal } from '../profile.ts';
-import { inOrder, isKitchen, meaningOf, onScreen, present, settled, UNLISTED, wanted, type Facts as Meal, type Field, type Sort } from '../wants.ts';
+import { inOrder, isKitchen, meaningOf, noMeat, onScreen, present, settled, UNLISTED, wanted, type Facts as Meal, type Field, type Sort } from '../wants.ts';
 import { join, short } from '../why.ts';
 import { heading, hour, inOneLine, superlative } from '../wording.ts';
 import type { Gateway } from './client.ts';
@@ -241,7 +241,8 @@ function answer(q: Inquiry, dishes: Row[], at: Asking, among = dishes): string {
     // Every number has to be there. A dish that comes from many kitchens has no single price.
     const fits = wanted(settled(rest));
     const { veg_only, jain_only, max_price_inr, under_inr, max_eta_minutes } = settled(rest);
-    const ok = (row: Row) => fits({ ...row, restaurant_name: row.restaurant_name ?? '', total_inr: row.price * (q.count ?? 1) }) && (!veg_only || row.veg_type === 'veg') && (!jain_only || row.jain_friendly) &&
+    const meatless = noMeat(settled(rest));
+    const ok = (row: Row) => fits({ ...row, restaurant_name: row.restaurant_name ?? '', total_inr: row.price * (q.count ?? 1) }) && (!veg_only || row.veg_type === 'veg') && (!jain_only || row.jain_friendly) && (!meatless || row.veg_type !== 'nonveg') &&
       row.price * (q.count ?? 1) <= (max_price_inr ?? Infinity) && row.price * (q.count ?? 1) < (under_inr ?? Infinity) && (row.eta_minutes ?? 0) <= (max_eta_minutes ?? Infinity);
     const field = fieldOf(rest);
     // After "no", the fact that it was about: a dish that isn't Chinese is something else.

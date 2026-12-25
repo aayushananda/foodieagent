@@ -46,6 +46,7 @@ const choosing = new RegExp(`^${around}(?:(?:add|take|have|order|get|choose|pick
 const either = new RegExp(`^(?:the )?${place}${one}(?:,? (?:or|ya) (?:the )?${place}${one})+$`);
 const liking = /\b(?:i (?:really )?(?:like|love|prefer|fancy)|looks? (?:good|nice|great|tasty|yummy)|sounds? (?:good|nice|great|tasty|yummy)|(?:mujhe )?.*(?:pasand (?:hai|aaya|aayi)|(?:accha|acha|achha|acchi) (?:lag|hai)))\b/;
 
+const aboutEggs = new Set('but and or par lekin egg anda ande eggetarian eggitarian veg vegetarian meat nonveg non chicken fish maas eat have take allow include also only khata khati khate hoon hu hun hai hain chalta'.split(' '));
 const small = new Set('fine okay works ok great cool budget price cap limit money matter hurry rush wait chinta tension fikar baat bar problem issue anytime chalega chalegi karo se try guys mate thanks thank'.split(' '));
 
 /** What they want, if there's no doubt about it. */
@@ -66,7 +67,8 @@ export function sureOf(raw: string, offered: boolean): Sure | null {
   const taste = anySpice.test(text);
   if ((price || minutes || taste) && !labels.length && !rest.length) return { does: 'widen', price, minutes, ...(taste && { taste }) };
   if (anyKitchen.test(text) && !labels.length && !rest.length) return { does: 'anywhere' };
-  if (!wish && eggsFine.test(text) && !/\b(?:no|not|without|don'?t|nahi) (?:eat |have |any )*eggs?\b|\b(?:and[ae]|eggs?) (?:is |are )?(?:not|nahi)\b/.test(text)) return { does: 'eggs', only: eggsOnly.test(text) };
+  // "Gulab jamun, I'm eggetarian" asks for a dish as well.
+  if (!wish && eggsFine.test(text) && rest.every(word => aboutEggs.has(word)) && !/\b(?:no|not|without|don'?t|nahi) (?:eat |have |any )*eggs?\b|\b(?:and[ae]|eggs?) (?:is |are )?(?:not|nahi)\b/.test(text)) return { does: 'eggs', only: eggsOnly.test(text) };
   if (!wish && labels.length && !negative.test(text.replace(/\b(?:not|no longer|never) allergic\b/g, ' ')) && !placesIn(text, 6).length && new RegExp(`\\b(?:allow|i can (?:now )?(?:eat|have)|(?:not|no longer|never) allergic|stop (?:excluding|avoiding|leaving out))\\b|\\b${okay}\\b|\\bhata (?:do|dijiye)\\b`).test(text)) return { does: 'allow', labels };
   if (choosing.test(text) && !negative.test(text)) {
     const n = text.match(new RegExp(`\\b${count} (?:x |of |plates? of |portions? of |servings? of |plates? |portions? )?(?:the |that |this )?(?:${place}|it|this|that)`));

@@ -11,13 +11,59 @@ This is the log of the audit that began on 24 December 2026. It lists every bug 
 | Part | State |
 | --- | --- |
 | "When nothing fits" and label questions in code | Done |
-| One general search, and Genie as a reader of requests | Next |
-| 300 requests by field | After that. They take the place of part D |
-| A. Answers against the menu | To do |
-| B. The tools, the way the judges use them | To do |
-| C. The screens, as a customer | To do |
+| One general search, with Genie as a reader of requests | Done |
+| Requests by field, in the place of part D | 327 written. Checks 1 and 2 pass and are part of the normal tests. Check 3 needs the real model |
+| A. Answers against the menu | Done. 34,350 answers compared: 19,402 wrong before, 0 now |
+| B. The tools, the way the judges use them | Done. Fifteen tasks in [tasks.test.ts](../test/tasks.test.ts) |
+| C. The screens, as a customer | Next |
 | E. What is remembered | To do |
 | F. Every sentence | To do |
+
+"Before" is the version of 24 December, before the audit (`2fd37a7`).
+
+## What the menu knows
+
+These are all the fields in the database. A search can use every one of them, in both directions.
+
+- **Dish:** name, veg, egg or non-veg mark, Jain mark, spice from 0 to 5, allergens on the label, price, cooking time, rating. The size is part of the name: Regular, Large, Combo or Special.
+- **Kitchen:** name, city, cuisine, place, rating, opening hours, whether it takes orders at all, price band from 1 to 3.
+- **Worked out from these:** the distance, and the minutes until the food arrives.
+
+Nothing else is known. When someone asks for protein, calories, onions, portions in grams or a discount, Genie says that the menu doesn't say.
+
+## Requests by field
+
+Every box holds three requests: a plain one, a casual one with a typing mistake and one in Hinglish. An empty box would make no sense, such as "the most" for a dish name. The right search for each stands in [requests.ts](../scripts/requests.ts). All 327 pass the first two checks: each can be written as a search, and the dishes are the ones that [audit-answers.ts](../scripts/audit-answers.ts) works out by itself.
+
+| Field | with | without | less than | more than | the most or least | which of these | does this | compare | and/or | a follow-up | changing their mind |
+| --- | :-: | :-: | :-: | :-: | :-: | :-: | :-: | :-: | :-: | :-: | :-: |
+| Allergens | 3 | 3 |  |  |  | 3 | 3 | 3 | 3 | 3 | 3 |
+| Cuisine | 3 | 3 |  |  |  | 3 | 3 |  | 3 | 3 | 3 |
+| Dish name | 3 | 3 |  |  |  | 3 |  | 3 | 3 | 3 | 3 |
+| Kitchen | 3 | 3 |  |  |  | 3 | 3 |  | 3 | 3 | 3 |
+| Price |  |  | 3 | 3 | 3 | 3 | 3 | 3 | 3 | 3 | 3 |
+| Time |  |  | 3 | 3 | 3 | 3 | 3 | 3 | 3 | 3 | 3 |
+| Spice | 3 | 3 | 3 | 3 | 3 | 3 | 3 | 3 | 3 | 3 | 3 |
+| Dish rating |  |  |  | 3 | 3 | 3 | 3 | 3 | 3 | 3 | 3 |
+| Kitchen rating |  |  |  | 3 | 3 | 3 | 3 | 3 |  |  |  |
+| Diet | 3 | 3 |  | 3 |  | 3 | 3 |  | 3 | 3 | 3 |
+| Distance |  |  | 3 |  | 3 | 3 | 3 | 3 |  |  |  |
+| Price band |  |  | 3 |  |  |  |  |  |  |  |  |
+| Cooking time |  |  | 3 |  |  | 3 |  |  |  |  |  |
+| Opening hours | 3 |  |  |  |  | 3 | 3 |  | 3 |  |  |
+| Portion size | 3 | 3 |  | 3 |  | 3 | 3 |  | 3 | 3 |  |
+| The bill | 3 | 3 | 3 | 3 |  |  | 3 | 3 |  | 3 | 3 |
+| Orders |  |  |  |  | 3 |  | 3 |  |  |  | 3 |
+
+Without the model, 86 of the 327 are still answered, because buttons, exact commands and dish names never needed it. For the rest Genie says that it can't chat right now, and guesses nothing.
+
+## Labels that don't match the name
+
+`node scripts/labels.ts` lists them. The official data stays as it is.
+
+- All 64 Bhel Puri have no gluten on the label, although puri is made of wheat. For example D0106, D0110 and D0113.
+- All 93 Fish Fry have no fish on the label, because none of the seven labels stands for fish. For example D0352, D0354 and D0355.
+- Every paneer dish does list dairy, and no dish is without a label.
 
 ## Bugs
 
@@ -105,3 +151,110 @@ This is the log of the audit that began on 24 December 2026. It lists every bug 
 ### 14. The old name of a card (level 3)
 - **Saw:** Genie talked about "Preferences".
 - **Fix:** Genie says "My limits", which is what the button says.
+
+### 15. Genie only knew requests that someone had written down (level 2)
+- **Did:** asked for "food with dairy", "the least spicy one", "anything except rice" or "which of these is quickest".
+- **Saw:** dishes without dairy, or a question that had nothing to do with it.
+- **Should see:** what they asked for.
+- **Cause:** each kind of sentence had code of its own, and only in one direction.
+- **Fix:** one search with every field and both directions. The model says what a message means as a search, and code decides what happens. The heading is made from that search, so both always agree.
+
+### 16. Words that the menu can't answer were left out without a word (level 2)
+- **Did:** asked for something with a lot of protein, or without onions.
+- **Saw:** any six dishes, as if they matched.
+- **Should see:** "The menu doesn't say how much protein a dish has." and an offer that Genie can keep.
+- **Fix:** a word that no name and no label can answer stops the search and is named.
+
+### 17. A dish without a label counted as free of everything (level 1)
+- **Did:** avoided dairy while a dish had no allergens filled in. The official menu has no such dish, but a new one could.
+- **Saw:** an open lid.
+- **Should see:** a closed lid with "Allergens not listed".
+- **Fix:** an empty field and an empty list are two different things now, in the database, the rules and on the lids.
+
+### 18. An allergy without the word "allergic" wasn't heard (level 1)
+- **Did:** wrote "nuts make me sick", "alergic to penuts" or "mujhe doodh se dikkat hai".
+- **Saw:** dishes with nuts or milk.
+- **Should see:** those dishes closed.
+- **Fix:** code reads allergies by itself, with typing mistakes and in Hinglish. It never depends on the model.
+
+### 19. A kitchen's name was read as a wish (level 2)
+- **Did:** asked for "Sweet Kitchen 39", "Biryani Express 31" or "Which of these come from Chaat Point 23?".
+- **Saw:** sweets, biryani or chaat from anywhere.
+- **Fix:** a name such as "Biryani Express" is a kitchen, even when it sells something else. If several kitchens have the name, all of them are searched. If there is none, Genie says so and asks whether to look everywhere.
+
+### 20. "Which one should I cancel?" had no answer (level 2)
+- **Did:** had two live orders, wrote "cancel my order" and then "the gulab jamun".
+- **Saw:** a search for gulab jamun.
+- **Should see:** that order cancelled, and which one it was.
+- **Fix:** the question has a button for each order, and a name or "the second one" is an answer to it.
+
+### 21. A dish called by its whole name wasn't found (level 2)
+- **Did:** asked for "schezwan fried rice", "veg dum biryani" or "kung pao chicken".
+- **Saw:** "The menu doesn't say which dishes are fried", "dum biryani" in the heading, or "kung pav chicken".
+- **Cause:** the words were looked at one by one, and "fried" or "veg" means something on its own.
+- **Fix:** a whole name from the menu is that dish, and is never taken apart.
+
+### 22. "I eat eggs but no meat" hid the reason (level 2)
+- **Did:** asked for a chicken kathi roll and said that they eat eggs but no meat.
+- **Saw:** "No open kitchen in Mumbai has chicken kathi roll right now". They have it, and it has meat.
+- **Should see:** "Every chicken kathi roll that's open now has meat or fish, and you don't eat that."
+- **Fix:** "no meat" is a limit like a diet, and no part of the wish.
+
+### 23. A button promised what it couldn't do (level 2)
+- **Did:** asked for a dish that nobody has, or one that only costs too much.
+- **Saw:** "Raise my cap to ₹150" where nobody has it, "₹300" where ₹190 is enough, or "Always avoid gluten" under a reason that had nothing to do with it.
+- **Fix:** when nothing fits, the button is only ever the smallest change that lets a dish in. If no single change helps, there is none.
+
+### 24. At night, waiting seemed to help when it didn't (level 2)
+- **Did:** asked for sushi at 3 am.
+- **Saw:** "Every kitchen in Pune is closed right now. The first one opens at 10:00 am."
+- **Should see:** also "No kitchen in Pune has sushi."
+- **Fix:** Genie looks at the menu of the first opening as well.
+
+### 25. The tools didn't say which limit was in the way (level 2)
+- **Did:** an assistant added a dish that breaks a limit, or placed an order that no longer fits.
+- **Saw:** "Basket does not qualify. No changes committed."
+- **Should see:** "Gulab Jamun has dairy on the label, and you avoid it. The order hasn't changed."
+- **Fix:** every refusal of the eight tools names the limit and by how much, and says what to do next ([refused.ts](../src/refused.ts)).
+
+### 26. A rating, a distance or an hour gave a broken sentence (level 2)
+- **Did:** searched for a kitchen rated 4.9 or higher, within 1 km, or open at 4 am.
+- **Saw:** "No open kitchen in Pune has anything kitchen rated 4.9 or higher right now. Would you like Idli Sambar instead?"
+- **Should see:** "The best open kitchen is rated 4.8, and you asked for 4.9 or higher."
+- **Fix:** when one number is in the way, the answer says how near the nearest dish comes ([nearly.ts](../src/nearly.ts)). Programs also get the name of the argument.
+
+### Smaller ones
+
+| Did | Saw | Now | Level |
+| --- | --- | --- | :-: |
+| "12 min" | "At least 12" | At most 12 minutes | 2 |
+| "Remove line 2" with one line on the bill | The only dish was gone | Genie says that there is only one line | 1 |
+| "Yes, do not place it" | The total again | Nothing is ordered, and Genie says so | 2 |
+| "Find meals below 260" | "There's no kitchen called Meals Below 260" | Dishes under ₹260 | 2 |
+| "My budget is 3,600" | "Is 3 the number of portions?" | A cap of ₹3,600 | 2 |
+| "I'm not allergic to milk anymore" | A question | Genie says where to change it, because it is saved | 2 |
+| "Does rasmalai contain dairy?" | An answer about six other dishes | An answer about rasmalai | 2 |
+| "Suggest a light supper" | A strange question | The menu doesn't say what is light. Shall I show mild dishes? | 2 |
+| "From any kitchen" | The old kitchen stayed | Every kitchen again | 2 |
+| "How much for 4?" while Genie waited for a yes | No answer | The price for four, and the question still stands | 2 |
+| Left out a kitchen that isn't in the city | Nothing at all | Everything, since nothing had to go | 2 |
+| "Idli or prawns" | Nothing | Both | 2 |
+| Asked which of two kitchens is better | Spice levels | The ratings of both | 2 |
+| "Which of these are Chinese?" | "Here's what fits" | The names of the Chinese ones | 2 |
+| "cancl my order pls" | "I haven't changed anything" | The order is cancelled after a yes | 2 |
+| "Open at midnite" | The hour was lost | Kitchens that are open at midnight | 2 |
+| "Spice dosnt matter" | A question | Any spice is fine | 2 |
+| "1st or 2nd, whats quicker" | "Which one?" | The quicker of the two | 2 |
+| "Pehla wala kitna door hai?" | "Iska pakka pata nahi" | The distance | 2 |
+| "Double karun toh kitna hoga?" | "Kaunsi dish?" | The price for two | 2 |
+| "Nah not dosa, idly" | A nonsense question | Idli | 2 |
+| "Something spicy" | An answer in Hinglish | English | 2 |
+| "Sweet corn soup" | "Would you like Rasmalai instead?" | A dish that comes near to soup | 2 |
+| "Your order is cancelled." after one of two | Nothing about which | The name of the dish | 2 |
+| "My order has no nuts, right?" | "I'm not sure" | What the labels on the bill say | 2 |
+| "Bina mirch wala kuch" | Hot dishes | Mild ones | 2 |
+| "Does my order have dairy?" after ordering | "Your order is empty" | An answer about the order they placed | 2 |
+| "Egg biryani, no egg" | "Should it be egg biryani, or doesn't that matter?" | Biryani without egg | 2 |
+| Asked for another dish by name | The old wish was added to it | Only the new one | 2 |
+| Asked for more than their cap | The cap was mentioned twice | Once, with "Raise my cap to …" | 3 |
+| Searched under the exact amount of the budget, with the tools | The budget was blamed too | Only `under_inr` | 3 |

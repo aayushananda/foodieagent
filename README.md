@@ -2,7 +2,7 @@
 
 Twiggy runs a local food-ordering simulation over the India AI Open organizer v1 catalog. One TypeScript service powers the web interface, the REST API and eight Streamable HTTP tools. The external MCP client and the offline Genie demo work without model credentials. All purchases and deliveries are simulated.
 
-See the [local engineering report](docs/local-engineering.md), [implementation progress and evidence](docs/progress.md), [architecture and Genie handoff](ARCHITECTURE.md), [tool schemas](docs/schema.json) and [SQL migrations](migrations/).
+See the [architecture](ARCHITECTURE.md), the [audit of every answer](docs/AUDIT.md), [tool schemas](docs/schema.json), [SQL migrations](migrations/), [implementation progress and evidence](docs/progress.md) and the older [local engineering report](docs/local-engineering.md).
 
 ## Start from a fresh checkout
 
@@ -42,9 +42,9 @@ When `PORT` is set, Express binds to `0.0.0.0` on that port. `RENDER_EXTERNAL_UR
 
 ## Order with Genie
 
-The main service at [127.0.0.1:3100](http://127.0.0.1:3100) serves the production build and uses the real clock. With inference disabled, only Genie's answers in words are missing. Looking around, kitchen menus, the bill, ordering and tracking are buttons, and a button never calls a model. Direct MCP and REST remain available.
+The main service at [127.0.0.1:3100](http://127.0.0.1:3100) serves the production build and uses the real clock. Looking around, kitchen menus, the bill, ordering and tracking are buttons, and a button never calls a model. Without a model Genie still answers exact commands, dish names and every question about a label. For anything else it says that it can't chat right now, and guesses nothing. Direct MCP and REST remain available.
 
-For an offline walkthrough, open a second terminal and run `npm run demo`. Open [127.0.0.1:3101](http://127.0.0.1:3101) and create an account using made-up details. This process uses a clearly labeled **test provider**, the official catalog in `twiggy_test`, real time and the same controller and HTTP MCP transport. Use separate browser profiles for the two ports because loopback cookies share a host. `GENIE_MODE=model npm run demo` shows the other way Genie can plan, with the [offline planner](scripts/offline-planner.ts) in the model's place.
+For an offline walkthrough, open a second terminal and run `npm run demo`. Open [127.0.0.1:3101](http://127.0.0.1:3101) and create an account using made-up details. This process uses a clearly labeled **test provider**, with the [offline planner](scripts/offline-planner.ts) in the model's place, the official catalog in `twiggy_test`, real time and the same controller and HTTP MCP transport. Use separate browser profiles for the two ports because loopback cookies share a host. `GENIE_MODE=rules npm run demo` shows Genie without a model, as when its requests for the day are used up.
 
 1. During opening hours, ask for “something spicy under 300 in 30 minutes”. The page asks you to sign in and goes on by itself afterwards. Every limit in the sentence at the top can be changed by pressing it.
 2. Under My limits, set a budget, a diet and what you avoid. A dish that breaks a limit keeps its lid on, with the reason painted on it. One with an allergen you avoid can't be added from any screen. If it is on the bill already, the bill offers “Take it off” instead of “Place order”.
@@ -58,7 +58,7 @@ npm run chat
 node scripts/chat.ts "Find a spicy veg meal under ₹300 in 30 minutes, no peanuts" "The second one" "Yes, but make it two"
 ```
 
-Two more checks look at the production build in an installed Google Chrome. Each starts its own local server with an offline provider and a clock that is always in the evening, so they run at any hour. `npm run browser` takes a laptop and a phone through whole orders in both modes of Genie and leaves pictures in `.local/browser`. `GENIE_MODE=rules` or `GENIE_MODE=model` runs only that one. `npm run speed` measures the page on a slow phone and fails when a number is over its limit.
+Two more checks look at the production build in an installed Google Chrome. Each starts its own local server with an offline provider and a clock that is always in the evening, so they run at any hour. `npm run browser` takes a laptop and a phone through whole orders, with a stand-in for Genie's model and without any model, and leaves pictures in `.local/browser`. `GENIE_MODE=model` or `GENIE_MODE=rules` runs only that one. `npm run speed` measures the page on a slow phone and fails when a number is over its limit.
 
 ```sh
 npm run build
@@ -74,7 +74,7 @@ No environment variables are needed for offline commands. Read the [Run 1 report
 
 The [server loader](src/genie/config.ts) reads `LLM_PROVIDER`, `GROQ_MODEL` or `GEMINI_MODEL`, and the matching key from the environment first, then the ignored root `.env` for missing settings. Use `LLM_PROVIDER=groq npm start` for openai/gpt-oss-120b or `LLM_PROVIDER=gemini npm start` for gemini-3.8-flash. Credentials are `GROQ_API_KEY` and `GEMINI_API_KEY`. The selection and matching key are sufficient. Never put credentials in browser variables. Plain `npm start` with no selected provider keeps inference off.
 
-The [live qualification report](docs/live-qualification.md) records usage and limitations. With Groq, `GENIE_MODE=model` lets the model read every message itself. Without it, Genie follows its fixed rules. The [defaults](src/genie/settings.json) are 20 attempts a day for Gemini and 100 for Groq, which also has limits per minute and for tokens. `GROQ_RPD`, `GROQ_RPM`, `GROQ_TPM` and `GROQ_TPD` change those. Set `GENIE_DAILY_LIMIT` to a nonnegative integer for the daily attempt cap per model. For Groq it can only lower the cap. Failures and retries count. The count resets at midnight UTC and provider cooldowns still apply. The private ledger survives restarts on the same filesystem. Replacing an ephemeral filesystem resets its counts, and separate instances do not share a ledger. No automatic provider switching. `bash scripts/run1-frozen.sh` defaults to the offline adapter. Explicit live routes run only outstanding cases. A single named follow-up on an incomplete case is supported.
+The [live qualification report](docs/live-qualification.md) records usage and limitations. The model reads every message that the code can't read for certain by itself. `GENIE_MODE=rules` switches it off without taking the key away. The [defaults](src/genie/settings.json) are 20 attempts a day for Gemini and 100 for Groq, which also has limits per minute and for tokens. `GROQ_RPD`, `GROQ_RPM`, `GROQ_TPM` and `GROQ_TPD` change those. Set `GENIE_DAILY_LIMIT` to a nonnegative integer for the daily attempt cap per model. For Groq it can only lower the cap. Failures and retries count. The count resets at midnight UTC and provider cooldowns still apply. The private ledger survives restarts on the same filesystem. Replacing an ephemeral filesystem resets its counts, and separate instances do not share a ledger. No automatic provider switching. `bash scripts/run1-frozen.sh` defaults to the offline adapter. Explicit live routes run only outstanding cases. A single named follow-up on an incomplete case is supported.
 
 ## Get a test token
 
@@ -119,7 +119,7 @@ Every MCP tool also accepts JSON at `POST /api/<tool_name>`. Use IDs from result
 
 | Tool | Example input and effect |
 | --- | --- |
-| `search_restaurants` | `{"under_inr":300,"max_eta_minutes":30,"min_spice":3}` finds qualifying meals. Optional `quantity` prices that many portions. Follow `next_offset` until null. When nothing qualifies, `nothing_fits` says why: a sentence for the customer, the inputs in the way, the nearest dishes and the smallest price or time that would be enough. |
+| `search_restaurants` | `{"under_inr":300,"max_eta_minutes":30,"min_spice":3}` finds qualifying meals. The inputs [below](#search-in-plain-words) take plain words, bounds and an order. Optional `quantity` prices that many portions. Follow `next_offset` until null. When nothing qualifies, `nothing_fits` says why: a sentence for the customer, the inputs in the way, the nearest dishes and the smallest price or time that would be enough. |
 | `get_menu` | `{"restaurant_id":"R001"}` returns all items, including eligibility and issues for one portion. |
 | `add_to_cart` | `{"dish_id":"D0001","quantity":1}` adds one serving if allowed. Use a unique `operation_id` for retryable edits. |
 | `view_cart` | `{}` returns stable line IDs, current totals, revision, ETA and issues. |
@@ -130,11 +130,37 @@ Every MCP tool also accepts JSON at `POST /api/<tool_name>`. Use IDs from result
 
 For `add_to_cart`, use `operation: "set"` with `line_id` and `quantity`, `"remove"` with `line_id`, or `"replace"` with `line_id`, `dish_id` and optional quantity. Each line supports 1–99 portions. For a single atomic add or replacement, optional `additional_items` accepts up to two more pairs of `dish_id` and `quantity` from that kitchen. All selected lines pass the same policy and share a single edit receipt. Include `cart_id` and `expected_revision` to reject stale edits. Switching kitchens clears the old basket only when explicitly authorized with `switch_restaurant: true` and the new basket qualifies.
 
+### Search in plain words
+
+All of these inputs are optional and can be combined with the others. Everything in them has to hold for one and the same dish, on top of the profile.
+
+| Input | Meaning |
+| --- | --- |
+| `with`, `with_any`, `without` | Lists of plain words: all of them, at least one, or none. A word can be an allergen, a cuisine, a category such as “spicy”, “mild”, “sweet”, “meat”, “egg” or “large”, a kitchen, or part of a dish name. The server works out which it is. |
+| `ranges` | Bounds for any number in a result, with `at_least`, `at_most`, `over` and `under`. |
+| `sort_by`, `sort_order` | Order by any of those numbers. Without `sort_order` the better end comes first. |
+| `open_at` | Only kitchens that are also open at this time in India. |
+
+```json
+{"with":["dairy","vegetarian"],"without":["rice"],"ranges":{"total_inr":{"over":200,"at_most":500}},"sort_by":"eta_minutes"}
+```
+
+Nothing is dropped silently. When the menu has no word for a wish, such as protein, nothing matches, and `nothing_fits` says that the menu doesn't tell.
+
 **Above ₹2,000** the first placement returns `EXTRA_CONFIRMATION_REQUIRED` with `challenge_id`, total and expiry. Ask the user to acknowledge the amount again. Send the same `confirmation_id`, the issued `challenge_id` and the exact numeric `acknowledged_total_inr`. A lower profile budget still applies. Expired or changed terms require a new preview.
 
 ## Verify
 
 `npm test` includes strict TypeScript checks, developer tests, an isolated test database and loopback SDK calls with a fixed test clock. It runs at any hour. It does not require an already running HTTP server.
+
+The [audit](docs/AUDIT.md) checks what an answer says, and not only that it arrives. Its [right answers](scripts/audit-answers.ts) are worked out from the database with code of their own. A small part of it runs with the normal tests. These run the rest. Only the last one uses a real model, it spends that model's daily requests, and it goes on from where it stopped.
+
+```sh
+node scripts/audit-answers.ts        # about 34,000 answers in two to three minutes
+node scripts/labels.ts               # dishes whose label doesn't match their name
+node scripts/live-requests.ts        # the 327 requests of the audit with the stand-in for the model
+node scripts/live-requests.ts groq   # the same with the real model, until the day's limit
+```
 
 With `npm start` running, use a second terminal for the live-clock checks below. They create fresh local accounts and simulated orders, then cancel the orders. Run them between 10:00 and 23:00 IST while the Bengaluru kitchens are open, allowing time to complete checkout before closing.
 

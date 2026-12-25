@@ -41,7 +41,6 @@ npm run build
 bash scripts/run1-frozen.sh offline
 node scripts/qualify.ts offline
 node scripts/swap-recovery.ts offline
-node scripts/swap-recovery.ts offline --tool
 ```
 
 The real pilot used `bash scripts/run1-frozen.sh groq` and `bash scripts/run1-frozen.sh gemini`. Previously attempted cases are preserved. The Gemini follow-up was `bash scripts/run1-frozen.sh gemini feasible`. The separate Groq probes used `node scripts/swap-recovery.ts groq` and its `--tool` variant. These are historical commands and share the same attempt counters.

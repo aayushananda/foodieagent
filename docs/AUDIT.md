@@ -11,7 +11,7 @@ This is the log of the audit that began on 24 December 2026. It lists every bug 
 | Part | State |
 | --- | --- |
 | "When nothing fits" and label questions in code | Done |
-| One general search, with Genie as a reader of requests | Done |
+| One general search, with Genie as a reader of requests | Done. Follow-ups are tested as a rule in [follow-ups.test.ts](../test/follow-ups.test.ts) |
 | Requests by field, in the place of part D | 327 written. Checks 1 and 2 pass and are part of the normal tests. Check 3 asks the real model with [live-requests.ts](../scripts/live-requests.ts), once Groq is ready |
 | A. Answers against the menu | Done. 34,350 answers compared: 19,402 wrong before, 0 now |
 | B. The tools, the way the judges use them | Done. Fifteen tasks in [tasks.test.ts](../test/tasks.test.ts), and 118 ways to ask for a dish in [phrases.test.ts](../test/phrases.test.ts) |
@@ -21,7 +21,7 @@ This is the log of the audit that began on 24 December 2026. It lists every bug 
 
 "Before" is the version of 24 December, before the audit (`2fd37a7`).
 
-The log below has 180 bugs: 10 of level 1, 147 of level 2 and 23 of level 3. All of them are fixed, and the full pass at the end found nothing new.
+The log below has 184 bugs: 10 of level 1, 151 of level 2 and 23 of level 3. All of them are fixed. The last full pass, over `b984d5c`, found nothing new. After it, a test of every follow-up after every kind of search found four more (78, 79 and two smaller ones).
 
 ### What is left
 
@@ -577,6 +577,20 @@ The dishes were right in all of these, so the tests of the 327 requests had pass
 - **Cause:** only a name with its number counted as a kitchen, so "dosa" was read as food.
 - **Fix:** the name counts without its number as well ([wants.ts](../src/wants.ts), `kitchensIn`). When a city has two kitchens of one name, the answer has both. When it has none, Genie says so.
 
+### 78. "Only veg" after "paneer under 400" lost the price (level 2)
+- **Did:** asked for "paneer under 400", and then for "only veg", "faster" or "nearest first".
+- **Saw:** paneer dishes for more than ₹400. The limit was gone from the bar, and nobody had said so.
+- **Should see:** the same search with one thing changed.
+- **Cause:** "under 400" stands on the bar as ₹399. A model that repeats the 400 from the older message was taken for one that makes up a number, and then the whole limit was dropped.
+- **Fix:** when nobody can place the number, the limit from before stays, for prices and for minutes ([check.ts](../src/genie/check.ts), `backed`). 70 follow-ups were tried after each of 17 searches, with a model that hears them right. A test goes through all of them, each after two of the searches ([follow-ups.test.ts](../test/follow-ups.test.ts)).
+
+### 79. "More, but cheaper" after "biryani" showed the cheapest dishes of the whole city (level 2)
+- **Did:** asked for biryani, and then for "more, but cheaper".
+- **Saw:** the cheapest dishes from every kitchen, and no biryani. The page had forgotten it as well.
+- **Should see:** biryani, cheapest first.
+- **Cause:** a model has to give back the whole new search. When it gave back only the change, nothing noticed that the rest was missing.
+- **Fix:** when a message only changes something, and the plan has lost all of the last search, the rest goes back in ([finding.ts](../src/genie/finding.ts), `onTop`). A message that may ask for something new, such as "something spicy", is left to the model. The follow-ups were tried with a model that gives back only the change, and the second test in [follow-ups.test.ts](../test/follow-ups.test.ts) does the same.
+
 ### Smaller ones
 
 | Did | Saw | Now | Level |
@@ -684,3 +698,5 @@ The dishes were right in all of these, so the tests of the 327 requests had pass
 | Asked the tools for something "around 300", and Genie for the same | ₹240 to ₹360 from the tools, up to ₹300 from Genie | Up to ₹300 from both | 2 |
 | "When do they close?" with nothing on the table, and then "Dosa Express" | The menu of Dosa Express 2 | "Dosa Express 2 is open now, until 11:00 pm." The question waits for the name. "Is it a good place?" asks which kitchen, and not which dish | 2 |
 | Said "haan cancel kar do" when Genie asked whether to cancel an order | The same question again, while the minute for cancelling ran out | The order is cancelled, as with "yes, cancel it". It counts for nothing else | 2 |
+| "With paneer" after "biryani" | Every paneer dish, and no biryani in sight | Paneer biryani. "With" adds to the last search | 2 |
+| "I am vegetarian", "are you sure?" or "more, but cheaper" on a kitchen's own menu | Dishes from every kitchen, or "Which dish should I look for?" | The menu of the same kitchen | 2 |

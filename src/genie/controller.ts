@@ -14,7 +14,7 @@ import { asksFor, countsIn, sides, which, type Which } from './change.ts';
 import { anyOfThese, asAsked, backed, doubts, minus, plus } from './check.ts';
 import { Gateway, type Progress, type Hooks } from './client.ts';
 import { certainly, noFood, type Certain, type Sure } from './exact.ts';
-import { apartFrom, either, inTheirWords, instead, leftOver, ownPart, realKitchens, titleOf, together, type Asked, type Either } from './finding.ts';
+import { apartFrom, either, inTheirWords, instead, leftOver, onTop, ownPart, realKitchens, titleOf, together, type Asked, type Either } from './finding.ts';
 import { allergiesIn, eats, minutesIn, priceIn, termsIn } from './heard.ts';
 import { binding, cap, current, limits, ofOrder } from './intent.ts';
 import { language } from './language.ts';
@@ -361,6 +361,8 @@ export class Controller {
     };
     const show = (asked: Asked) => { use(asked); return find(); };
     const now = (): Asked => ({ search: filters, parts: next.parts, kept: next.kept ?? {} });
+    /** The search on the table without what holds for every search, but in the same kitchen. A follow-up in code starts from this. */
+    const mine = () => present({ ...ownPart(filters, next.kept), restaurant_id: filters.restaurant_id }) as SearchInput;
     /** The same search with one thing changed. */
     const again = (change: SearchInput, kept: Asked['kept'] = next.kept ?? {}) => show({ ...now(), search: present({ ...filters, ...change }), kept });
 
@@ -371,8 +373,12 @@ export class Controller {
       if (plan.more && guess) {
         // "More, but cheaper" is a new search.
         const { missing, turned, bounds } = doubts(mainly, filters, next.parts);
-        if (missing.length || turned.length || Object.keys(bounds).length) plan = { ...plan, more: false, search: { ...ownPart(filters, next.kept), ...plan.search }, parts: plan.parts ?? next.parts };
+        if (missing.length || turned.length || Object.keys(bounds).length) {
+          const elsewhere = [...plan.search.with ?? [], ...plan.search.with_any ?? []].some(isKitchen);
+          plan = { ...plan, more: false, search: { ...(elsewhere ? ownPart(filters, next.kept) : mine()), ...plan.search }, parts: plan.parts ?? next.parts };
+        }
       }
+      if (guess) plan = onTop(mainly, plan, mine(), next.parts);
       if (plan.more) {
         next.turned = 'more';
         // After an edit the old menu has been retired. Refresh it against the current basket.
@@ -964,7 +970,7 @@ export class Controller {
       if (terms.length || priceIn(text) || minutesIn(text)) {
         // A dish is a wish of its own. Anything else changes the last one.
         const own = terms.some(term => term.wants !== false && (term.meaning?.is === 'name' || term.meaning?.is === 'cuisine'));
-        const { search } = inTheirWords(text, together({ search: terms.reduce((all, term) => plus(all, term), own ? {} : ownPart(filters, next.kept)), free: [] }, avoid(), next.kept), hi);
+        const { search } = inTheirWords(text, together({ search: terms.reduce((all, term) => plus(all, term), own ? {} : mine()), free: [] }, avoid(), next.kept), hi);
         const name = titleOf(search);
         return wonder({ asks: pick(`Shall I look for ${name}?`, `${name}: yeh dhoondun?`), options: [{ label: pick('Yes, look for that', 'Haan, dhoondo'), search }] });
       }
@@ -1045,7 +1051,7 @@ export class Controller {
         case 'diet': {
           const how = eats(text)!;
           requestLabel = 'What I eat';
-          const says = await show(together({ search: ownPart(filters, next.kept), parts: next.parts, free: [], always: how }, avoid(), next.kept));
+          const says = await show(together({ search: mine(), parts: next.parts, free: [], always: how }, avoid(), next.kept));
           const only = { veg: pick('only vegetarian dishes', 'sirf vegetarian dishes'), jain: pick('only Jain dishes', 'sirf Jain dishes'), eggetarian: pick('eggs, but no meat', 'anda chalega, meat nahi'), vegan: pick('nothing with meat, eggs or dairy', 'meat, anda aur dairy nahi') }[how];
           return pick(`Okay, ${only} from now on. `, `Theek hai, ab se ${only}. `) + says;
         }
@@ -1056,7 +1062,7 @@ export class Controller {
           if (pending() && 'quote' in pending()!) return pick('Yes, I have just checked. ', 'Haan, abhi check kiya. ') + await review();
           // Words that no menu answers are asked again as well.
           if (thread.state.silent) filters = present({ ...thread.state.filters, exclude_allergens: filters.exclude_allergens });
-          if (!Object.keys(ownPart(filters, next.kept)).length) return lost();
+          if (!Object.keys(mine()).length) return lost();
           const says = await find();
           return pick('Yes, I have just checked again. ', 'Haan, abhi dobara check kiya. ') + says;
         }

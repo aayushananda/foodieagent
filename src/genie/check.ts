@@ -191,10 +191,23 @@ export function backed(plan: Find, text: string, before: SearchInput, kept: Sear
   const { max_price_inr, under_inr, max_eta_minutes, quantity, open_at, exclude_allergens, ranges, ...rest } = plan.search;
   const prices = [last.max_price_inr, last.under_inr, kept.max_price_inr];
   const free: Partial<Ranges> = {};
+  // "Under 400" is on the screen as ₹399, and a model may take the 400 from an older message. That is the limit from before, and it
+  // must not disappear without a word. Any other number is made up.
+  const same = (n: number | undefined, old: (number | undefined)[]) => near(n, old) || old.some(was => was !== undefined && Math.abs(was - n!) <= 1);
+  const slowest = [last.max_eta_minutes, kept.max_eta_minutes];
+  const old = { price: { max_price_inr: last.max_price_inr ?? kept.max_price_inr, under_inr: last.under_inr }, minutes: slowest[0] ?? slowest[1] };
+  let price: Pick<SearchInput, 'max_price_inr' | 'under_inr'> = near(max_price_inr, prices) && near(under_inr, prices) ? { max_price_inr, under_inr } : same(max_price_inr, prices) && same(under_inr, prices) ? old.price : {};
+  let minutes = near(max_eta_minutes, slowest) ? max_eta_minutes : same(max_eta_minutes, slowest) ? old.minutes : undefined;
   for (const [field, range] of Object.entries(ranges ?? {}) as [Field, Range][]) {
     // "Well rated" and "less spicy" come without a number.
     const loose = ['spice_level', 'dish_rating', 'rating'].includes(field);
-    if (loose || all(range).every(n => near(n, all(last.ranges?.[field])))) free[field] = range;
+    const before = all(last.ranges?.[field]);
+    if (loose || all(range).every(n => near(n, before))) free[field] = range;
+    else if (all(range).every(n => same(n, [...before, ...(field === 'total_inr' ? prices : field === 'eta_minutes' ? slowest : [])]))) {
+      if (last.ranges?.[field]) free[field] = last.ranges[field];
+      if (field === 'total_inr') price = old.price;
+      if (field === 'eta_minutes') minutes = old.minutes;
+    }
   }
   // "Veg biryani" is about this one dish. "I'm vegetarian" is about every dish from now on.
   const once = plan.always && plan.always !== eats(text) && !/\b(?:i|i'm|im|we|we're|main|mai|hum|mera|hamara|always|hamesha|khat[aei])\b/i.test(text);
@@ -208,8 +221,7 @@ export function backed(plan: Find, text: string, before: SearchInput, kept: Sear
     ...plan, always: once ? undefined : plan.always ?? how ?? undefined, free: plan.free.filter(name => (about[name] ?? /./).test(text)),
     search: settled(present({
       ...rest, ...(once && plan.always !== 'eggetarian' && { with: [...rest.with ?? [], plan.always!] }),
-      max_price_inr: near(max_price_inr, prices) ? max_price_inr : undefined, under_inr: near(under_inr, prices) ? under_inr : undefined,
-      max_eta_minutes: near(max_eta_minutes, [last.max_eta_minutes, kept.max_eta_minutes]) ? max_eta_minutes : undefined,
+      ...price, max_eta_minutes: minutes,
       quantity: near(quantity, [last.quantity]) ? quantity : undefined, open_at: open_at === last.open_at || when.test(text) ? open_at : undefined,
       exclude_allergens: excludes.test(text) || termsIn(text).some(term => term.meaning?.is === 'allergen') ? exclude_allergens : exclude_allergens?.filter(label => last.exclude_allergens?.includes(label)),
       ranges: Object.keys(free).length ? free as Ranges : undefined,

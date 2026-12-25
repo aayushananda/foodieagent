@@ -5,6 +5,7 @@ import type { SearchInput, SearchOutput } from '../src/contract.ts';
 import type { Provider } from '../src/genie/provider.ts';
 import { authenticate } from '../src/identity.ts';
 import { onTheMenu } from '../src/names.ts';
+import { everything, planOf } from './plans.ts';
 import { open } from './table-helpers.ts';
 
 /** What an assistant may send to search_restaurants, how it was read, and the kinds of dishes that must be among the first six. */
@@ -174,20 +175,6 @@ test('a hundred ways to ask for a dish find the same as the exact search', async
   assert.deepEqual(wrong, []);
 });
 
-/** The exact search as the plan of a model that has heard everything right. */
-function planOf(s: SearchInput) {
-  const sorts: Record<string, string> = { total_inr: 'least price', dish_rating: 'most rating', eta_minutes: 'least minutes', distance_km: 'least km', spice_level: 'least spice' };
-  const bounds = (name: string, { at_least, at_most, over, under }: { at_least?: number; at_most?: number; over?: number; under?: number } = {}) => (at_least !== undefined && at_most !== undefined ? [`${name} ${at_least}-${at_most}`]
-    : ([['>=', at_least], ['<=', at_most], ['>', over], ['<', under]] as const).flatMap(([sign, n]) => (n === undefined ? [] : [name + sign + n])));
-  const limits = [
-    ...bounds('price', { under: s.under_inr, at_most: s.max_price_inr, ...s.ranges?.total_inr }), ...bounds('minutes', { at_most: s.max_eta_minutes, ...s.ranges?.eta_minutes }),
-    ...bounds('spice', { at_least: s.min_spice, at_most: s.max_spice, ...s.ranges?.spice_level }), ...bounds('rating', { at_least: s.min_dish_rating, ...s.ranges?.dish_rating }),
-  ];
-  return { name: 'find' as const, args: {
-    with: [...(s.query ? [s.query] : []), ...s.with ?? [], ...(s.veg_only ? ['veg'] : []), ...(s.jain_only ? ['jain'] : [])], ...(s.with_any && { any: s.with_any }), ...(s.exclude_allergens && { without: s.exclude_allergens }),
-    ...(limits.length && { limits }), ...(s.sort_by && { sort: sorts[s.sort_by] }), ...(s.quantity && s.quantity > 1 && { count: s.quantity }),
-  } };
-}
 test('the same ways find the same through Genie, once a model has heard them right', async t => {
   let search: SearchInput = {};
   const provider: Provider = { label: 'Offline', propose: async () => structuredClone(planOf(search)) };
@@ -200,12 +187,7 @@ test('the same ways find the same through Genie, once a model has heard them rig
     const [d, e] = [all[(i * 5) % all.length]!, all[(i * 5 + 17) % all.length]!];
     const text = say(d, e);
     search = exact(d, e);
-    const right = new Set<string>();
-    for (let offset: number | null = 0; offset !== null;) {
-      const page = (await shop.execute('search_restaurants', principal.id, { ...search, limit: 50, offset })) as SearchOutput;
-      page.matches.forEach(m => right.add(m.dish_id));
-      offset = page.next_offset;
-    }
+    const right = await everything(shop, principal.id, search);
     const { answer } = await app.ask(text, { fresh: true });
     const dishes = answer.table?.dishes ?? [];
     // Two dishes joined by "and" are a set for Genie, one of each. The tools have no sets, and show both kinds.

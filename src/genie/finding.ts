@@ -4,7 +4,7 @@ import { isKitchen, meaningOf, onScreen, present, sameKitchen, settled } from '.
 import { join } from '../why.ts';
 import { capital, heading, inOneLine, inside } from '../wording.ts';
 import { anyOfThese, doubts, exactly, minus, plus, theirKitchens, type Doubt } from './check.ts';
-import { anyKitchen, termsIn } from './heard.ts';
+import { anyKitchen, hourIn, kitchenWishes, minutesIn, priceIn, termsIn } from './heard.ts';
 import { tidy } from './read.ts';
 import type { Find } from './plan.ts';
 import type { Choice, Kept, Option, Requirement } from './store.ts';
@@ -61,6 +61,46 @@ function groupsOf({ search, parts }: Pick<Asked, 'search' | 'parts'>): string[] 
   const { limits, topic } = onScreen(search);
   return heading(limits, parts ? { ...topic, parts } : topic).map(group => inOneLine([group]).replace(anyTaste, '').replace(/^Something\s*/, '').replace(/^no (?=\w)/, 'without ')).filter(Boolean);
 }
+/** Words that go on from the last search, and words that may well start another one. */
+const goesOn = /\b(?:cheaper|costlier|spicier|milder|quicker|faster|sooner|closer|nearer|better|same|still|then|ones?|it|them|these|those|wal[aei]|wahi|inme(?:in)?)\b|\bless (?:spicy|expensive|hot)\b|\bmore expensive\b/;
+const startsNew = /\b(?:something|anything|everything|all|some|kuch|koi|sab|food|khana|khane|eat|dish(?:es)?|items?|options?|meals?|menu|things?|new|else|instead|forget|actually|start|want|need|looking|craving|feel|mood|hungry|bhook|chahiye|have|got|sell|breakfast|lunch|dinner|snacks?|supper)\b/;
+/**
+ * "Cheaper" after "biryani" is cheaper biryani. A model should give the whole new search, and sometimes it gives only the change.
+ * Then the rest of the last search goes back in. That needs a message without any food of its own, and a plan that has lost all of it.
+ */
+export function onTop(raw: string, plan: Find, last: SearchInput, parts: Asked['parts']): Find {
+  const text = ' ' + tidy(raw) + ' ';
+  const terms = termsIn(raw);
+  const food = (s: SearchInput) => !!s.cuisine || !!s.restaurant_id || [...s.with ?? [], ...s.with_any ?? []].some(word => !['mark', 'size'].includes(meaningOf(word).is));
+  if (plan.more || plan.parts || plan.always || food(plan.search) || !Object.values(plan.search).flat().length || (startsNew.test(text) && !goesOn.test(text))) return plan;
+  if (kitchenWishes(raw).some(({ wants }) => wants) || terms.some(({ meaning, wants }) => wants !== false && !!meaning && ['name', 'cuisine', 'allergen'].includes(meaning.is))) return plan;
+  if (parts?.length) return { ...plan, parts };
+  const fields = ({ max_price_inr, under_inr, max_eta_minutes, ranges = {}, veg_only, jain_only, open_at, without }: SearchInput) => ({
+    price: max_price_inr !== undefined || under_inr !== undefined || !!ranges.total_inr, minutes: max_eta_minutes !== undefined || !!ranges.eta_minutes, diet: !!veg_only || !!jain_only, spice: !!ranges.spice_level,
+    rating: !!ranges.dish_rating || !!ranges.rating, km: !!ranges.distance_km, hour: open_at !== undefined, out: !!without?.length,
+  });
+  const [had, has] = [fields(last), fields(plan.search)];
+  const names = Object.keys(had) as (keyof typeof had)[];
+  const spoken: typeof had = {
+    price: priceIn(raw) !== null, minutes: minutesIn(raw) !== null, diet: terms.some(term => term.meaning?.is === 'mark'), spice: terms.some(term => term.meaning?.is === 'taste'), rating: /\brat(?:ed|ing)|\bstar/.test(text),
+    km: /\bkm\b|\bkilomet/.test(text), hour: hourIn(raw) !== null, out: terms.some(term => term.wants === false) || kitchenWishes(raw).some(({ wants }) => !wants),
+  };
+  // With no food to lose, a plan has the last search when it has a part of it that they don't speak about now.
+  if (!food(last) && (!names.some(name => had[name]) || names.some(name => had[name] && has[name] && !spoken[name]))) return plan;
+  const { with: all = [], with_any: any, without = [], ranges, exclude_allergens = [], ...rest } = plan.search;
+  const left: SearchInput = { ...terms.reduce((search, term) => (term.sort ? search : minus(search, term)), last) };
+  const gone = (name: 'price' | 'minutes' | 'spice') => has[name] || plan.free.includes(name);
+  const kept = { ...left.ranges };
+  if (gone('price')) { delete left.max_price_inr; delete left.under_inr; delete kept.total_inr; }
+  if (gone('minutes')) { delete left.max_eta_minutes; delete kept.eta_minutes; }
+  if (gone('spice')) delete kept.spice_level;
+  if (plan.free.includes('diet') || all.some(word => { const m = meaningOf(word); return m.is === 'mark' && ['nonveg', 'meat'].includes(m.mark); })) { delete left.veg_only; delete left.jain_only; }
+  return { ...plan, search: settled(present({
+    ...left, ...rest, ranges: { ...kept, ...ranges }, with: [...left.with ?? [], ...all], with_any: any ?? left.with_any, without: [...left.without ?? [], ...without],
+    exclude_allergens: [...left.exclude_allergens ?? [], ...exclude_allergens],
+  }) as SearchInput) };
+}
+
 export const doesNotMatter = "Doesn't matter";
 /** What makes the difference between two searches, as the labels of two buttons. */
 export function apart(one: Pick<Asked, 'search' | 'parts'>, two: Pick<Asked, 'search' | 'parts'>): [string, string] {

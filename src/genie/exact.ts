@@ -167,6 +167,8 @@ function onlyMenu(raw: string, previous: State): string[] | null {
   const something = /\b(?:something|anything|kuch|koi|dishes|food|options)\b/.test(text);
   const before = previous.filters && Object.keys(previous.filters).some(key => key !== 'exclude_allergens');
   if (!food && !something && (before || previous.parts)) return null;
+  // "With paneer" adds to what they are looking at.
+  if ((before || previous.parts) && /^(?:with|ke saath) /.test(text)) return null;
   // "Idli with chutney" is no dish called idli chutney.
   return / (?:with|ke saath) /.test(text) ? terms.map(term => term.said) : together(terms);
 }

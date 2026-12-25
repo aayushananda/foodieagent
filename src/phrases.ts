@@ -144,11 +144,8 @@ const spoken = (text: string) => text.replace(/\/-/g, ' ').replace(/<=|≤/g, ' 
   .replace(/(\d[\d,]*)(?: ?(rupaye|rupees?|rs|min(?:ute)?s?))? se (?:kam|neeche|niche)\b/g, (_, n, unit = '') => `under ${n} ${unit === 'rupaye' ? 'rupees' : unit}`.trim())
   .replace(/(\d[\d,]*)(?: ?(rupaye|rupees?|rs|min(?:ute)?s?))? (?:tak|ke andar)\b/g, (_, n, unit = '') => `at most ${n} ${unit === 'rupaye' ? 'rupees' : unit}`.trim())
   .replace(/\beggless\b/g, 'egg free').replace(/\b(?:good|high|great|nice|excellent) (?:ratings?|reviews?)\b/g, 'best rated')
-  // "Around 300" is somewhere between 240 and 360, and food within "about 30 minutes" may well take 36.
-  .replace(/\b(?:around|about|approx(?:imately)?\.?|roughly|close to) (?:₹|rs\.? ?|inr )?(\d[\d,]*)(?: ?(rupees?|rs|min(?:ute)?s?))?(?![\w.])/g, (_, digits, unit = '') => {
-    const n = Number(digits.replaceAll(',', ''));
-    return unit.startsWith('min') ? `at most ${Math.ceil(n * 1.2)} minutes` : `between ${Math.round(n * 0.8)} and ${Math.round(n * 1.2)} rupees`;
-  });
+  // "Around 300" is up to 300, the way Genie reads it.
+  .replace(/\b(?:around|about|approx(?:imately)?\.?|roughly|close to) (?:₹|rs\.? ?|inr )?(\d[\d,]*)(?: ?(rupees?|rs|min(?:ute)?s?))?(?![\w.])/g, (_, n, unit = '') => `at most ${n} ${unit || 'rupees'}`);
 
 function piecesOf(phrase: string): Pieces {
   // "Biryani restaurant" is no name of a kitchen.

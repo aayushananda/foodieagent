@@ -142,6 +142,22 @@ for (const [mode, provider] of modes) test(`"surprise me" shows the best rated o
   assert.match((await say('what do you recommend?')).says, /^(?:Here's what fits, best rated first|The best rated )/);
 });
 
+test('a kitchen is known without its number, and "a chinese restaurant" is a wish for the food', async t => {
+  const { say } = await talk(t, { provider: disabled, profile: { city: 'Mumbai' } });
+  for (const [text, says] of [
+    ['is Dosa Express a good restaurant?', 'Dosa Express 2 is rated 3.7 out of 5.'], ['how far is dosa express?', 'Dosa Express 2 is 9.5 km away.'], ['Dosa Express ki rating kya hai?', 'Dosa Express 2 ki rating 5 mein se 3.7 hai.'],
+    // Two kitchens there have this name, and none has the other.
+    ['how good is Dosa Point?', 'Dosa Point 32 is rated 3.6 out of 5. Dosa Point 38 is rated 4 out of 5.'], ['is Biryani Darbar any good?', "There's no kitchen called Biryani Darbar in Mumbai. Please check the name."],
+  ] as const) assert.equal((await say(text)).says, says, text);
+  for (const [text, topic] of [['chinese restaurant', { cuisine: 'Chinese' }], ['a good biryani place', { with: ['biryani'] }], ['paneer biryani restaurant', { with: ['paneer biryani'] }], ['any dosa place?', { with: ['dosa'] }]] as const) {
+    const answer = await say(text);
+    assert.deepEqual(answer.topic, topic, text);
+    assert.ok(answer.table!.dishes.length, text);
+  }
+  assert.match((await say('Paradise Restaurant')).says, /^There's no kitchen called Paradise Restaurant in Mumbai\./);
+  assert.match((await say('deliver to my house')).says, /^Your address is in your details\./);
+});
+
 test('nobody makes food of a word that is none, whatever a model says', async t => {
   let plan: Record<string, unknown> = {};
   const provider: Provider = { label: 'Made up', async propose() { return { name: 'find', args: plan }; } };

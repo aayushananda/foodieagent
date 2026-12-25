@@ -192,6 +192,14 @@ function together(terms: Term[]) {
   }
   return words;
 }
+/** "A chinese restaurant" is a wish for the food. Nobody means a kitchen of that name. */
+const eatery = /^(?:(?:show|find|get|give) (?:me )?|(?:an?|any|some|the|good|nice|koi|accha|achha) )*(.+?) (?:restaurants?|dhabas?|hotels?|eatery|eateries|joints?|canteens?|diners?|bistros?|places?)(?: (?:please|batao|dikhao))?$/;
+function foodAt(text: string): string | null {
+  const [, food] = eatery.exec(text) ?? [];
+  const terms = food ? termsIn(food) : [];
+  const said = new Set(terms.flatMap(term => term.said.split(' ')));
+  return food && terms.length && terms.every(term => term.wants !== false && !term.sort && term.meaning) && plainWords(food).split(' ').every(word => said.has(word)) ? food : null;
+}
 /** A kitchen and nothing else: "Dosa Point 12", "browse Dosa Point 12", "show me the menu of Dosa Point". */
 const kitchenOnly = (text: string) => {
   const [full, ...others] = kitchensIn(text);
@@ -290,9 +298,10 @@ export function certainly(raw: string, previous: State, rules: { affirmative: bo
   if ((avoid.length || declared) && !left && !/\d|\b(?:add|swap|replace|remove|order|put|make|buy|choose|pick)\b/.test(text) && !placesIn(text, 6).length && !termsIn(raw).some(term => term.sort || (term.meaning!.is !== 'allergen' && term.wants !== false) || (term.meaning!.is === 'allergen' && term.wants === true))) return { by: 'allergy' };
   if (eats(raw) && !dishWords(text.replace(/\b(?:pure|strictly|strict|vegetarians?|shakahari|egg[ei]tarians?|vegans?|jains?|log|meat|hu|hoon)\b/g, ' ')) && !/\d/.test(text) && termsIn(raw).every(term => !term.sort && ['mark', 'allergen'].includes(term.meaning!.is))) return { by: 'diet' };
 
-  const kitchen = kitchenOnly(text.replace(/\?$/, ''));
+  const food = foodAt(text.replace(/\?$/, ''));
+  const kitchen = food ? null : kitchenOnly(text.replace(/\?$/, ''));
   if (kitchen) return find({ with: [kitchen] });
-  const words = onlyMenu(raw, previous);
+  const words = onlyMenu(food ?? raw, previous);
   if (words) return find({ with: words });
   const guess = plainWords(text).split(' ').filter(word => !asksToSee.has(word));
   // "Mild and veg" is a wish for the model, and nothing that anybody would call a dish.

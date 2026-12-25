@@ -94,6 +94,8 @@ function direction(tokens: string[], from: number, to: number): boolean | null {
   let welcome: true | null = null;
   for (let i = to, steps = 0; i < tokens.length && steps < 4; i++, steps++) {
     const token = tokens[i]!;
+    // "Vada pav free of dairy" is free of what comes next.
+    if (token === 'free' && ['of', 'from'].includes(tokens[i + 1]!)) break;
     if (noAfter.has(token)) return false;
     if (yesAfter.has(token)) {
       // "Dairy wali cheez nahi"
@@ -170,7 +172,7 @@ export function priceIn(raw: string): { inr: number; strict: boolean } | null {
   const loose = of(text.match(near));
   return of(text.match(less), true) ?? of(text.match(/(?:₹|\brs\.?\s*)?(\d[\d,]*)\s*(?:rupees?|rupaye|rs)?\s*se (?:kam|neeche|sasta|saste|sasti)\b/), true) ?? of(text.match(most)) ??
     of(text.match(/(?:₹|\brs\.?\s*)?\b(\d[\d,]*)\s*(?:rupees?|rupaye|rs)?\s*(?:at (?:the )?most|max(?:imum)?|tops|or (?:less|below|under|lower))\b/)) ??
-    of(text.match(/(?:₹|\brs\.?\s*)?(\d[\d,]*)\s*(?:rupees?|rupaye|rs)?\s*(?:ke andar|tak)\b/)) ??
+    of(text.match(/(?:₹|\brs\.?\s*)?(\d[\d,]*)\s*(?:rupees?|rupaye|rs)?\s*(?:ke andar|tak|ke (?:aas ?paas|kareeb|karib))\b/)) ??
     // Without a word such as "rupees", a small number is more likely a count or a time.
     (loose && loose.inr >= 50 ? loose : null) ?? of(text.match(/(?:₹|\brs\.?)\s*(\d[\d,]*(?:\.\d{1,2})?)/)) ?? of(text.match(/\b(\d[\d,]*)\s*(?:rupees?|rupaye|bucks|\/-)/)) ??
     of(text.match(/\b(\d{2,}) (?:mein|me)\b/));

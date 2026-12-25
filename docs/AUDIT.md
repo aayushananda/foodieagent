@@ -14,7 +14,7 @@ This is the log of the audit that began on 24 December 2026. It lists every bug 
 | One general search, with Genie as a reader of requests | Done |
 | Requests by field, in the place of part D | 327 written. Checks 1 and 2 pass and are part of the normal tests. Check 3 asks the real model with [live-requests.ts](../scripts/live-requests.ts), once Groq is ready |
 | A. Answers against the menu | Done. 34,350 answers compared: 19,402 wrong before, 0 now |
-| B. The tools, the way the judges use them | Done. Fifteen tasks in [tasks.test.ts](../test/tasks.test.ts) |
+| B. The tools, the way the judges use them | Done. Fifteen tasks in [tasks.test.ts](../test/tasks.test.ts), and 118 ways to ask for a dish in [phrases.test.ts](../test/phrases.test.ts) |
 | C. The screens, as a customer | Done. Sixteen journeys at all four sizes, and every picture looked at |
 | E. What is remembered | Done. Sixteen steps at all four sizes: nothing gets into the account without a yes |
 | F. Every sentence | Done. Every sentence in the code, every answer to the 327 requests with and without the model, and about 290 wishes and questions that no menu can answer |
@@ -554,12 +554,19 @@ The dishes were right in all of these, so the tests of the 327 requests had pass
 - **Cause:** the tools had a list of seven other names. Genie reads the dictionary of the whole app.
 - **Fix:** one dictionary for both ([profile.ts](../src/profile.ts), `normalizeAllergens`). The label for a whole group covers each part of it. What no label covers, such as fish or sesame, still leaves out every dish. The description of the tool names the seven labels.
 
-### 76. "Non spicy biryani" found everything but that (level 2)
-- **Did:** searched with the tools for a dish in the words that people use: "show me aloo paratha", "non spicy biryani", "biryani between 200 and 300", "4 star dosa", "cheap street food", "dosa within an hour".
-- **Saw:** 450 dishes for "non spicy biryani", and "No open kitchen in Bengaluru has show aloo paratha right now." for the first one.
-- **Should see:** the same as for the exact search: mild biryani, aloo paratha, and so on.
+### 76. "Non spicy aloo paratha" found everything but that (level 2)
+- **Did:** searched with the tools for a dish in the words that people use: "show me aloo paratha", "non spicy aloo paratha", "biryani between 200 and 300", "4 star dosa", "cheap street food", "dosa within an hour".
+- **Saw:** 450 dishes for "non spicy aloo paratha", and "No open kitchen in Bengaluru has show aloo paratha right now." for the first one.
+- **Should see:** the same as for the exact search for that dish.
 - **Cause:** the phrases were tested one at a time, so each new one could fall into a gap.
-- **Fix:** 118 ways to ask for a dish were tried with all 46 dishes on the menu, and compared with the exact search for the same. 33 of these ways went wrong. All of them now find the same dishes in the same order ([phrases.ts](../src/phrases.ts)), and a test goes through every one of them ([phrases.test.ts](../test/phrases.test.ts)).
+- **Fix:** 118 ways to ask for a dish were tried with all 46 dishes on the menu, and compared with the exact search for the same. 32 of these ways went wrong. All of them now find the same dishes in the same order ([phrases.ts](../src/phrases.ts)). Genie was given the same ways, with a model that hears them right, and five more went wrong there. Two tests go through all of them ([phrases.test.ts](../test/phrases.test.ts)).
+
+### 77. "Is Dosa Express any good?" was answered with two dosas (level 2)
+- **Did:** asked about a kitchen without the number at the end of its name: its rating, its distance, or whether it is vegetarian.
+- **Saw:** "Mysore Masala Dosa: depends on the kitchen. Masala Dosa: depends on the kitchen."
+- **Should see:** "Dosa Express 2 is rated 3.7 out of 5."
+- **Cause:** only a name with its number counted as a kitchen, so "dosa" was read as food.
+- **Fix:** the name counts without its number as well ([wants.ts](../src/wants.ts), `kitchensIn`). When a city has two kitchens of one name, the answer has both. When it has none, Genie says so.
 
 ### Smaller ones
 
@@ -663,3 +670,6 @@ The dishes were right in all of these, so the tests of the 327 requests had pass
 | "Two biryanis", "biryani for 2 people" or "biryani open now" with the tools | "No open kitchen in Mumbai has two biryani right now." | Biryani, with two portions in the price where they said how many | 2 |
 | "Masala Dosa from Dosa Express" in one phrase with the tools | "No open kitchen in Mumbai has masala dosa dosa express right now." | Masala dosa from every kitchen of that name | 2 |
 | "Chiken biryani" with the tools | "No menu in Mumbai mentions “chiken”." | Typing mistakes are put right, the way Genie does it | 2 |
+| Typed "chinese restaurant" or "veg restaurant" | "There's no kitchen called Chinese Restaurant in Mumbai." | Chinese food, or vegetarian food | 2 |
+| Typed "vada pav free of dairy" | "Did you mean without vada pav or vada pav?" | Vada pav without dairy | 2 |
+| Asked the tools for something "around 300", and Genie for the same | ₹240 to ₹360 from the tools, up to ₹300 from Genie | Up to ₹300 from both | 2 |

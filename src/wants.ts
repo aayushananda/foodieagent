@@ -94,8 +94,9 @@ export const meaningOf = (word: string): Meaning => listed(word) ?? { said: plai
 const premises = 'cafe|co|corner|darbar|express|house|hub|junction|kitchen|point|restaurant|dhaba|bhavan|bhawan|palace|hut|hotel|canteen|bakery|diner|bistro|eatery';
 /** Kitchens have names such as "Dosa Point 12". No dish has a name like that. */
 export const isKitchen = (word: string) => new RegExp(`^\\s*(?:[\\p{L}'&]+ ){0,2}(?:${premises})(?: \\d+)?\\s*$`, 'iu').test(word);
-const kitchens = new RegExp(`\\b[a-z]+ (?:${premises}) \\d+\\b`, 'gi');
-/** The kitchens that a text names in full, with their number. Whatever is in such a name says nothing about the food: "Sweet Kitchen 39". */
+// Without its number, only a word that kitchens here begin with makes a name. "A good place" and "my house" are none.
+const kitchens = new RegExp(`\\b[a-z]+ (?:${premises}) \\d+\\b|\\b(?:biryani|chaat|coastal|desi|dosa|dragon|green|grill|masala|royal|spice|sweet|tadka|tiffin|urban) (?:${premises})\\b`, 'gi');
+/** The kitchens that a text names. Whatever is in such a name says nothing about the food: "Sweet Kitchen 39". */
 export const kitchensIn = (text: string) => [...text.matchAll(kitchens)].map(([name]) => name);
 
 /** "Sweet corn" isn't sweet, and a "hot dog" isn't hot. */

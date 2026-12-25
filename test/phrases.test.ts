@@ -153,7 +153,7 @@ const ways: Way[] = [
   [d => `pure veg ${d}`, d => ({ query: d, veg_only: true })], [d => `${d} veg only`, d => ({ query: d, veg_only: true })], [d => `${d} (vegetarian)`, d => ({ query: d, veg_only: true })], [d => `eggless ${d}`, d => ({ query: d, exclude_allergens: ['egg'] })], [d => `${d} no egg`, d => ({ query: d, exclude_allergens: ['egg'] })],
   [d => `${d} that contains no dairy`, d => ({ query: d, exclude_allergens: ['dairy'] })], [d => `${d} free of dairy`, d => ({ query: d, exclude_allergens: ['dairy'] })], [d => `${d} that is dairy free`, d => ({ query: d, exclude_allergens: ['dairy'] })], [d => `${d} without dairy and without gluten`, d => ({ query: d, exclude_allergens: ['dairy', 'gluten'] })], [d => `${d} but no nuts`, d => ({ query: d, exclude_allergens: ['peanut', 'tree_nut'] })], [d => `${d} except nuts`, d => ({ query: d, exclude_allergens: ['peanut', 'tree_nut'] })],
   [d => `${d} rated 4+`, d => ({ query: d, min_dish_rating: 4 })], [d => `${d} with a rating of 4 or higher`, d => ({ query: d, min_dish_rating: 4 })], [d => `${d} with rating above 4`, d => ({ query: d, ranges: { dish_rating: { over: 4 } } })], [d => `${d} with good ratings`, d => ({ query: d, sort_by: 'dish_rating' })],
-  [d => `${d} 200-300 rupees`, d => ({ query: d, ranges: { total_inr: { at_least: 200, at_most: 300 } } })], [d => `${d} from ₹200 to ₹300`, d => ({ query: d, ranges: { total_inr: { at_least: 200, at_most: 300 } } })], [d => `${d} around 300`, d => ({ query: d, ranges: { total_inr: { at_least: 240, at_most: 360 } } })], [d => `${d} in about 30 minutes`, d => ({ query: d, max_eta_minutes: 36 })],
+  [d => `${d} 200-300 rupees`, d => ({ query: d, ranges: { total_inr: { at_least: 200, at_most: 300 } } })], [d => `${d} from ₹200 to ₹300`, d => ({ query: d, ranges: { total_inr: { at_least: 200, at_most: 300 } } })], [d => `${d} around 300`, d => ({ query: d, max_price_inr: 300 })], [d => `${d} in about 30 minutes`, d => ({ query: d, max_eta_minutes: 30 })],
   [d => `${d} restaurant`, d => ({ query: d })], [d => `restaurants serving ${d}`, d => ({ query: d })], [d => `places that serve ${d}`, d => ({ query: d })], [d => `I'm looking for ${d}`, d => ({ query: d })], [d => `can I get ${d}`, d => ({ query: d })], [d => `can you find me some ${d}?`, d => ({ query: d })], [d => `craving ${d}`, d => ({ query: d })],
   [d => `mujhe ${d} chahiye`, d => ({ query: d })], [d => `sasta ${d}`, d => ({ query: d, sort_by: 'total_inr' })], [d => `${d} 300 se kam`, d => ({ query: d, under_inr: 300 })], [d => `bina nuts ka ${d}`, d => ({ query: d, exclude_allergens: ['peanut', 'tree_nut'] })], [d => `teekha ${d}`, d => ({ query: d, min_spice: 3 })], [(d, e) => `${d} aur ${e}`, (d, e) => ({ with_any: [d, e] })], [(d, e) => `${d} ya ${e}`, (d, e) => ({ with_any: [d, e] })],
 ];
@@ -171,5 +171,47 @@ test('a hundred ways to ask for a dish find the same as the exact search', async
     if (found.join() !== exact.join()) wrong.push(`${say(d, e)}: ${found[0]}, and not ${exact[0]}`);
   }
   assert.ok(ways.length > 100);
+  assert.deepEqual(wrong, []);
+});
+
+/** The exact search as the plan of a model that has heard everything right. */
+function planOf(s: SearchInput) {
+  const sorts: Record<string, string> = { total_inr: 'least price', dish_rating: 'most rating', eta_minutes: 'least minutes', distance_km: 'least km', spice_level: 'least spice' };
+  const bounds = (name: string, { at_least, at_most, over, under }: { at_least?: number; at_most?: number; over?: number; under?: number } = {}) => (at_least !== undefined && at_most !== undefined ? [`${name} ${at_least}-${at_most}`]
+    : ([['>=', at_least], ['<=', at_most], ['>', over], ['<', under]] as const).flatMap(([sign, n]) => (n === undefined ? [] : [name + sign + n])));
+  const limits = [
+    ...bounds('price', { under: s.under_inr, at_most: s.max_price_inr, ...s.ranges?.total_inr }), ...bounds('minutes', { at_most: s.max_eta_minutes, ...s.ranges?.eta_minutes }),
+    ...bounds('spice', { at_least: s.min_spice, at_most: s.max_spice, ...s.ranges?.spice_level }), ...bounds('rating', { at_least: s.min_dish_rating, ...s.ranges?.dish_rating }),
+  ];
+  return { name: 'find' as const, args: {
+    with: [...(s.query ? [s.query] : []), ...s.with ?? [], ...(s.veg_only ? ['veg'] : []), ...(s.jain_only ? ['jain'] : [])], ...(s.with_any && { any: s.with_any }), ...(s.exclude_allergens && { without: s.exclude_allergens }),
+    ...(limits.length && { limits }), ...(s.sort_by && { sort: sorts[s.sort_by] }), ...(s.quantity && s.quantity > 1 && { count: s.quantity }),
+  } };
+}
+test('the same ways find the same through Genie, once a model has heard them right', async t => {
+  let search: SearchInput = {};
+  const provider: Provider = { label: 'Offline', propose: async () => structuredClone(planOf(search)) };
+  const { app, ...h } = await open(t, { provider, profile: { city: 'Mumbai' } });
+  const { principal } = (await authenticate(h.db, 'Bearer ' + h.web.cookie.split('=')[1]!, true))!;
+  const shop = new Commerce(h.db, async () => new Date('2026-12-21T14:00:00Z'));
+  const all = [...onTheMenu];
+  const wrong: string[] = [];
+  for (const [i, [say, exact]] of ways.entries()) {
+    const [d, e] = [all[(i * 5) % all.length]!, all[(i * 5 + 17) % all.length]!];
+    const text = say(d, e);
+    search = exact(d, e);
+    const right = new Set<string>();
+    for (let offset: number | null = 0; offset !== null;) {
+      const page = (await shop.execute('search_restaurants', principal.id, { ...search, limit: 50, offset })) as SearchOutput;
+      page.matches.forEach(m => right.add(m.dish_id));
+      offset = page.next_offset;
+    }
+    const { answer } = await app.ask(text, { fresh: true });
+    const dishes = answer.table?.dishes ?? [];
+    // Two dishes joined by "and" are a set for Genie, one of each. The tools have no sets, and show both kinds.
+    if (search.with_any && / (?:and|with|aur) |, /.test(text)) { if (!answer.table) wrong.push(`${text}: ${answer.says}`); continue; }
+    const found = dishes.filter(dish => right.has(dish.id)).length;
+    if (found !== Math.min(30, right.size)) wrong.push(`${text}: ${found} of ${right.size}. ${answer.says}`);
+  }
   assert.deepEqual(wrong, []);
 });

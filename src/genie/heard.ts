@@ -2,7 +2,7 @@ import { isFood } from '../close.ts';
 import { onTheMenu, plainWords } from '../names.ts';
 import { orders } from '../phrases.ts';
 import { unsaid } from '../silent.ts';
-import { listed, oneName, spicy, type Meaning, type Sort } from '../wants.ts';
+import { isManner, listed, oneName, spicy, type Meaning, type Sort } from '../wants.ts';
 import { kitchensIn } from './kitchens.ts';
 import { measures } from './measure.ts';
 
@@ -28,11 +28,13 @@ const noAfter = new Set('nahi nahin nai mat na bina alawa chhodkar chhod chod ch
 const betweenAfter = new Set('ke ka ki ko wala wali wale waala bhi se mein me main koi kuch hi to toh is are product products items food an a'.split(' '));
 const yesAfter = new Set('wala wali wale waala chahiye fine ok okay allowed chalega chalegi theek thik'.split(' '));
 const joins = new Set(['and', 'or', 'nor', 'aur', 'ya', '&', ',', 'n']);
-/** "Idli mil jaye ya dosa" and "special ho ya large" are one or the other. */
-const light = new Set(['ho', 'mil', 'jaye', 'jaaye', 'jae', 'chalega', 'chalegi', 'bhi']);
+/** "Idli mil jaye ya dosa", "special ho ya large" and "a dosa or maybe an idli" are one or the other. */
+const light = new Set('ho mil jaye jaaye jae chalega chalegi bhi a an the some maybe perhaps even just koi kuch something anything any'.split(' '));
 
+/** "Fried rice" is short for a dish on the menu. "Fried" by itself is a way to cook, and no menu tells that. */
+const halves = [...onTheMenu].flatMap(name => { const words = name.split(' '); return words.length < 3 ? [] : words.slice(1).map((word, i) => [words[i]!, word]).filter(two => two.some(isManner)).map(two => two.join(' ')); });
 /** Names that have an allergen in them. "Peanut chikki" is a dish, and nobody who wants one is asking about peanuts. */
-const names = new RegExp(`${oneName.source}|\\b(?:${[...onTheMenu].filter(name => name.includes(' ')).join('|')}|ice cream|egg (?:curry|roll|noodles|bhurji)|butter (?:paneer|masala|naan)|paneer butter|cream roll|malai kofta)\\b`, 'g');
+const names = new RegExp(`${oneName.source}|\\b(?:${[...[...onTheMenu].filter(name => name.includes(' ')), ...halves].join('|')}|ice cream|egg (?:curry|roll|noodles|bhurji)|butter (?:paneer|masala|naan)|paneer butter|cream roll|malai kofta)\\b`, 'g');
 
 /** "Sweet Kitchen 39" is a name, and says nothing about the food. */
 export const withoutKitchens = (text: string) => kitchensIn(text).reduce((left, name) => left.replace(name, ' , '), text);

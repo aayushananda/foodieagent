@@ -165,17 +165,37 @@ export function exactly(text: string, search: SearchInput): SearchInput {
   return { ...rest, ...(price.strict ? { under_inr: price.inr } : { max_price_inr: price.inr }) };
 }
 
+/** These leave a choice, and with these somebody may speak about two dishes. */
+const choice = /\b(?:or|ya|either|whichever|any (?:one )?of|else|otherwise|warna|(?:nahi|if not) toh?|mein se)\b|\//i;
+const added = /\b(?:and|n|aur|plus|also|bhi|with|along)\b|&/i;
+/** "Spicy north indian" is one dish that is both. A model may have asked for either. */
+function allOfThese(text: string, search: SearchInput): SearchInput {
+  const { with_any: any = [], ...rest } = search;
+  if (any.length < 2 || choice.test(text)) return search;
+  const terms = termsIn(text).filter(term => term.wants !== false);
+  // "Less spicy" is an order as well as a taste.
+  const goes = (word: string, m: Meaning) => ({ said, meaning, sort }: Term) => said === plainWords(word) || (!!meaning && meets(meaning, m)) ||
+    (m.is === 'taste' && (meaning?.is === 'taste' ? hotOrNot(m.range) === hotOrNot(meaning.range) : sort?.by === 'spice_level' && hotOrNot(m.range) === (sort.down ? 'hot' : 'mild')));
+  const kinds = any.map(word => { const m = meaningOf(word); return terms.some(goes(word, m)) ? m.is : undefined; });
+  // No dish is two dishes, so "idli dosa" can only be one or the other. "Paneer and something sweet" may be two.
+  const foods = kinds.filter(kind => kind === 'name' || kind === 'cuisine').length;
+  return kinds.includes(undefined) || new Set(kinds).size < kinds.length || (foods > 1 && added.test(text)) ? search : settled({ ...rest, with: [...rest.with ?? [], ...any] });
+}
 /** "Idli or prawns" asks for one of the two. A model may have asked for both at once, and then nothing fits. */
-export function anyOfThese(text: string, search: SearchInput): SearchInput {
+export function anyOfThese(text: string, asked: SearchInput): SearchInput {
+  const search = allOfThese(text, asked);
   const groups: Term[][] = [];
   for (const term of termsIn(text)) if (term.or) groups.at(-1)?.push(term); else groups.push([term]);
-  const [group, ...others] = groups.filter(group => group.length > 1 && group.every(term => term.wants !== false && ['name', 'allergen', 'cuisine', 'size'].includes(term.meaning?.is ?? '')));
+  const [group, ...others] = groups.filter(group => group.length > 1 && group.every(term => term.wants !== false && ['name', 'allergen', 'cuisine', 'size', 'taste'].includes(term.meaning?.is ?? '')));
   if (!group || others.length) return search;
   const wants = (word: string) => group.some(term => plainWords(word) === term.said || meets(term.meaning!, meaningOf(word)));
   const one = search.cuisine && wants(search.cuisine) ? undefined : search.cuisine;
-  if (!search.with?.some(wants) && one === search.cuisine) return search;
+  // "Spicy or sweet": how hot it is has become a number by now.
+  const { spice_level, ...ranges } = search.ranges ?? {};
+  const hot = !!spice_level && group.some(term => term.meaning!.is === 'taste');
+  if (!search.with?.some(wants) && one === search.cuisine && !hot) return search;
   if (search.with_any?.some(word => !wants(word))) return search;
-  return present({ ...search, cuisine: one, with: search.with?.filter(word => !wants(word)), with_any: group.map(term => term.said) });
+  return present({ ...search, cuisine: one, ...(hot && { ranges: Object.keys(ranges).length ? ranges : undefined }), with: search.with?.filter(word => !wants(word)), with_any: group.map(term => term.said) });
 }
 
 /** Puts the kitchens they name in full on the right side of the search, whatever a model has done with them. */

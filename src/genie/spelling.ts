@@ -11,7 +11,7 @@ import { real } from './real-words.ts';
 /** What people write in a chat instead of the whole word. */
 const chat = new Map(`u you|ur your|r are|n and|pls please|plz please|plss please|plzz please|thx thanks|ty thanks|tnx thanks|thnx thanks|diary dairy|pnut peanut|restraunt restaurant|restaraunt restaurant|tommorow tomorrow|wat what|wut what|wht what|wats whats|smth something|sth something|smthin something|smthing something|sumthing something|
   nething anything|anythin anything|wid with|wth with|widout without|w/o without|btw|rn right now|tmrw tomorrow|tmr tomorrow|gimme give me|fud food|lemme let me|wanna want to|gonna going to|gud good|gd good|b4 before|abt about|bcoz because|coz because|
-  nvm never mind|idc i dont care|dnt dont|dun dont|cnt cant|hav have|hv have|atleast at least|atmost at most|midnite midnight|tonite tonight|lite light|vegie veggie|insted instead|yday yesterday|mins minutes|lvl level|lvls levels|hw how|dese these|dis this|dat that|dem them|southindian south indian|northindian north indian|streetfood street food|chawal rice|chaawal rice|machli fish|machhli fish|
+  nvm never mind|idc i dont care|dnt dont|dun dont|cnt cant|hav have|hv have|atleast at least|atmost at most|midnite midnight|tonite tonight|lite light|vegie veggie|insted instead|yday yesterday|mins minutes|lvl level|lvls levels|hw how|eggless egg free|dese these|dis this|dat that|dem them|southindian south indian|northindian north indian|streetfood street food|chawal rice|chaawal rice|machli fish|machhli fish|
   chaiye chahiye|chahie chahiye|chahye chahiye|chaheye chahiye|chiye chahiye|chaie chahiye|chahiy chahiye|chaahiye chahiye|dikao dikhao|dikhaao dikhao|dikhado dikha do|nhi nahi|nhin nahi|nahee nahi|naa na|kch kuch|kuchbhi kuch bhi|mje mujhe|mjhe mujhe|muje mujhe|
   btao batao|bta bata|btado bata do|kro karo|krdo kar do|krna karna|konsa kaunsa|konsi kaunsi|sbse sabse|sabsey sabse|jldi jaldi|jaldii jaldi|phle pehle|phla pehla|phli pehli|pehela pehla|dusraa doosra|zada zyada|jada zyada`
   .split('|').map(line => { const [from, ...to] = line.trim().split(' '); return [from!, to.join(' ')] as const; }));
@@ -84,5 +84,8 @@ const but = "(?:,? (?:but|and|though|par|lekin|magar|aur)|,)?";
 /** "I eat eggs but no meat" is how somebody eats, and no wish for a dish with egg. There is one word for it. */
 const eggetarian = new RegExp(`(?<![\\p{L}])(?:${eggsToo}${but} ${noMeat}|${noMeat}${but} ${eggsToo})(?![\\p{L}])`, 'giu');
 
+/** "Mirch kam ho" says the same as "kam mirch". "Mirch kam se kam 3" is about a number. */
+const less = /(?<![\p{L}])(mirch|mirchi|teekh[aei]|tikh[aei]|spice|spicy|daam|paise|keemat) (kam)(?![\p{L}])(?! se\b)/giu;
+
 /** A message with its typing mistakes put right, and with one word for how somebody eats. */
-export const mend = (raw: string) => spelled(raw).replace(eggetarian, "I'm eggetarian");
+export const mend = (raw: string) => spelled(raw).replace(eggetarian, "I'm eggetarian").replace(less, '$2 $1');

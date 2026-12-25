@@ -1,3 +1,4 @@
+import { isDrink } from '../close.ts';
 import type { SearchInput } from '../contract.ts';
 import { goesBy, onTheMenu, plainWords } from '../names.ts';
 import { isKitchen, meaningOf, onScreen, present, sameKitchen, settled } from '../wants.ts';
@@ -202,7 +203,7 @@ export function instead(silent: string[], { search, parts, kept }: Asked, avoid:
   const one = (label: string, more: SearchInput, asks: string): Either => ({ asks, options: [{ label, search: settled({ ...rest, ...more }), ...(parts && { parts }) }] });
   const ideas: Either[] = [];
   // A label knows dairy, and not cheese.
-  const part = [...wants(search.with), ...wants(search.with_any)].map(meaningOf).find(m => m.is === 'allergen');
+  const part = [...wants(search.with), ...wants(search.with_any)].map(meaningOf).find(m => m.is === 'allergen' && !isDrink(m.said));
   const whole = part?.is === 'allergen' ? part.labels[0]! : null;
   if (whole && !avoid.includes(whole)) {
     const name = whole.replaceAll('_', ' ');

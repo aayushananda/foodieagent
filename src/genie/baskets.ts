@@ -102,6 +102,8 @@ export async function sets(api: Gateway, cart: Cart, args: SearchInput, parts: R
   }
   // Nobody has the coke, but the gulab jamun is there.
   if (absent.length && absent.length < parts.length) return { choices: [], absent };
+  // "Chai and samosa": nobody has either of them, so the answer names both.
+  if (absent.length > 1) return { choices: [], nothing: (await api.call('search_restaurants', { ...search, with_any: names, limit: 1 }, { bound: binding(cart), hi })).nothing_fits ?? nothing };
   if (nothing) return { choices: [], nothing };
   const { under_inr, max_price_inr, max_eta_minutes, ...rest } = search;
   const wider = combinations(await every(rest), parts, Infinity);

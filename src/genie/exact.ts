@@ -1,4 +1,4 @@
-import { inName } from '../close.ts';
+import { inName, isDrink } from '../close.ts';
 import { goesBy, onTheMenu, plainWords } from '../names.ts';
 import { isKitchen, listed, meaningOf } from '../wants.ts';
 import { partName } from './baskets.ts';
@@ -8,6 +8,7 @@ import { kitchensIn } from './kitchens.ts';
 import type { Inquiry } from './look.ts';
 import type { Change, Find, Plan } from './plan.ts';
 import { dishWords, hasSpareNumber, it, labelsIn, numberIn, ofKitchen, onlyPoints, placesIn, questionIn, tidy, count } from './read.ts';
+import { elsewhere, isQuality } from '../silent.ts';
 import { someKitchen, tooMuch, topicOf, unhappy, whyShut, whySo, withTheirName, type Topic } from './service.ts';
 import type { Option, State } from './store.ts';
 
@@ -165,7 +166,7 @@ const asksToSee = new Set(('please pls plz hi hey hello genie show find get give
  * left, or a number, a no, or a choice between two. A word about the taste alone could be about the dishes they see already.
  */
 function onlyMenu(raw: string, previous: State): string[] | null {
-  const text = tidy(raw).replace(/[.!?]+$/, '').replace(/(?<=\S )(?:(?:that|which) (?:is|are|has|have|contains?)|that's|thats|having|containing)(?= )| in it(?=$| please\b)/g, '');
+  const text = tidy(raw).replace(/[.!?]+$/, '').replace(/(?<=\S )(?:(?:that|which) (?:is|are|has|have|contains?)|that's|thats|having|containing)(?= )| in it(?=$| please\b)/g, '').replace(/\bnon[ -]veg/g, 'nonveg');
   if (/\d|\b(?:and|or|aur|ya|plus|but|lekin)\b|[,;:&+]/.test(text)) return null;
   const terms = termsIn(text);
   if (!terms.length || terms.some(term => term.wants === false || term.sort || !term.meaning)) return null;
@@ -317,7 +318,7 @@ export function certainly(raw: string, previous: State, rules: { affirmative: bo
   if (thanks.test(command)) return plan({ do: 'talk', about: 'thanks' });
 
   const [first, ...others] = termsIn(raw);
-  if (first?.meaning?.is === 'allergen' && !others.length && first.wants === null && plainWords(text) === first.said) {
+  if (first?.meaning?.is === 'allergen' && !others.length && first.wants === null && plainWords(text) === first.said && !isDrink(first.said)) {
     return open ? { by: 'question', question: { at: [], about: ['label'], test: { with_any: first.meaning.labels }, sort: null } } : { by: 'word', term: first };
   }
 
@@ -332,14 +333,14 @@ export function certainly(raw: string, previous: State, rules: { affirmative: bo
   if (kitchen) return find({ with: [kitchen] });
   const words = onlyMenu(food ?? raw, previous);
   if (words) return find({ with: words });
-  const guess = plainWords(text).split(' ').filter(word => !asksToSee.has(word));
+  const guess = plainWords(text.replace(/\bnon[ -]veg/g, 'nonveg')).split(' ').filter(word => !asksToSee.has(word));
   // "Mild and veg" is a wish for the model, and nothing that anybody would call a dish.
   const wish = guess.every(word => ['and', 'or', 'aur', 'ya', 'portion', 'portions'].includes(word) || !['name', 'unsaid'].includes(meaningOf(word).is));
   if (alone && !wish && guess.length && guess.length <= 3 && !/[?\d]/.test(text) && guess.every(word => /^[a-z]{3,}$/.test(word) && !common.has(word) && numberIn(word) < 1) && !termsIn(text).some(term => term.sort || term.wants === false)) {
     // "Tangy and sweet" is two things about one dish.
     const both = guess.filter(word => !['and', 'aur'].includes(word));
     const name = both.join(' ');
-    return both.length < guess.length ? find({ with: both }) : guess.some(inName) ? find({ with: [name] }) : { by: 'name', name };
+    return both.length < guess.length ? find({ with: both }) : guess.some(inName) || isQuality(name) || elsewhere(name) ? find({ with: [name] }) : { by: 'name', name };
   }
   return null;
 }
@@ -352,7 +353,7 @@ export function onlyWishes(raw: string): boolean {
 }
 /** Words that nobody would call a dish. */
 export const noFood = (words: string) => !listed(words) && !isKitchen(words) && plainWords(words).split(' ').every(word => common.has(word) || asksToSee.has(word));
-const common = new Set(('add remove delete swap replace set make put take choose select change double cancel order orders track checkout review preview place confirm bill cart basket total price cost cheap time minutes hour quick fast slow open close closed kitchen kitchens restaurant ' +
+const common = new Set(('medium add remove delete swap replace set make put take choose select change double cancel order orders track checkout review preview place confirm bill cart basket total price cost cheap time minutes hour quick fast slow open close closed kitchen kitchens restaurant ' +
   'first second third fourth fifth sixth last one two three four five six this that these those here there what which who when where why how does did are was were will can could should would may might not never none nothing yes sure fine great good bad better best worst ' +
   'surprise idea ideas advice suggest suggestion recommend hungry starving bored happy sad sorry morning evening night weather joke story name address phone money pay payment card cash coupon discount offer delivery deliver driver refund help human agent talk speak call again more less other another else everything ' +
   'only just ones too also very really quite pretty bit little lot lots many few both either neither each every same such than then now later soon already still even because since until while after before about around over under up down out off into been being have has had done got gets getting going gone come comes came ' +

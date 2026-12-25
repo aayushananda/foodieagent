@@ -36,6 +36,7 @@ const mistakes: Record<string, (plan: { name: string; args: Args }, request: Req
   'no order': ({ name, args }) => (name === 'find' && args.sort ? { name, args: { ...args, sort: undefined } } : null),
   'a limit among the words': ({ name, args }) => (args.limits?.every(limit => compared.test(limit)) ? { name, args: { ...args, limits: undefined, with: [...args.with ?? [], ...args.limits] } } : null),
   'both for either': ({ name, args }) => (args.any ? { name, args: { ...args, any: undefined, with: [...args.with ?? [], ...args.any] } } : null),
+  'either for both': ({ name, args }) => ((args.with?.length ?? 0) > 1 && !args.any ? { name, args: { ...args, with: undefined, any: args.with } } : null),
   'only the first word': part(0),
   'only the last word': part(-1),
   'a follow-up without the search before it': ({ name, args }, request) => {

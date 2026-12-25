@@ -1,6 +1,6 @@
 import type { SearchInput } from '../contract.ts';
 import { plainWords } from '../names.ts';
-import { isKitchen, meaningOf, present, sameKitchen, settled, sortOf, tighter, type Field, type Range, type Ranges, type Sort } from '../wants.ts';
+import { isKitchen, isManner, meaningOf, present, sameKitchen, settled, sortOf, tighter, type Field, type Range, type Ranges, type Sort } from '../wants.ts';
 import { anyOfThese, doubts, inSearch, plus, theirKitchens } from './check.ts';
 import { countsIn } from './change.ts';
 import { hourIn, kitchenWishes, numbersIn, termsIn, withoutKitchens, type Term } from './heard.ts';
@@ -111,8 +111,10 @@ function withoutTheOther(search: SearchInput, last: SearchInput): SearchInput {
 /** "Not dosa, show me idli" and "make it street food" let go of what they were looking at. A model may keep it next to the new wish. */
 function withoutTheOld(text: string, search: SearchInput, last: SearchInput): SearchInput {
   const terms = termsIn(text);
-  const old = (word: string) => [...last.with ?? [], ...last.with_any ?? [], ...(last.cuisine ? [last.cuisine] : [])].some(other => plainWords(other) === plainWords(word));
-  const has = (word: string, term: Term) => inSearch(term, { with: [word] }) === true;
+  const among = (word: string, words: string[] = []) => words.some(other => plainWords(other) === plainWords(word));
+  const old = (word: string) => among(word, [...last.with ?? [], ...last.with_any ?? [], ...(last.cuisine ? [last.cuisine] : [])]);
+  // "Teekhe wale" are the spicy ones.
+  const has = (word: string, term: Term) => inSearch(term, { with: [word] }) === true || inSearch(term, settled({ with: [word] })) === true;
   const more = /\b(?:both|also|too|along|together|plus|bhi|dono|or|and|as well|besides|aur|ya|either)\b/.test(tidy(text));
   const spoken = (word: string) => terms.some(term => !term.sort && has(word, term));
   const cuisine = !/\b(?:both|also|too|along|together|plus|bhi|dono)\b/.test(tidy(text)) && terms.some(term => term.meaning?.is === 'cuisine' && term.wants !== false);
@@ -121,6 +123,15 @@ function withoutTheOld(text: string, search: SearchInput, last: SearchInput): Se
   // Dosa, and then "what about idli?" is no wish for either of them, unless they say so.
   const either = !more && search.with_any?.some(word => !old(word) && spoken(word)) && !last.with_any?.length;
   const gives = (word: string) => goes(word) || (either && old(word) && !isKitchen(word) && !spoken(word));
+  // "Only the vegetarian ones" narrows what they had. A model that asks for either of the two would show them everything else as well.
+  const held = (word: string) => !more && !spoken(word) && !among(word, last.with_any) && !goes(word) && (old(word) || termsIn(word).some(term => !term.sort && inSearch(term, last) === true));
+  const { with_any: any = [] } = search;
+  const alike = (a: string, b: string) => meaningOf(a).is === meaningOf(b).is;
+  // The same after "dosa or idli": both are fine, as long as they are vegetarian.
+  const choice = any.filter(word => among(word, last.with_any));
+  const narrows = (word: string) => !more && choice.length > 1 && spoken(word) && !old(word) && !choice.some(other => alike(word, other));
+  const stays = any.filter(word => narrows(word) || (held(word) && !any.some(other => spoken(other) && alike(word, other))));
+  if (stays.length) search = settled({ ...search, with: [...search.with ?? [], ...stays], with_any: any.filter(word => !stays.includes(word)) });
   const [one] = search.cuisine && goes(search.cuisine) ? [undefined] : [search.cuisine];
   if (one === search.cuisine && !search.with?.some(goes) && !search.with_any?.some(gives)) return search;
   // Leaving out what they don't want any more would be right as well, and says nothing new.
@@ -133,7 +144,9 @@ function inFull(text: string, search: SearchInput): SearchInput {
   let full = search;
   for (const term of termsIn(text)) {
     const said = term.said.split(' ');
-    if (term.sort || said.length < 2 || inSearch(term, full) !== null) continue;
+    // "Fried" and "rice" find nothing, because no menu tells what is fried.
+    const torn = [...full.with ?? [], ...full.with_any ?? [], ...full.without ?? []].some(word => isManner(word) && said.includes(plainWords(word)));
+    if (term.sort || said.length < 2 || (inSearch(term, full) !== null && !torn)) continue;
     const isPart = (word: string) => { const parts = plainWords(word).split(' '); return parts.length < said.length && parts.every(part => said.includes(part)) && !termsIn(text).some(other => other.said === parts.join(' ')); };
     for (const list of ['with', 'with_any', 'without'] as const) {
       const words = full[list];

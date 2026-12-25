@@ -3,7 +3,7 @@ import type { PoolClient } from 'pg';
 import type { Dish, Restaurant } from './catalog.ts';
 import { type SearchInput, type SearchOutput } from './contract.ts';
 import { Problem } from './errors.ts';
-import { closeTo, isDish, isFood } from './close.ts';
+import { closeTo, isDish, isDrink, isFood } from './close.ts';
 import { goesBy, kindOf as kindOfDish, plainWords } from './names.ts';
 import { nearly, notThen, type Short } from './nearly.ts';
 import { eachDish, phrased } from './phrases.ts';
@@ -69,6 +69,8 @@ function unanswered(rows: Row[], { with: all = [], with_any: any = [], without: 
   const open = (word: string, out: boolean) => {
     const m = meaningOf(word);
     if (m.is === 'unsaid') return true;
+    // Lassi has dairy in it, and whoever wants one wants a drink. Nobody sells those.
+    if (!out && isDrink(word)) return false;
     // Prawns and crabs are dishes here. Where no name has them, there are none.
     const partly = m.is === 'allergen' && m.part && !m.labels.includes('shellfish');
     if (m.is !== 'name' && !partly) return false;
@@ -169,6 +171,14 @@ export function nothingFits(rows: Row[], user: Principal, input: SearchInput, no
   if (input.city && resolveCity(input.city) !== city) return { ...nothing, code: 'OUTSIDE_DELIVERY_CITY',
     says: `Your account is set to ${city}, so only kitchens in ${city} can deliver to you.` };
 
+  if (silent.length) {
+    // Nobody sells coffee, so nobody has cold coffee either. Whether it's cold makes no difference.
+    const known = (words?: string[]) => words?.filter(word => !silent.includes(word));
+    const rest: SearchInput = present({ ...search, with: known(search.with), with_any: known(search.with_any), without: known(search.without) });
+    const { ranges, open_at, ...dish } = rest;
+    const sold = sift(rows, user, dish, now, asked);
+    if (!sold.found.length && !sold.later.length) return nothingFits(rows, user, rest, now, asked, { later, hi });
+  }
   if (silent.length) return { ...nothing, silent, code: 'MENU_DOES_NOT_SAY', says: nobodySays(silent, { city }, hi, word => !!search.without?.includes(word)) };
 
   const kitchens = [...new Map(rows.map(({ r }) => [r.id, r])).values()];
@@ -188,6 +198,7 @@ export function nothingFits(rows: Row[], user: Principal, input: SearchInput, no
   }
   const { limits: { taste }, topic } = onScreen(search);
   const wish = wishOf(topic, taste, hi);
+  if (hi) for (const way of ['one', 'any'] as const) wish[way] = wish[way].replace(/ or /g, ' ya ');
   if (!found.length) {
     const opens = nextOpening(closed, now);
     const { open_at, ...anyTime } = topic;
@@ -203,9 +214,11 @@ export function nothingFits(rows: Row[], user: Principal, input: SearchInput, no
     const { query = '', cuisine = '', with: all = [], with_any: any = [], quantity } = search;
     const others = sift(rows, user, { ...limitsOf(search), restaurant_id: input.restaurant_id, quantity }, now).found.filter(({ meal, issues }) => !issues.length && !asked.besides?.includes(meal.dish_id));
     const like = taste ?? (heat(search.ranges?.spice_level) === 'mild' ? 'mild' : null);
-    const instead = closeTo([query, cuisine, ...all, ...any].join(' '), others.map(({ meal }) => meal), like) ?? null;
+    const instead = closeTo([query, cuisine, ...all, ...any].join(' '), others.map(({ meal }) => meal), like, !!input.restaurant_id || !!called.length) ?? null;
+    // "Anything with lassi" is a dish. They want the drink.
+    const [drink, more] = [query, cuisine, ...all, ...any].filter(Boolean);
     return { ...nothing, code: opens ? 'RESTAURANT_CLOSED' : 'NOT_AVAILABLE', opens, instead,
-      says: nowhere(wish, place, opens && timeOf(opens), instead?.dish_name ?? null, hi) };
+      says: nowhere(drink && !more && isDrink(drink) ? { one: drink, any: drink } : wish, place, opens && timeOf(opens), instead?.dish_name ?? null, hi) };
   }
   const reason = why(found.map(({ about }) => about), within(user, search), wish, place, hi)!;
   return { ...nothing, why: reason, says: reason.says, code: reason.because.length > 1 ? 'SEVERAL_LIMITS' : reason.because[0] === 'avoid' && !reason.labels.length ? 'MISSING_ALLERGEN_EVIDENCE' : Object.keys(kindOf).find(code => kindOf[code] === reason.because[0])! };

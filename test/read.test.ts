@@ -184,13 +184,17 @@ test('an hour is read when it can only mean one time, and a place is no number',
   assert.deepEqual(['1st or 2nd', 'the 21st', '2 of the 3rd', '1,200 and 4.5', '30min'].map(numbersIn), [[], [], [2], [1200, 4.5], [30]]);
 });
 
-test('"or" means one of them, whatever a model has made of it', () => {
+test('"or" means one of them, and without it a dish has to be both, whatever a model has made of it', () => {
   const cases: [string, object, object][] = [
     ['idli or prawns', { with: ['idli'], any: ['prawns'] }, { with_any: ['idli', 'prawn'] }],
     ['idli or prawns under 300', { with: ['idli', 'prawns'], limits: ['price<300'] }, { with_any: ['idli', 'prawn'], under_inr: 300 }],
     ['chinese ya south indian', { with: ['chinese', 'south indian'] }, { with_any: ['chinese', 'south indian'] }],
     ['something with dairy or egg', { any: ['dairy', 'egg'] }, { with_any: ['dairy', 'egg'] }],
+    ['a dosa or an idli', { with: ['dosa', 'idli'] }, { with_any: ['dosa', 'idli'] }], ['chinese or maybe something sweet', { with: ['chinese', 'sweet'] }, { with_any: ['chinese', 'sweet'] }],
+    ['spicy or sweet, whatever', { with: ['spicy', 'sweet'] }, { with_any: ['spicy', 'sweet'] }], ['kuch teekha ya koi dosa', { with: ['spicy', 'dosa'] }, { with_any: ['teekha', 'dosa'] }],
     // These have no "or" between what they want.
+    ['spicy north indian', { any: ['spicy', 'north indian'] }, { cuisine: 'North Indian', ranges: { spice_level: { at_least: 3 } } }], ['egg and spicy', { any: ['egg', 'spicy'] }, { with: ['egg'], ranges: { spice_level: { at_least: 3 } } }],
+    ['idli dosa kuch bhi', { any: ['idli', 'dosa'] }, { with_any: ['idli', 'dosa'] }], ['paneer and something sweet', { any: ['paneer', 'sweet'] }, { with_any: ['paneer', 'sweet'] }],
     ['idli and dosa', { with: ['idli', 'dosa'] }, { with: ['idli', 'dosa'] }], ['no dairy or eggs', { without: ['dairy', 'egg'] }, { exclude_allergens: ['dairy', 'egg'] }],
   ];
   for (const [text, args, right] of cases) {

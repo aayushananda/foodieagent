@@ -312,6 +312,11 @@ export class Controller {
         const names = join(spoken([...new Set(labels.filter(label => avoid().includes(label)))]), and);
         if (both) return pick(`You asked me to leave out ${names} in this chat. `, `Aapne is chat mein ${names} mana kiya tha. `) + wonder(both);
       }
+      // Nobody has it, and no dish is like it. The rest of what they said still holds.
+      if (code === 'NOT_AVAILABLE' && !other && !next.parts) {
+        const rest = present({ ...filters, with: undefined, with_any: undefined, cuisine: undefined, query: undefined }) as SearchInput;
+        for (const idea of instead([], { ...asked, search: rest }, [...avoid(), ...user.allergens], hi)) if (await finds(idea.options[0]!)) return message + ' ' + wonder(idea);
+      }
       if (other) next.pending = { kind: 'instead', dish: kindOf(other.dish_name) };
       else if (price !== undefined && price <= saved) next.pending = { kind: 'widen', price: Math.min(saved, round('price', price)) };
       else if (enough?.max_eta_minutes !== undefined) next.pending = { kind: 'widen', minutes: round('minutes', enough.max_eta_minutes) };

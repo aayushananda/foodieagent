@@ -17,7 +17,7 @@ export const orders = new Map(([
   ['eta_minutes', true, 'slow,slowest'],
   ['dish_rating', true, 'rating sabse zyada,rating sabse achhi,rating sabse acchi,rating sabse upar,by rating,by ratings,rating wise,best,highest rating,best rating,top rating,most stars,sabse achhi rating,sabse acchi rating,sabse zyada rating,top rated,best rated,better rated,highest rated,higher rated,well rated,high rated,highly rated,top,sabse accha,sabse achha,sabse acha,sabse acchi,sabse achhi,sabse achi,sabse acche,sabse achhe,sabse ache,sabse badhiya'],
   ['dish_rating', false, 'worst,worst rated,lowest rated'],
-  ['spice_level', false, 'least spicy,least spice,mildest,milder,less spicy,less spice,kam teekha,kam teekhi,kam teekhe,kam tikha,kam mirch,kam spicy,sabse kam teekha,sabse kam spicy'],
+  ['spice_level', false, 'least spicy,least spice,mildest,milder,less spicy,less spice,kam teekha,kam teekhi,kam teekhe,kam tikha,kam tikhi,kam mirch,kam mirchi,kam spice,kam spicy,sabse kam teekha,sabse kam spicy'],
   ['spice_level', true, 'spicier,hotter,spiciest,most spicy,most spice,hottest,sabse teekha,sabse tikha,sabse spicy,zyada teekha,zyada spicy'],
   ['distance_km', false, 'by distance,near,nearest,nearer,nearby,closest,closer,close by,nazdeek,sabse paas,zyada paas,sabse nazdeek,zyada nazdeek'], ['distance_km', true, 'farthest,furthest'],
 ] satisfies [Field, boolean, string][]).flatMap(([by, down, words]) => words.split(',').map(word => [word, { by, down }] as const)));

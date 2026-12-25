@@ -21,6 +21,15 @@ This is the log of the audit that began on 24 December 2026. It lists every bug 
 
 "Before" is the version of 24 December, before the audit (`2fd37a7`).
 
+The log below has 180 bugs: 10 of level 1, 147 of level 2 and 23 of level 3. All of them are fixed, and the full pass at the end found nothing new.
+
+### What is left
+
+- **The real model.** Every check here used a stand-in for it. `node scripts/live-requests.ts groq` asks the real one. About 220 of the 327 requests need it, so at 100 a day it takes about three days. The script stops at the day's limit and goes on the next time. To pass, 295 of 327 must be right, and nothing may be unsafe.
+- **The live site.** Nobody opened it during the audit. `GENIE_MODE=rules` in its settings would keep the model switched off.
+- **Missing labels.** `npm run migrate` allows a dish without a list of allergens. The official data has no such dish, so it works without this step.
+- **Pictures.** Several kinds of dishes share one picture.
+
 ## What the menu knows
 
 These are all the fields in the database. A search can use every one of them, in both directions.

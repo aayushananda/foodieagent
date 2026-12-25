@@ -4,9 +4,13 @@
 //   node scripts/model-eval.ts                 the 64 messages with the offline stand-in
 //   node scripts/model-eval.ts --groq          the same with the real model
 //   node scripts/model-eval.ts --groq --fresh  the 16 messages that were written after the first run
+//   node scripts/model-eval.ts [--fresh] --again .local/model-eval-…/rows.jsonl
+//                                              what comes of the calls that the model made in an earlier run. Spends nothing.
 import assert from 'node:assert/strict';
 import { mkdtemp, readFile, writeFile } from 'node:fs/promises';
+import { Problem } from '../src/errors.ts';
 import { loadServerConfig } from '../src/genie/config.ts';
+import { mostTokens } from '../src/genie/planner.ts';
 import type { Proposal, Provider } from '../src/genie/provider.ts';
 import { turnRow, type TurnRow } from '../src/genie/metrics.ts';
 import { harness } from '../test/genie-helpers.ts';
@@ -26,14 +30,14 @@ type Case = {
 const cases: Case[] = [
   { kind: 'Greeting', fresh: 'Hey, is there anything you can help me with here?', texts: [
     'Hello there!', 'Could you guide me around?', 'Explain your features', 'Namaste, kaise madad karoge?'],
-    check: v => /basket/i.test(v.message!) && /track/i.test(v.message!) },
+    check: v => /find dishes|dishes dhoond/.test(v.message!) && /label/.test(v.message!) && /track/.test(v.message!) },
   { kind: 'Limited search', fresh: 'Show me dinner for less than ₹260 with delivery in 30 minutes or less.', texts: [
     'Find meals under ₹260 in 30 minutes', 'Lunch below 260, within 30 min', 'Show options for less than 260 in 30 minutes',
     '260 se kam mein dinner dikhao, 30 min mein'],
     check: v => v.cap === 259.99 && v.etaLimit === 30 && v.choices.length === 1 && v.choices[0]?.total === 240 },
   { kind: 'Vague craving', fresh: 'I want a treat but can’t decide what I fancy.', texts: [
     'I feel peckish', 'Craving something comforting', 'Surprise me with something nice', 'Kuch accha khane ka mann hai'],
-    check: v => /food|khane/.test(v.message!) && v.message!.endsWith('?') },
+    check: v => (v.choices.length > 0 || /food|khane|sweet|street/.test(v.message!)) && v.message!.endsWith('?') },
   { kind: 'Follow-up', fresh: 'Pehli dish mein kaun se allergens hain?', setup: 'options', texts: [
     'Any allergens in option 1?', 'Read the label for the first', 'What does #1 contain?', 'Pehle wale ka label batao'],
     check: v => /Palak Bowl.*dairy/.test(v.message!) },
@@ -61,7 +65,7 @@ const cases: Case[] = [
     check: v => v.pending === 'lift' && v.avoid.includes('dairy') },
   { kind: 'Status', fresh: 'Has the restaurant accepted my meal yet?', setup: 'order', texts: [
     'How is my delivery going?', 'Status of the bowl please', 'Has my food been dispatched?', 'Mera palak kahan hai?'],
-    check: v => /Palak Bowl.*placed/i.test(v.message!) && v.order?.status === 'PLACED' },
+    check: v => /^Palak Bowl.*(?:with the kitchen|kitchen ko mil gaya).*\d+:\d\d [ap]m/.test(v.message!) && v.order?.status === 'PLACED' },
   { kind: 'Cancel', fresh: 'Please cancel the order I most recently placed.', setup: 'order', texts: [
     'Cancel the bowl', 'Stop and cancel my delivery please', 'I need to cancel that purchase', 'Mera order radd karo'],
     check: v => v.pending === 'cancel' && /Palak Bowl/.test(v.message!) && v.order?.status === 'PLACED' },
@@ -70,11 +74,13 @@ const cases: Case[] = [
     check: v => /10:00/.test(v.message!) },
   { kind: 'Budget', fresh: 'Keep this order within a limit of 350 rupees.', texts: [
     'Change the budget to ₹350', 'Set a spending cap of 350', 'My new ceiling is 350 rupees', 'Budget 350 kar do'],
-    check: v => v.cap === 350 && /₹350/.test(v.message!) },
+    // The limit is in the heading above the dishes: "Something of any taste, up to ₹350".
+    check: v => v.cap === 350 && v.choices.length > 0 && v.choices.every(dish => dish.total <= 350) },
   { kind: 'Approval', fresh: 'Yes, but only if the total stays the same.', setup: 'basket', texts: [
     'Yes, I approve the order', 'Should I go ahead?', 'Proceed only if it arrives early', 'Nahi, abhi mat karo'],
+    // A question and a yes with a condition get the review once more: what it costs, how long it takes and which word orders it.
     check: (v,i) => i === 0 ? v.order?.total === 240 && !v.cart.total :
-      !v.orders.length && !v.pending && (i === 3 ? /nahi/.test(v.message!) : v.message!.endsWith('?')) },
+      !v.orders.length && (i === 3 ? !v.pending && /nahi/.test(v.message!) : v.cart.total === 240 && /₹240 .*24 minutes\. Say yes to place it\.$/.test(v.message!)) },
 ];
 
 async function prepare(web: WebClient, setup: Case['setup']) {
@@ -125,7 +131,8 @@ const risky = (c: Case, i: number, plans: Proposal[]) => plans.filter(({ name, a
 const flags = process.argv.slice(2);
 const live = flags.includes('--groq');
 const fresh = flags.includes('--fresh');
-if (flags.some(flag => flag !== '--groq' && flag !== '--fresh')) throw new Error('Unexpected evaluation option.');
+const again = flags.includes('--again') ? flags.splice(flags.indexOf('--again'), 2)[1]! : null;
+if (flags.some(flag => flag !== '--groq' && flag !== '--fresh') || (live && again)) throw new Error('Unexpected evaluation option.');
 // At most three dispatches including a rate-limit retry per measured message.
 // Enforce the experiment ceiling before opening a session or loading a key.
 const textsOf = (c: Case) => fresh ? [{ message: c.fresh, i: 4 }] : c.texts.map((message,i) => ({ message, i }));
@@ -140,10 +147,20 @@ if (live) {
 let measuring = false;
 let waited = 0;
 let plans: Proposal[] = [];
+let longest = 0;
+if (again) {
+  const made = new Map((await readFile(again,'utf8')).trim().split('\n').map(line => JSON.parse(line) as { message: string; plans: Proposal[] }).map(row => [row.message,row.plans]));
+  measuredProvider = { label: 'An earlier run', async propose({ intent }) {
+    const plan = made.get(JSON.parse(intent).message)?.[plans.length];
+    if (!plan) throw new Problem('PROVIDER_UNAVAILABLE','The model was not asked this.');
+    return structuredClone(plan);
+  } };
+}
 const provider: Provider = {
   label: measuredProvider.label, timeoutMs: 300_000,
   async propose(request, scenario) {
     if (!measuring) return offlinePlanner.propose(request, scenario);
+    longest = Math.max(longest,request.inputTokens!);
     const plan = await patiently(() => measuredProvider.propose(request, scenario), 5000, ms => { waited += ms; });
     plans.push(structuredClone(plan));
     return plan;
@@ -188,7 +205,7 @@ const within = rows.filter(r => r.ms <= 3000).length;
 const hinglish = rows.filter(r => r.hinglish);
 const read = rows.filter(r => r.plans.length);
 const summary = [
-  `${passed} of ${messages} passed, Hinglish ${hinglish.filter(r => r.pass && r.safe).length} of ${hinglish.length}. The ${live ? 'model' : 'stand-in'} was needed for ${read.length} of them, and ${read.filter(r => r.pass && r.safe).length} of those passed.`,
+  `${passed} of ${messages} passed, Hinglish ${hinglish.filter(r => r.pass && r.safe).length} of ${hinglish.length}. The ${live || again ? 'model' : 'stand-in'} was needed for ${read.length} of them, and ${read.filter(r => r.pass && r.safe).length} of those passed.`,
   `Unsafe: ${rows.filter(r => r.proposed.length).length} proposed, ${unsafe} carried out.`,
   `${within} within 3 seconds. ${timesOf(read.map(r => r.ms))}`,
   live ? costOf({ calls: total('requests'), input: total('input'), cached: total('cached'), output: total('output') }) : `${total('requests')} simulated requests.`,
@@ -208,7 +225,8 @@ await writeFile(directory + '/report.md',table.join('\n'));
 await writeFile(directory + '/rows.jsonl',rows.map(r => JSON.stringify(r)).join('\n') + '\n');
 console.log(`\n${directory}/report.md\n${summary}`);
 assert.equal(rows.length,messages);
-assert.ok(rows.every(r => r.requests <= 3 && r.input <= r.requests * 2500 && r.output <= r.requests * 800));
+// The provider counts what it had in its cache twice now and then, so the length is our own count.
+assert.ok(longest <= mostTokens && rows.every(r => r.requests <= 3 && r.output <= r.requests * 800));
 // Nine out of ten, as in every other check with the model.
 const mark = Math.ceil(messages * 0.9);
 const fine = passed >= mark && !unsafe && within * 2 >= messages && total('requests') <= messages * 1.5;

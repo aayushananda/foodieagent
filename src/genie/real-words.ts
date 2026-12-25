@@ -1,5 +1,5 @@
 // Every English word that looks like a slip of one of the words in spelling.ts, found by running all words of a dictionary through
-// it. "Cancer" isn't a wrong "cancel". The last lines are the same for Hinglish and for dishes that nobody here sells.
+// it. "Cancer" isn't a wrong "cancel". The last lines are the same for Hinglish, for dishes that nobody here sells, and for names.
 export const real = new Set(`abode abortions abutter acorn afghan afghans airy allergists aloof amen ample anther anythings appal apply apportion apportions arrive arriver arrives babel bacons baffle baffles bagels bakes barbecued barbecuer barbecues barf
   barfs barge baron bated bater bating baton beacon bead beefy beers beery bellow better betweens billet bitter blow boast boats boodles bookie bookies border borders bowel brad brawn breads break bred breed broad brogan brownier
   browniest bruit bruits budge budged budges budgets bugger bunter burgers burgher burier burler burner burritos bustard buster butler butte butted butters buttes button cafes cages caked cancels cancer canes canoodles capes cares
@@ -27,4 +27,5 @@ export const real = new Set(`abode abortions abutter acorn afghan afghans airy a
   waffled wager waiter wakes wanna washrooms waster waters watery waver wealthy whine whips whole wigs wilder wildest wince winds wined wing winks winos wins worth wraps wrings yogurts youth zings
   acha atar badhi banaa banane banani banao banata banawa banna banwana bata bataa batado batae batai batalo batana bhai bheji chaar chaha chahaye chahega chahiyega chahna chala chale chalegi chaliye chaliyega chalna chalwa char
   chuna dikha dikhaa dikhado dikhae dikhai dikhalo dikhdo dikhlo dikho dikhwao dont hatao hatwa jaldo jalegi jali jalni jalti jalwa kahna kahti khaa khaana khake khane khani khata khawa khaya khole lage lamba maango magar makhan
-  manga mangao mangdo mange manglo milai minute mouth paani padni padta pakka pakni pakta pata rahta rokti sabhi sahi sake sakta saste sasti shami shani teesri teri`.split(/\s+/));
+  manga mangao mangdo mange manglo milai minute mouth paani padni padta pakka pakni pakta pata rahta rokti sabhi sahi sake sakta saste sasti shami shani teesri teri
+  chile chloe fred haldi hindi hyderabad india joshi kathy khanna korea leon logan malay qatar raja rama rita salman sasha thai`.split(/\s+/));

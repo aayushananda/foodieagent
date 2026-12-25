@@ -17,7 +17,7 @@ This is the log of the audit that began on 24 December 2026. It lists every bug 
 | B. The tools, the way the judges use them | Done. Fifteen tasks in [tasks.test.ts](../test/tasks.test.ts) |
 | C. The screens, as a customer | Done. Sixteen journeys at all four sizes, and every picture looked at |
 | E. What is remembered | Done. Sixteen steps at all four sizes: nothing gets into the account without a yes |
-| F. Every sentence | Done. Every sentence in the code, and every answer to the 327 requests with and without the model |
+| F. Every sentence | Done. Every sentence in the code, every answer to the 327 requests with and without the model, and about 290 wishes and questions that no menu can answer |
 
 "Before" is the version of 24 December, before the audit (`2fd37a7`).
 
@@ -442,10 +442,45 @@ The dishes were right in all of these, so the tests of the 327 requests had pass
 - **Cause:** the code answered these questions by itself, and left out the part that it couldn't read.
 - **Fix:** a question with a number that the code has no place for goes to the model ([read.ts](../src/genie/read.ts), `hasSpareNumber`). Without the model, only the plain facts are told. A price band is no price, and a kitchen that they rule out isn't one that they want.
 
+### 60. "No, Butter Chicken isn't an onion dish." (level 1)
+- **Did:** asked "does the first one have onion?" The same went for garlic, coriander and every other ingredient that no label lists.
+- **Saw:** a "no", as if somebody had looked it up. "How much protein does it have?" got the price.
+- **Should see:** "The menu doesn't say whether Butter Chicken has onion. Labels here don't list every ingredient."
+- **Cause:** a word that is no allergen and no name of a dish was compared with the name, and it wasn't in there.
+- **Fix:** there is one list of the things that people ask about and no menu here says ([silent.ts](../src/silent.ts)). A question about one of them is answered in code, with and without the model, and never with a "no".
+
+### 61. Common phrases found nothing (level 2)
+- **Did:** searched for "north indian food", "spicy food", "paneer dishes", "gluten free", "sea food" or "spicy food under 300", the way an assistant writes it into the search tool.
+- **Saw:** "No open kitchen in Pune has North Indian food right now." There were 75 dishes.
+- **Should see:** the same dishes as for "north indian", "spicy", "paneer", "without gluten", "seafood", and "spicy" with a price under ₹300.
+- **Cause:** the search only knew single words, and took everything else for the name of a dish.
+- **Fix:** a phrase is taken apart first, and every piece goes where it belongs: a word, something to leave out, a number or an order ([phrases.ts](../src/phrases.ts)). What nobody understands stays as it was said, and the answer says so.
+
+### 62. "No open kitchen in Pune has romantic right now" (level 2)
+- **Did:** asked for "something romantic". About 80 of 130 moods, occasions, tastes and cuisines went the same way.
+- **Saw:** "No open kitchen in Pune has romantic right now. Would you like Idli Sambar instead?"
+- **Should see:** "The menu doesn't say which dishes are romantic. Shall I show you the best rated dishes?" For Italian food, "No kitchen in Pune has Italian food."
+- **Cause:** every word that wasn't on a short list counted as a dish that is sold out.
+- **Fix:** only food counts as food. Everything else gets the sentence for what the menu doesn't say, or for a word that no menu mentions.
+
+### 63. "Is it pure veg?" got the opening hours (level 2)
+- **Did:** asked "does Masala Kitchen 17 have paneer?", "is it pure veg?" and "which kitchens have Italian food?"
+- **Saw:** "Masala Kitchen 17 is open now, until 11:00 pm." and "19 kitchens in Pune are open now."
+- **Should see:** "Yes, Masala Kitchen 17 has Kadai Paneer and Paneer Butter Masala.", "No, not everything at Masala Kitchen 17 is vegetarian." and "No kitchen in Pune has Italian food."
+- **Cause:** a question about a kitchen only knew the kitchen's own facts, and never looked at its menu.
+- **Fix:** it reads the menu of that kitchen ([look.ts](../src/genie/look.ts), `aboutMenu`). A question about all kitchens with a wish for food in it is a search.
+
 ### Smaller ones
 
 | Did | Saw | Now | Level |
 | --- | --- | --- | :-: |
+| Searched for "sweet" with the tools, in a city without sweets | Prawns and fish from Sweet Corner 85 | "No open kitchen in Mumbai has anything sweet right now." | 2 |
+| Left out "nuts allergy" with the tools | "The menu doesn't say which dishes have nuts allergy." | Everything without peanuts and tree nuts | 2 |
+| Asked for "dosa, idli" with the tools | "No open kitchen in Mumbai has idli dosa right now." | Either of them | 2 |
+| Asked for haggis, Jain, under ₹100 and within 45 minutes | "Shall I show you something Jain, under ₹100, within 45 min anyway?", and there was nothing like that | Genie looks before it offers, and says "Nothing else fits your limits either. You can change them above." | 2 |
+| Asked for something Thai | It was read as "thali" | "No kitchen in Pune has Thai food." | 2 |
+| Asked "which dishes are creamy?" | "The menu doesn't say which dishes have creamy." | "… which dishes are creamy." | 3 |
+| Asked for something sugar free | "Did you mean sugar free, without sugar or sugar free with sugar?" | "The menu doesn't say which dishes are sugar free." | 2 |
 | "Any kitchen is fine actualy" | "There's no kitchen called Any Kitchen in Pune." | Every kitchen again | 2 |
 | "Which of these comes from the best kitchen?" | "The best kitchen is Butter Chicken" | "Butter Chicken is from the best kitchen, Masala Kitchen 17, rated 4.7 out of 5." | 2 |
 | "Which of these come from Chaat Point 23?" | "Gulab Jamun, Rasmalai and Rasmalai" | "Gulab Jamun and 2 Rasmalai are from Chaat Point 23." | 3 |

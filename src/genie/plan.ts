@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import type { SearchInput } from '../contract.ts';
 import { Problem } from '../errors.ts';
+import { phrased } from '../phrases.ts';
 import { meaningOf, present, settled, sortOf, spicy, tighter, UNLISTED, type Field, type Range, type Ranges, type Sort } from '../wants.ts';
 import type { ModelRequest } from './provider.ts';
 import { tidy } from './recover.ts';
@@ -117,10 +118,10 @@ type Wishes = Pick<FindArgs, 'with' | 'any' | 'without' | 'limits' | 'sort' | 'o
 function searchOf(args: Wishes & { count?: number }): { search: SearchInput; free: Free[] } {
   const { ranges, free } = rangesOf(args.limits);
   const sort = sortIn(args.sort);
-  return { free, search: settled(present({
+  return { free, search: settled(phrased(present({
     with: args.with, with_any: args.any, without: args.without, ranges: Object.keys(ranges).length ? ranges : undefined, quantity: args.count === 1 ? undefined : args.count,
     open_at: clockIn(args.open_at), sort_by: sort?.by, sort_order: sort ? sort.down ? 'desc' as const : 'asc' as const : undefined,
-  })) };
+  }))) };
 }
 
 export type Eats = 'veg' | 'jain' | 'eggetarian' | 'vegan';
@@ -167,8 +168,8 @@ export function planOf(raw: { name: string; args: unknown }): Plan {
         const plain = topic.toLowerCase().replaceAll(' ', '_') as About;
         return plain in numbers || (facts as readonly string[]).includes(plain) ? plain : wrong();
       });
-      const { search: { quantity: _count, sort_by: _by, sort_order: _order, open_at, ...test } } = searchOf({ ...args, count: undefined });
-      return { do: 'look', at: args.at ?? [], about, test: Object.keys(test).length ? test : null, sort: sortIn(args.sort), ...(open_at && { open_at }), ...(args.count && { count: args.count }), ...(args.rest && { rest: args.rest }) };
+      const { search: { quantity: _count, sort_by, sort_order, open_at, ...test } } = searchOf({ ...args, count: undefined });
+      return { do: 'look', at: args.at ?? [], about, test: Object.keys(test).length ? test : null, sort: sortOf({ sort_by, sort_order }), ...(open_at && { open_at }), ...(args.count && { count: args.count }), ...(args.rest && { rest: args.rest }) };
     }
     case 'change': {
       const { do: what, what: words = [], ...more } = check(change);

@@ -1,15 +1,17 @@
+import { isDish } from '../close.ts';
 import type { Cart, SearchInput, SearchOutput } from '../contract.ts';
-import { kindOf, plainWords } from '../names.ts';
+import { goesBy, kindOf, onTheMenu, plainWords } from '../names.ts';
 import { listedAllergens } from '../policy.ts';
 import type { Principal } from '../profile.ts';
-import { inOrder, isKitchen, kitchensIn, meaningOf, noMeat, present, settled, UNLISTED, wanted, type Facts as Meal, type Field, type Range, type Sort } from '../wants.ts';
+import { elsewhere, nobodySays, unsaid } from '../silent.ts';
+import { has as goesFor, inOrder, inside, isKitchen, kitchensIn, meaningOf, noMeat, present, settled, UNLISTED, wanted, type Facts as Meal, type Field, type Range, type Sort } from '../wants.ts';
 import { join, short } from '../why.ts';
 import { heat as howSpicy, hour, kitchenName, superlative } from '../wording.ts';
 import type { Gateway } from './client.ts';
 import { binding } from './intent.ts';
 import { about, active, track, type Receipt } from './orders.ts';
 import { numbers, type About, type Look, type NumberName } from './plan.ts';
-import { dishName, dishWords, it, placesIn, pointedAt, tidy } from './read.ts';
+import { asksInside, dishName, dishWords, it, placesIn, pointedAt, tidy } from './read.ts';
 import type { Choice, State } from './store.ts';
 
 // Answers to questions. They come from the menu, the labels, the bill and the orders, and never from a model: it only says what
@@ -26,6 +28,8 @@ export type Inquiry = Pick<Look, 'at' | 'about' | 'test' | 'sort' | 'open_at' | 
   safe?: boolean;
   /** They ask what is in it. A label only knows the allergens, and nobody should take it for a recipe. */
   made?: boolean;
+  /** "Does it have rice?" asks what is in a dish, and "is it a rice dish?" what it is. */
+  inside?: boolean;
   /** "Veg or non veg?" has no yes or no for an answer. */
   which?: boolean;
   /** "If I doubled it, how much?" The order stays as it is. */
@@ -112,9 +116,9 @@ function wordAfterIs(word: string, many: boolean, hi: boolean): string {
       const [food] = m.cuisines as [string];
       if (food === 'Desserts') return 'sweet';
       if (food === 'Biryani') return hi ? 'biryani' : many ? 'biryanis' : 'a biryani';
-      return m.cuisines.length > 1 ? 'Indian food' : /food/i.test(food) ? food.toLowerCase() : (food === 'Healthy' ? 'healthy' : food) + ' food';
+      return m.cuisines.length > 1 ? 'Indian food' : /food/i.test(food) ? food.toLowerCase() : food === 'Healthy' ? (hi ? 'healthy kitchen se' : 'from a healthy food kitchen') : food + ' food';
     }
-    default: return hi ? m.said + ' wali dish' : many ? m.said + ' dishes' : `${/^[aeiou]/.test(m.said) ? 'an' : 'a'} ${m.said} dish`;
+    default: return elsewhere(word) ?? (hi ? m.said + ' wali dish' : many ? m.said + ' dishes' : `${/^[aeiou]/.test(m.said) ? 'an' : 'a'} ${m.said} dish`);
   }
 }
 /** Only about the name of a dish, such as paneer. Whether it is vegetarian is no part of that. */
@@ -151,8 +155,9 @@ function isOrNot(test: SearchInput, yes: boolean, many: boolean, hi: boolean): s
   return hi ? `${words} ${so ? '' : 'nahi '}${many ? 'hain' : 'hai'}` : `${many ? (so ? 'are' : "aren't") : so ? 'is' : "isn't"} ${words}`;
 }
 
-export async function look(api: Gateway, q: Inquiry, text: string, at: Asking): Promise<Told> {
+export async function look(api: Gateway, asked: Inquiry, text: string, at: Asking): Promise<Told> {
   const { cart, choices, hi, open, focus, user } = at;
+  const q: Inquiry = { ...asked, inside: asksInside.test(tidy(text)) };
   const pick = (en: string, hindi: string) => (hi ? hindi : en);
   const says = (en: string, hindi: string): Told => ({ says: pick(en, hindi) });
   const labels = q.at.map(name => name.trim());
@@ -195,10 +200,20 @@ export async function look(api: Gateway, q: Inquiry, text: string, at: Asking): 
   const makers = made && ['place', 'name', 'it', 'only'].includes(made.by) ? choices.filter(choice => made.dishes.some(dish => dish.dish_id === choice.dish_id)).map(choice => choice.restaurant_name)
     .concat(cart.restaurant_name && made.dishes.some(dish => cart.lines.some(line => line.dish_id === dish.dish_id)) ? cart.restaurant_name : []) : [];
   const place = places.length || makers.length ? (await kitchensOf(api, cart)).kitchens.filter(k => makers.includes(k.restaurant_name) || places.some(name => sameName(k.restaurant_name, name))) : [];
+  const [their, ...theirOthers] = place;
+  // "Does Masala Kitchen 17 have paneer?" and "is it pure veg?" are about its menu.
+  if (their && !theirOthers.length && q.test && !q.sort) {
+    const { rating: _rating, distance_km: _km, price_band: _band, ...food } = settled(q.test).ranges ?? {};
+    const own = present({ ...settled(q.test), ranges: Object.keys(food).length ? food : undefined }) as SearchInput;
+    if (Object.keys(own).length) return { says: aboutMenu(their, own, [...(await rowsOf(api, cart, [their.restaurant_id], [])).values()], hi) };
+  }
   if (place.length) return aboutKitchens(await kitchensOf(api, cart), q, place, at, text);
   // A name that nobody has. The hours of all the others are no answer.
   const [unknown] = places.filter(isKitchen);
   if (unknown && !q.test) return says(`There's no kitchen called ${kitchenName(unknown)} in ${user.city}. Please check the name.`, `${user.city} mein ${kitchenName(unknown)} naam ka koi kitchen nahi hai. Naam check kar lein.`);
+  // "Which kitchens have paneer?" is answered with the dishes and their kitchens.
+  const { with: every, with_any: some, without: none, veg_only, jain_only } = q.test ? settled(q.test) : {};
+  if (has('kitchens', 'restaurants', 'kitchen') && !dishesOnly && (every ?? some ?? none ?? veg_only ?? jain_only)) return { says: '', search: { ...q.test, ...(q.open_at && { open_at: q.open_at }), ...(q.sort && { sort_by: q.sort.by, sort_order: q.sort.down ? 'desc' : 'asc' }) } };
   if ((has('kitchens', 'restaurants', 'kitchen') && !dishesOnly) || (hours && !dishName(text))) return aboutKitchens(await kitchensOf(api, cart), q, null, at, text);
   if (has('bill', 'cart', 'basket') && !spots('B', cart.lines.length).length) return aboutBill(api, q, text, at);
 
@@ -231,7 +246,8 @@ export async function look(api: Gateway, q: Inquiry, text: string, at: Asking): 
   // Their own words come first. The model may only add to them, such as "compare it with the second one".
   // A dish that they name and that isn't here has to be looked up. What is on the table is no answer to that.
   // "Which of these has paneer?" asks all of these about paneer, and points at no paneer dish.
-  const tested = has('table', 'these') ? [q.test?.with, q.test?.with_any, q.test?.without].flatMap(list => list ?? []).flatMap(word => plainWords(word).split(' ')) : [];
+  // And "crispy or fried" is no dish either, although a fried rice is one.
+  const tested = [q.test?.with, q.test?.with_any, q.test?.without].flatMap(list => list ?? []).filter(word => has('table', 'these') || unsaid(word)).flatMap(word => plainWords(word).split(' '));
   const words = (named.map(dishName).find(Boolean) || dishName(text)).split(' ').filter(word => word && !tested.includes(plainWords(word))).join(' ');
   const elsewhere = !!words && !pointed.dishes.length;
   const hinted: Labelled[] = elsewhere ? [] : [...spots('S', choices.length).map(i => choices[i] as Labelled), ...lines, ...(has('table', 'these') || (!labels.length && (q.sort || q.test) && !pointed.dishes.length && !it.test(tidy(text))) ? choices as Labelled[] : [])];
@@ -350,6 +366,18 @@ function passes(row: Row, test: SearchInput | null, count = 1): boolean {
     total_inr <= max_price_inr && total_inr < under_inr && (row.eta_minutes ?? 0) <= max_eta_minutes && !row.allergens.some(label => exclude_allergens.includes(label) || (exclude_allergens.length && label === UNLISTED));
 }
 
+/** The words of a question that no menu can answer about these dishes. A no would be a guess, and somebody could rely on it. */
+function silentIn({ test, inside }: Inquiry, dishes: Row[]): string[] {
+  return [...test?.with ?? [], ...test?.with_any ?? [], ...test?.without ?? []].filter(word => {
+    const m = meaningOf(word);
+    if (m.is === 'unsaid') return true;
+    // A name leaves no doubt about what a dish is.
+    if (m.is !== 'name' || isKitchen(word) || elsewhere(word) || dishes.some(d => goesFor({ ...d, restaurant_name: '' }, m))) return false;
+    if (unsaid(word)) return true;
+    return m.names.some(name => [...onTheMenu].some(dish => goesBy(dish, name))) ? !!inside && dishes.length === 1 : isDish(word) ? !!inside : true;
+  });
+}
+
 /**
  * The answer about one dish or several. It says what is true of each, so that nobody has to read a yes the wrong way round, and it
  * answers everything that was asked. `best` is the one dish that it ends up with.
@@ -357,6 +385,19 @@ function passes(row: Row, test: SearchInput | null, count = 1): boolean {
 function answer(q: Inquiry, dishes: Row[], at: Asking, among = dishes): { says: string; best?: Row } {
   const { hi } = at;
   const pick = (en: string, hindi: string) => (hi ? hindi : en);
+  const silent = silentIn(q, dishes);
+  if (silent.length) {
+    const left = (words?: string[]) => words?.filter(word => !silent.includes(word));
+    const test = present({ ...q.test, with: left(q.test?.with), with_any: left(q.test?.with_any), without: left(q.test?.without) }) as SearchInput;
+    const more = Object.keys(test).length > 0;
+    // Why nobody knows: a label is no recipe.
+    const recipe = silent.some(word => meaningOf(word).is === 'name' && (q.inside || unsaid(word)));
+    const [name, ...others] = [...new Set(dishes.map(d => kindOf(d.name)))];
+    const says = nobodySays(silent, others.length ? 'these' : { dish: name! }, hi, q.inside) + (recipe ? pick(" Labels here don't list every ingredient.", ' Label par har ingredient nahi likha hota.') : '');
+    if (!more && !q.sort && q.about.every(topic => topic === 'label' || topic === 'diet')) return { says, ...(dishes.length === 1 && { best: dishes[0] }) };
+    const known = answer({ ...q, test: more ? test : null, about: more ? q.about : q.about.filter(topic => topic !== 'label') }, dishes, at, among);
+    return { ...known, says: says + ' ' + known.says };
+  }
   const { labels, without, rest, vegan } = labelsOf(q, dishes.length === 1);
   const name = (d: Row) => (d.many ? kindOf(d.name) : dishes.filter(other => kindOf(other.name) === kindOf(d.name)).length > 1 ? d.name : kindOf(d.name));
   const count = q.count ?? 1;
@@ -611,6 +652,27 @@ function aboutOrders(orders: Receipt[], q: Inquiry, spots: number[], text: strin
   return chosen.map(costs).join(' ');
 }
 
+/** Whether a kitchen has something: "does Masala Kitchen 17 have paneer?", "is it pure veg?" */
+function aboutMenu(k: Kitchen, test: SearchInput, rows: Row[], hi: boolean): string {
+  const pick = (en: string, hindi: string) => (hi ? hindi : en);
+  const silent = silentIn({ at: [], about: [], sort: null, test }, rows);
+  if (silent.length) return nobodySays(silent, { dish: k.restaurant_name }, hi);
+  const fits = rows.filter(row => passes(row, test));
+  const names = [...new Set(fits.map(row => kindOf(row.name)))];
+  const left = names.length - 4;
+  const some = left > 0 ? names.slice(0, 4).join(', ') + pick(` and ${left} more`, ` aur ${left} aur`) : join(names, hi ? 'aur' : 'and');
+  const food = pick(k.cuisine === 'Desserts' ? 'sweets' : k.cuisine + (/food/i.test(k.cuisine) ? '' : ' food'), k.cuisine);
+  const { veg_only, jain_only, ...more } = test;
+  // Among many dishes, "pure veg" is about all of them.
+  if ((veg_only || jain_only) && !Object.keys(more).length) {
+    const word = jain_only ? 'Jain' : pick('vegetarian', 'vegetarian');
+    if (fits.length === rows.length) return pick(`Yes, everything at ${k.restaurant_name} is ${word}.`, `Haan, ${k.restaurant_name} mein sab kuch ${word} hai.`);
+    return names.length ? pick(`No, not everything at ${k.restaurant_name} is ${word}. ${some} ${names.length > 1 ? 'are' : 'is'}.`, `Nahi, ${k.restaurant_name} mein sab kuch ${word} nahi hai. ${some} ${word} ${names.length > 1 ? 'hain' : 'hai'}.`)
+      : pick(`No, ${k.restaurant_name} has nothing ${word}.`, `Nahi, ${k.restaurant_name} mein kuch bhi ${word} nahi hai.`);
+  }
+  return names.length ? pick(`Yes, ${k.restaurant_name} has ${some}.`, `Haan, ${k.restaurant_name} mein ${some} hai.`) : pick(`No, ${k.restaurant_name} doesn't have that. It makes ${food}.`, `Nahi, ${k.restaurant_name} mein yeh nahi hai. Yahan ${food} milta hai.`);
+}
+
 /** When a kitchen opens, how good it is and how far away, for one kitchen or all of them. */
 function aboutKitchens({ kitchens, local_time }: NonNullable<SearchOutput['catalog']>, q: Inquiry, named: Kitchen[] | null, { user, hi }: Asking, text: string): Told {
   const tomorrow = /\b(?:tomorrow|kal|next day)\b/i.test(text);
@@ -645,6 +707,13 @@ function aboutKitchens({ kitchens, local_time }: NonNullable<SearchOutput['catal
   }
   if (named?.length === 1 && !q.sort) {
     const [k] = named as [Kitchen];
+    // "Is Masala Kitchen 17 rated above 4?"
+    const asked = (Object.entries({ rating: 'kitchen_rating', distance_km: 'km', price_band: 'price_band' } as const) as [Field, About][]).filter(([field]) => q.test && settled(q.test).ranges?.[field]);
+    if (asked.length && !q.open_at) {
+      const fits = asked.every(([field]) => { const range = settled(q.test!).ranges![field]!; return inside(facts(k)[field as 'rating'], range); });
+      q = { ...q, about: [...new Set([...asked.map(([, topic]) => topic), ...q.about])] };
+      return { says: (fits ? pick('Yes, ', 'Haan, ') : pick('No, ', 'Nahi, ')) + tell(k) };
+    }
     if (q.open_at) return { says: openThen(k) ? pick(`Yes, ${k.restaurant_name} is open at ${hour(q.open_at)}.`, `Haan, ${k.restaurant_name} ${hour(q.open_at)} ko khula rehta hai.`) : pick(`No, ${k.restaurant_name} isn't open at ${hour(q.open_at)}.`, `Nahi, ${k.restaurant_name} ${hour(q.open_at)} ko khula nahi rehta.`) + (k.enabled ? pick(` It's open from ${hour(k.open_hours.slice(0, 5))} to ${hour(k.open_hours.slice(6))}.`, ` ${hour(k.open_hours.slice(0, 5))} se ${hour(k.open_hours.slice(6))} tak khulta hai.`) : '') };
     return { says: tell(k) || opening({ kitchens, local_time }, user.city, hi, k, tomorrow) };
   }

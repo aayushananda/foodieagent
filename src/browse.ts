@@ -3,14 +3,15 @@ import type { PoolClient } from 'pg';
 import type { Dish, Restaurant } from './catalog.ts';
 import { type SearchInput, type SearchOutput } from './contract.ts';
 import { Problem } from './errors.ts';
-import { closeTo, isDish } from './close.ts';
-import { goesBy, kindOf as kindOfDish } from './names.ts';
+import { closeTo, isDish, isFood } from './close.ts';
+import { goesBy, kindOf as kindOfDish, plainWords } from './names.ts';
 import { nearly, notThen, type Short } from './nearly.ts';
+import { phrased } from './phrases.ts';
 import { isOpen, kitchenFacts, listedAllergens, mealFacts, nextOpening, openAt, policy, timeOf, type Clock } from './policy.ts';
 import { normalizeAllergens, type Principal } from './profile.ts';
 import { normalize } from './units.ts';
-import { noWord, unsaid } from './silent.ts';
-import { inOrder, isKitchen, meaningOf, noMeat, onScreen, sameKitchen, settled, sortOf, wanted, type Field, type Range } from './wants.ts';
+import { elsewhere, isQuality, nobodySays, unsaid } from './silent.ts';
+import { inOrder, isKitchen, listed, meaningOf, noMeat, onScreen, sameKitchen, settled, sortOf, wanted, type Field, type Range } from './wants.ts';
 import { heat, understood, wishOf } from './wording.ts';
 import { join, nearer, nowhere, shut, why, type Case, type Kind, type Why, type Within } from './why.ts';
 
@@ -25,16 +26,23 @@ export async function cityDishes(db: PoolClient, city: string) {
 
 // A word that some dish goes by never means a kitchen: "Biryani Express" may sell only sweets. A word that nothing goes by, such
 // as "sushi", is a dish that nobody has.
-async function meansKitchen(db: PoolClient, query: string) {
+async function namedBy(db: PoolClient, query: string): Promise<'dish' | 'kitchen' | null> {
   const { rows } = await db.query<{ name: string; kitchen: boolean }>(`
     SELECT DISTINCT name, false AS kitchen FROM dishes UNION ALL SELECT name, true FROM restaurants`);
-  return !rows.some(row => !row.kitchen && goesBy(row.name, query)) && rows.some(row => row.kitchen && normalize(row.name).includes(normalize(query)));
+  // Whoever asks for "sweet" wants no prawns from Sweet Corner 85.
+  return rows.some(row => !row.kitchen && goesBy(row.name, query)) ? 'dish' : !listed(query) && rows.some(row => row.kitchen && normalize(row.name).includes(normalize(query))) ? 'kitchen' : null;
 }
 
-export async function search(db: PoolClient, clock: Clock, user: Principal, input: SearchInput, guard: Guard = {}) {
-  const { query } = input;
-  const kitchens = !!query && await meansKitchen(db, query);
+export async function search(db: PoolClient, clock: Clock, user: Principal, asked: SearchInput, guard: Guard = {}) {
+  const { query, cuisine, ...others } = asked;
   const rows = await cityDishes(db, user.city);
+  const name = query ? await namedBy(db, query) : null;
+  // "Spicy food" and "gluten free" are the name of nothing, and "sea food" is no cuisine the way it is written on the menu. They
+  // still say what somebody wants.
+  const official = !cuisine || rows.some(({ r }) => normalize(r.cuisine) === normalize(cuisine));
+  const loose = [...(query && !name ? [query] : []), ...(cuisine && !official ? [cuisine] : [])];
+  const input = phrased(loose.length ? { ...others, ...(name && { query }), ...(official && { cuisine }), with: [...others.with ?? [], ...loose] } : asked);
+  const kitchens = name === 'kitchen';
   // Whoever asks for a kitchen in another city should hear which one it is.
   const { restaurant_id } = input;
   const { rows: [elsewhere] } = restaurant_id && !rows.some(({ r }) => r.id === restaurant_id)
@@ -58,8 +66,9 @@ function unanswered(rows: Row[], { with: all = [], with_any: any = [], without: 
     // Prawns and crabs are dishes here. Where no name has them, there are none.
     const partly = m.is === 'allergen' && m.part && !m.labels.includes('shellfish');
     if (m.is !== 'name' && !partly) return false;
-    // Nobody sells sushi, so there is none, and everything is without it. Kiwi could be in anything.
-    return nameless(word) && (!!unsaid(word) || (out && !isDish(word) && !isKitchen(word)));
+    // Nobody sells sushi, so there is none, and everything is without it. Kiwi could be in anything, and "romantic" is on no menu.
+    if (!nameless(word) || isKitchen(word) || (out && elsewhere(word))) return false;
+    return unsaid(word) || isQuality(word) || !(isDish(word) || word.split(/\s+/).some(part => isFood(plainWords(part))));
   };
   // "Idli or something light" has an answer as long as there is idli.
   const either = any.filter(word => open(word, false));
@@ -118,6 +127,8 @@ export type Nothing = {
   /** The limit in the way, or why there is nothing to order at all. */
   code: string; says: string;
   why: Why | null; opens: Date | null;
+  /** Waiting for that hour doesn't help, because nothing fits by then either. */
+  vain?: boolean;
   /** A dish that comes near to what nobody has. It fits every limit. */
   instead: Match | null;
   /** Words that the menu can't answer. */
@@ -152,7 +163,7 @@ export function nothingFits(rows: Row[], user: Principal, input: SearchInput, no
   if (input.city && normalize(input.city) !== normalize(city)) return { ...nothing, code: 'OUTSIDE_DELIVERY_CITY',
     says: `Your account is set to ${city}, so only kitchens in ${city} can deliver to you.` };
 
-  if (silent.length) return { ...nothing, silent, code: 'MENU_DOES_NOT_SAY', says: unsaid(silent[0]!, hi) ?? noWord(silent[0]!, hi) };
+  if (silent.length) return { ...nothing, silent, code: 'MENU_DOES_NOT_SAY', says: nobodySays(silent, { city }, hi, word => !!search.without?.includes(word)) };
 
   const kitchens = [...new Map(rows.map(({ r }) => [r.id, r])).values()];
   const named = input.restaurant_id ? kitchens.find(r => r.id === input.restaurant_id) : undefined;
@@ -167,7 +178,7 @@ export function nothingFits(rows: Row[], user: Principal, input: SearchInput, no
     const opens = nextOpening(inPlay, now);
     // Waiting only helps when there is something for them by then.
     const then = opens && nothingFits(rows, user, input, opens, asked, { later: true, hi });
-    return { ...nothing, code: 'RESTAURANT_CLOSED', opens, says: shut(place, opens && timeOf(opens), hi, then?.says) };
+    return { ...nothing, code: 'RESTAURANT_CLOSED', opens, vain: !!then, says: shut(place, opens && timeOf(opens), hi, then?.says) };
   }
   const { limits: { taste }, topic } = onScreen(search);
   const wish = wishOf(topic, taste, hi);
@@ -229,7 +240,7 @@ const argumentsFor = (field: Field | 'open_at', input: SearchInput): string[] =>
   ...(input.ranges?.[field] ? ['ranges.' + field] : []),
 ];
 /** The same for programs, which need the numbers and the names of the limits as well as the words. */
-function publicReason({ code, says, why, opens, instead, silent, short }: Nothing, found: Found[], user: Principal, input: SearchInput): NonNullable<SearchOutput['nothing_fits']> {
+function publicReason({ code, says, why, opens, vain, instead, silent, short }: Nothing, found: Found[], user: Principal, input: SearchInput): NonNullable<SearchOutput['nothing_fits']> {
   const { price, under } = within(user, settled(input));
   const cap = (user.budget_paise ?? Infinity) / 100;
   const { ranges: { total_inr, eta_minutes } = {} } = input;
@@ -252,7 +263,7 @@ function publicReason({ code, says, why, opens, instead, silent, short }: Nothin
     code, message: says, limits: short ? argumentsFor(short, input) : (why?.because ?? []).flatMap(inTheWay),
     ...(why?.labels.length && { conflicting_allergens: why.labels.map(label => label.replaceAll(' ', '_')) }),
     ...(change && change.kind !== 'avoid' && first && { enough: change.kind === 'price' ? { max_price_inr: first.total_inr } : { max_eta_minutes: first.eta_minutes } }),
-    ...(silent && { unanswered: silent }), ...(opens && { opens_at: opens.toISOString() }),
+    ...(silent && { unanswered: silent }), ...(opens && !vain && { opens_at: opens.toISOString() }),
     closest: near.map(({ meal, issues }) => ({ ...meal, issues })), ...(instead && { instead }),
   };
 }

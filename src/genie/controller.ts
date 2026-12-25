@@ -266,12 +266,22 @@ export class Controller {
 
     // The search itself says why nothing fits. Genie passes that on word for word, and offers what would help.
     let inTheWay = '';
-    const explain = ({ code, message, enough, instead: other, unanswered }: NonNullable<SearchOutput['nothing_fits']>) => {
+    /** Whether a search would open a lid. At night it is enough that one opens in the morning. */
+    const finds = async ({ search, parts }: Pick<Asked, 'search' | 'parts'>) => {
+      const all = settled({ ...search, exclude_allergens: [...avoid(), ...search.exclude_allergens ?? []] as SearchInput['exclude_allergens'] });
+      if (parts) return (await sets(api, cart, all, parts, user, hi)).choices.length > 0;
+      const { total_matches, nothing_fits } = await api.call('search_restaurants', { ...all, limit: 1 }, { bound: binding(cart) });
+      return total_matches > 0 || !!nothing_fits?.opens_at;
+    };
+    const explain = async ({ code, message, enough, instead: other, unanswered }: NonNullable<SearchOutput['nothing_fits']>) => {
       note({ result: 'no_matches' });
       inTheWay = code;
       const price = enough?.max_price_inr;
       const asked: Asked = { search: filters, parts: next.parts, kept: next.kept ?? {} };
-      if (unanswered?.length) return message + ' ' + wonder(instead(unanswered, asked, [...avoid(), ...user.allergens], hi));
+      if (unanswered?.length) {
+        for (const idea of instead(unanswered, asked, [...avoid(), ...user.allergens], hi)) if (await finds(idea.options[0]!)) return message + ' ' + wonder(idea);
+        return message + pick(' Nothing else fits your limits either. You can change them above.', ' Aapki limits mein aur kuch bhi nahi hai. Limits upar badal sakte hain.');
+      }
       // They avoid it in this chat only, and now they ask for it.
       const wants = [...filters.with ?? [], ...filters.with_any ?? []].filter(word => { const m = meaningOf(word); return m.is === 'allergen' && m.labels.some(label => avoid().includes(label) && !user.allergens.includes(label as never)); });
       if (wants.length) {

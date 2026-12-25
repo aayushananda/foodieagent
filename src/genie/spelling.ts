@@ -22,7 +22,7 @@ const words = [...new Set([...`cancel order orders remove delete replace change 
   matter doesnt chinese south north indian street dessert desserts sweet sweets healthy seafood which should first second third fourth fifth sixth thanks please instead suggest recommend from tonight tomorrow
   chahiye dikhao batao kaunsa kaunsi kitna kitne sabse sasta teekha jaldi pehla pehle doosra doosre teesra chalega mujhe khana`.split(/\s+/), ...everyFood])];
 const vocabulary = new Set(words);
-const known = (word: string) => vocabulary.has(word) || real.has(word) || inName(word) || !!listed(word) || plainWords(word) !== word || unsaid(word) !== null;
+const known = (word: string) => vocabulary.has(word) || real.has(word) || inName(word) || !!listed(word) || plainWords(word) !== word || unsaid(word);
 
 /** How many letters are wrong, missing, too many or swapped with the next one. Anything above `most` doesn't matter. */
 function slips(a: string, b: string, most: number): number {

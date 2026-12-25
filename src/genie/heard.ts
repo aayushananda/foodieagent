@@ -1,7 +1,8 @@
 import { isFood } from '../close.ts';
 import { onTheMenu, plainWords } from '../names.ts';
+import { sorts } from '../phrases.ts';
 import { unsaid } from '../silent.ts';
-import { kitchensIn, listed, oneName, spicy, type Field, type Meaning, type Sort } from '../wants.ts';
+import { kitchensIn, listed, oneName, spicy, type Meaning, type Sort } from '../wants.ts';
 
 // What can be heard in a message without a model: words of the menu, numbers, and whether somebody wants a thing or not. This
 // never decides what a message means. It checks that nothing was left out or turned around, and it keeps every allergy.
@@ -15,18 +16,6 @@ export type Term = {
   /** "Idli or prawns": this one, or the one before it. */
   or?: true;
 };
-
-const sorts = new Map(([
-  ['total_inr', false, 'cheap,cheaper,cheapest,sasta,saste,sasti,affordable,lowest price,low price,lowest priced,least expensive,budget friendly,kam daam'],
-  ['total_inr', true, 'expensive,costly,costliest,priciest,most expensive,mehnga,mehenga,mehngi,mahanga'],
-  ['eta_minutes', false, 'quick,quicker,quickest,fast,faster,fastest,soonest,asap,jaldi,turant,earliest'],
-  ['eta_minutes', true, 'slow,slowest'],
-  ['dish_rating', true, 'best,top rated,best rated,highest rated,well rated,high rated,highly rated,top,sabse accha,sabse achha,sabse acchi,sabse achhi,sabse badhiya'],
-  ['dish_rating', false, 'worst,worst rated,lowest rated'],
-  ['spice_level', false, 'least spicy,least spice,mildest,milder,less spicy,kam teekha,kam teekhi,kam teekhe,kam tikha,kam mirch,kam spicy,sabse kam teekha,sabse kam spicy'],
-  ['spice_level', true, 'spicier,spiciest,most spicy,most spice,hottest,sabse teekha,sabse tikha,sabse spicy,zyada teekha,zyada spicy'],
-  ['distance_km', false, 'near,nearest,nearby,closest,close by,nazdeek,sabse paas'], ['distance_km', true, 'farthest,furthest'],
-] satisfies [Field, boolean, string][]).flatMap(([by, down, words]) => words.split(',').map(word => [word, { by, down }] as const)));
 
 const no = new Set(('no not nothing none without avoid avoiding except minus bina skip hate hates dislike dislikes never neither nor exclude excluding dont cant cannot wont doesnt isnt arent ' +
   'allergic allergy allergies intolerant intolerance').split(' '));
@@ -70,7 +59,7 @@ export function termsIn(raw: string): Term[] {
       if (some.length < n || some.includes(',')) continue;
       const said = some.join(' ').replaceAll('_', ' ');
       const sort = sorts.get(said);
-      const meaning = sort ? null : listed(said) ?? (n === 1 && (some[0]!.includes('_') || isFood(said) || unsaid(said) !== null) ? { said, is: 'name' as const, names: [said] } : null);
+      const meaning = sort ? null : listed(said) ?? (n === 1 && (some[0]!.includes('_') || isFood(said) || unsaid(said)) ? { said, is: 'name' as const, names: [said] } : null);
       if (!sort && !meaning) continue;
       // "No spice" and "less spicy" have said it already.
       const own = n > 1 && /^(?:no|not|less|kam|non)\b/.test(said);

@@ -124,24 +124,25 @@ export function titleOf(search: SearchInput): string {
   return inside(inOneLine(heading(limits, topic)).replace(anyTaste, '').replace(/^Something, /, 'Something '));
 }
 
-/** Something the menu can answer, in the place of words that it can't. */
-export function instead(silent: string[], { search, parts, kept }: Asked, avoid: string[], hi: boolean): Either {
+/** What Genie could show in the place of words that no menu can answer, the best idea first. Whether there is any of it is another question. */
+export function instead(silent: string[], { search, parts, kept }: Asked, avoid: string[], hi: boolean): Either[] {
   const gone = new Set(silent.map(word => plainWords(word)));
   const left = (words?: string[]) => words?.filter(word => !gone.has(plainWords(word)));
   const rest = present({ ...search, with: left(search.with), with_any: left(search.with_any), without: left(search.without) }) as SearchInput;
   const wants = (words?: string[]) => (words ?? []).filter(word => gone.has(plainWords(word)));
   const one = (label: string, more: SearchInput, asks: string): Either => ({ asks, options: [{ label, search: settled({ ...rest, ...more }), ...(parts && { parts }) }] });
+  const ideas: Either[] = [];
   // A label knows dairy, and not cheese.
   const part = [...wants(search.with), ...wants(search.with_any)].map(meaningOf).find(m => m.is === 'allergen');
   const whole = part?.is === 'allergen' ? part.labels[0]! : null;
   if (whole && !avoid.includes(whole)) {
     const name = whole.replaceAll('_', ' ');
-    return one(`With ${name}`, { with: [...rest.with ?? [], name] }, hi ? `${capital(name)} wali dishes dikhaun?` : `Shall I show you dishes with ${name}?`);
+    ideas.push(one(`With ${name}`, { with: [...rest.with ?? [], name] }, hi ? `${capital(name)} wali dishes dikhaun?` : `Shall I show you dishes with ${name}?`));
   }
-  if (wants(search.without).some(word => /^(?:onions?|garlic|pyaa?z|lahsun|lehsun)$/.test(plainWords(word)))) return one('Jain dishes', { jain_only: true }, hi ? 'Jain dishes inke bina banti hain. Woh dikhaun?' : 'Jain dishes are made without onion and garlic. Shall I show you those?');
+  if (wants(search.without).some(word => /^(?:onions?|garlic|pyaa?z|lahsun|lehsun)$/.test(plainWords(word)))) ideas.push(one('Jain dishes', { jain_only: true }, hi ? 'Jain dishes inke bina banti hain. Woh dikhaun?' : 'Jain dishes are made without onion and garlic. Shall I show you those?'));
   const own = ownPart(rest, kept);
-  if (Object.keys(own).length || parts) return one('Show them anyway', {}, hi ? `Phir bhi ${titleOf(rest)} dikhaun?` : `Shall I show you ${titleOf(rest)} anyway?`);
-  return one('Best rated first', { sort_by: 'dish_rating', sort_order: 'desc' }, hi ? 'Sabse achhi rating wali dishes dikhaun?' : 'Shall I show you the best rated dishes?');
+  return [...ideas, Object.keys(own).length || parts ? one('Show them anyway', {}, hi ? `Phir bhi ${titleOf(rest)} dikhaun?` : `Shall I show you ${titleOf(rest)} anyway?`)
+    : one('Best rated first', { sort_by: 'dish_rating', sort_order: 'desc' }, hi ? 'Sabse achhi rating wali dishes dikhaun?' : 'Shall I show you the best rated dishes?')];
 }
 
 const starts = { find: /^(?:show|find|search|suggest|recommend|dikha\w*|dhoond\w*|give me something|i (?:also )?want something)\b/, change: /^(?:add|remove|delete|swap|replace|cancel|empty|make it (?=\d|one\b|two|three|four|five|six|seven|eight|nine|ten|double|triple)|hata\w*|daal\w*|nikaal\w*)\b/ };

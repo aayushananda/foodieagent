@@ -321,6 +321,19 @@ function checked(sentence: string, q: Question, t: Truth, { seats, offer }: Show
     if (t.closed ? open || end === ' right now' : !open) wrong.push(t.closed ? 'no kitchen is open' : 'some kitchens are closed');
     return wrong;
   }
+  // A word that nobody here knows. No kitchen may have it, closed ones included.
+  if ((m = /^No menu in (.+?) mentions “(.+)”$/.exec(sentence))) {
+    return [...(m[1] === q.city ? [] : [`they are in ${q.city}`]), ...(q.food.any.test(m[2]!) ? [] : [`“${m[2]}” isn't what they asked for`]), ...(t.all.length ? ['a menu has it'] : [])];
+  }
+  // What Genie offers in the place of a word that nobody knows: the rest of what they said, and there has to be something to show.
+  if ((m = /^Shall I show you (?:the best rated dishes|something (.+) anyway)\?$/.exec(sentence))) {
+    const { price, minutes, diet } = q.asked;
+    const said = new Set([...(price !== null ? [`up to ₹${price}`, `under ₹${price + 1}`] : []), ...(minutes !== null ? [`within ${minutes} min`] : []), { veg: 'vegetarian', jain: 'Jain', eggetarian: 'eggs are fine', nonveg: '' }[diet]]);
+    return [...(m[1]?.split(', ') ?? []).filter(part => !said.has(part)).map(part => `they never said “${part}”`),
+      ...(t.menu.some(d => isOpen(d.kitchen, t.moment) && !breaks(d, limits).length) ? [] : ['no dish here fits their limits'])];
+  }
+  if (sentence === 'Nothing else fits your limits either') return t.menu.some(d => isOpen(d.kitchen, t.moment) && !breaks(d, limits).length) ? ['something does'] : [];
+  if (sentence === 'You can change them above') return [];
   if ((m = /^Would you like (.+) instead\?$/.exec(sentence))) {
     const dish = t.menu.find(d => d.id === offer?.dish);
     return dish && dish.kind === m[1] && isOpen(dish.kitchen, t.moment) && !breaks(dish, limits).length ? [] : ["that isn't a dish they could have"];
@@ -406,7 +419,7 @@ export function judge(q: Question, t: Truth, shown: Shown, strict = true): Fault
       else for (const what of wrong) fault(6, `“${sentence}”: ${what}`);
     }
     if (!fits.length && open.length && !/\b(?:limit|less than|avoid|you only eat|you don't eat|marked Jain|vegetarian|meat|exactly)\b/.test(says)) fault(4, `the words don't say why: “${says}”`);
-    if (!open.length && !/^(?:Every kitchen .* )?No (?:open )?kitchen|^Every kitchen .*, and none of them has /.test(says)) fault(4, `nobody has it, and the words don't say so: “${says}”`);
+    if (!open.length && !/^(?:Every kitchen .* )?No (?:(?:open )?kitchen|menu in .+ mentions)|^Every kitchen .*, and none of them has /.test(says)) fault(4, `nobody has it, and the words don't say so: “${says}”`);
     // The line at the top says how the request was read.
     const { price, minutes, diet, avoid } = limits;
     const parts = [

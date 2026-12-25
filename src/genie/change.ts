@@ -1,5 +1,5 @@
 import { has, inOrder, type Facts, type Field } from '../wants.ts';
-import { termsIn } from './heard.ts';
+import { termsIn, withoutKitchens } from './heard.ts';
 import type { Change } from './plan.ts';
 import { count, dishName, it, numberIn, pointedAt, tidy } from './read.ts';
 
@@ -12,7 +12,7 @@ const verbs: Record<Exclude<Change['what'], 'review' | 'order' | 'allow'>, RegEx
   more: /\b(?:more|another|extra|additional|add|plus|increase|aur|badha\w*|zyada)\b/,
   less: /\b(?:less|fewer|reduce|decrease|remove|minus|drop|take|kam|ghata\w*|hata\w*)\b/,
   remove: /\b(?:remove|delete|drop|empty|clear|cancel|scrap|get rid of|take (?:\w+ ){0,4}(?:out|off)|(?:don'?t|do not|no longer) (?:want|need)|nahi(?:n)? chahiye|hata\w*|nikaa?l\w*)\b/,
-  swap: /\b(?:swap|switch|change|replace|instead|exchange|badal\w*|jagah)\b/,
+  swap: /\b(?:swap|switch|change|replace|instead|exchange|badal\w*|jagah|(?:hata|nikaa?l) ?(?:kar|ke)(?= \S+ \S+))\b/,
   empty: /\b(?:empty|clear|remove|delete|cancel|start over|khaa?li|hata\w*|nikaa?l\w*)\b/,
   cancel: /\b(?:cancel|stop|radd|rok\w*)\b/,
 };
@@ -42,10 +42,17 @@ export function asksFor(raw: string, what: keyof typeof verbs): boolean {
 }
 
 const more: Record<string, number> = { couple: 2, pair: 2, both: 2, dono: 2, eleven: 11, twelve: 12, dozen: 12, fifteen: 15, twenty: 20 };
-/** How many portions they say. Prices, minutes and places on the table are other numbers. */
+/** How many portions they say. Prices, minutes, hours, houses and places on the table are other numbers. */
 export function countsIn(raw: string): number[] {
-  const text = tidy(raw).replace(/(?<=\d),(?=\d{3}\b)/g, '').replace(/\b\d+\.\d+/g, ' ').replace(/(?:₹|\brs\.?|\binr)\s*[\d,.]+|\b[\d,.]+\s*(?:rs|rupees?|rupaye|min\w*|km|stars?)\b/g, ' ').replace(/(?:\b(?:option|choice|number|no\.?|item|dish|line)\s*#?\s*|#)\d+/g, ' ')
-    // "Kar do" and "do you have" are no two, and neither is "give me the second one" a one.
+  // "From Masala Kitchen 17" is where it comes from, and nobody wants 17 of it. "Something under 200" is a price.
+  const text = tidy(withoutKitchens(raw)).replace(/(?<=\d),(?=\d{3}\b)/g, '')
+    .replace(/\b(?:at |by |around )?\d{1,2}(?::\d\d)?\s*(?:am|pm|baje|bje|o'?clock)\b|\b\d{1,2}:\d\d\b|\b\d+\s*(?:%|percent\b|hours?\b|hrs?\b|ghant\w*)/g, ' ')
+    .replace(/\b(?:spicy?|spice|mirch|level|rated|rating|flat|floor|house|door|room|apartment|block|sector|table|street|lane|gate|tower|phone|pin)(?: (?:level|of|no\.?|number|is))*\s*\d+(?:\.\d+)?/g, ' ')
+    .replace(/\b(?:the|wo|woh|yeh?) \d{2,} (?:one|wal[aei])\b|\b(?:for|at|costs?|costing)\s+(?:[5-9]\d|\d{3,})\b(?!\s*(?:people|persons?|portions?|plates?|servings?))/g, ' ')
+    .replace(/\b\d+\.\d+/g, ' ')
+    .replace(/\b(?:under|below|less than|cheaper than|up ?to|at most|within|over|above|max(?:imum)?(?: of)?|budget(?: of| is)?)\s*(?:₹|rs\.?|inr)?\s*[\d,.]+|\b[\d,.]+\s*(?:ke andar|se kam|se neeche|tak)\b/g, ' ').replace(/(?:₹|\brs\.?|\binr)\s*[\d,.]+|\b[\d,.]+\s*(?:rs|rupees?|rupaye|min\w*|km|stars?)\b/g, ' ').replace(/(?:\b(?:option|choice|number|no\.?|item|dish|line)\s*#?\s*|#)\d+/g, ' ')
+    // "Kar do", "pehla wala do" and "do you have" are no two, and neither is "give me the second one" a one.
+    .replace(/(?<=\S )do(?=(?: (?:please|pls|na|yaar|bhai|ji|abhi))*\s*(?:$|[,.;!?]))/g, ' ')
     .replace(/\bdo (?=you|we|i|they|it|not|the|these|those|this|that|any)\b/g, ' ')
     .replace(/\b(kar|de|daal|dal|hata|bana|laga|dikha|mangwa|manga|badha|ghata|nikaal|nikal|jod|bata|rakh|badal) do\b/g, '$1').replace(/\b(the|this|that|first|second|third|fourth|fifth|sixth|last|which|other|another|\w+(?:est|y)) one\b/g, '$1');
   return [...new Set([...text.matchAll(new RegExp(`\\b${count}\\b`, 'g'))].map(match => numberIn(match[1]!)).concat(text.split(/\W+/).flatMap(word => more[word] ?? [])).filter(n => n > 0))];

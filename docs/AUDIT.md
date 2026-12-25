@@ -470,10 +470,43 @@ The dishes were right in all of these, so the tests of the 327 requests had pass
 - **Cause:** a question about a kitchen only knew the kitchen's own facts, and never looked at its menu.
 - **Fix:** it reads the menu of that kitchen ([look.ts](../src/genie/look.ts), `aboutMenu`). A question about all kitchens with a wish for food in it is a search.
 
+### 64. Seventeen portions from Masala Kitchen 17 (level 1)
+- **Did:** said "swap it for something mild from Masala Kitchen 17", and then "the second one" and "yes".
+- **Saw:** "17 Jeera Rice is on your order. Your order is ₹5,797", and that from another kitchen than the one they had named.
+- **Should see:** one portion, from Masala Kitchen 17.
+- **Cause:** every number in a message that isn't a price or a time counted as portions. A swap also never looked at the kitchen.
+- **Fix:** numbers in the name of a kitchen, hours, addresses, ratings and spice levels are no portions ([change.ts](../src/genie/change.ts), `countsIn`). A swap goes through the same checks as a search. Nothing was ever ordered without a yes to the total.
+
+### 65. A swap with two dishes on the order took nothing away (level 1)
+- **Did:** had two dishes on the order, and said "swap the butter chicken for something mild". Then picked one.
+- **Saw:** three dishes on the order. With two portions of one dish, a swap left only one portion.
+- **Should see:** the new dish in the place of the butter chicken, as many portions as before.
+- **Cause:** while they were choosing, Genie forgot which dish had to go, and how many there were.
+- **Fix:** Genie remembers the line until they have picked ([store.ts](../src/genie/store.ts), `clarify`).
+
+### 66. "₹286, which is ₹0.01 over your limit" (level 2)
+- **Did:** had butter chicken for ₹286 on the order, said "swap it for something cheaper", looked around, and then "place my order".
+- **Saw:** "That would make ₹286, which is ₹0.01 over your limit, so I haven't changed your order."
+- **Should see:** the total, and the question whether to order.
+- **Cause:** "cheaper" became a limit of "under ₹286" for the whole order. "Quicker" did the same with the minutes.
+- **Fix:** the cheapest come first, and there is no limit. When nothing is cheaper than what they have, Genie says so.
+
+### 67. "Add something under 250" could never be added (level 2)
+- **Did:** had a dish for ₹286 on the order, and asked for something else under ₹250.
+- **Saw:** "That would make ₹514, which is ₹265 over your limit." On the page, the bill said that it was over their cap.
+- **Should see:** the dish on the order.
+- **Cause:** every price counted for the whole order.
+- **Fix:** with food on the order already, a price is for the dish they are looking for. A budget is still for everything, and so is a price they set by hand ([controller.ts](../src/genie/controller.ts), `ofOrder`).
+
 ### Smaller ones
 
 | Did | Saw | Now | Level |
 | --- | --- | --- | :-: |
+| Asked "really?" after a question about a label | "Yes, I have just checked again. Here's what fits." | The same question answered again, about the same dish | 2 |
+| Said "the first one" after "Which one do you mean: Butter Chicken, Butter Chicken (Large) or …?" | The first dish on the table took its own place on the order | The first one that Genie has named | 2 |
+| Picked a dish for a swap that was on the order already | "Something went wrong, and I haven't done that." | "Jeera Rice is on your order already. Which other dish would you like?" | 2 |
+| "Butter chicken hata kar kuch sasta do" | The butter chicken was gone, and nothing else happened | A swap: the cheapest dishes, and the pick takes its place | 2 |
+| "Doosra wala do" | Two portions, because "do" also means two | One portion | 2 |
 | Searched for "sweet" with the tools, in a city without sweets | Prawns and fish from Sweet Corner 85 | "No open kitchen in Mumbai has anything sweet right now." | 2 |
 | Left out "nuts allergy" with the tools | "The menu doesn't say which dishes have nuts allergy." | Everything without peanuts and tree nuts | 2 |
 | Asked for "dosa, idli" with the tools | "No open kitchen in Mumbai has idli dosa right now." | Either of them | 2 |

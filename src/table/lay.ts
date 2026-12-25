@@ -5,7 +5,7 @@ import type { SearchOutput } from '../contract.ts';
 import { isOpen, kitchenFacts, mealFacts, nextOpening, type Clock } from '../policy.ts';
 import { stricter, type Principal } from '../profile.ts';
 import type { Why } from '../why.ts';
-import { inOrder, searchArgs, sortOf } from '../wants.ts';
+import { inOrder, inside, searchArgs, sortOf } from '../wants.ts';
 import { asked, plate, type Limits, type Plate, type Topic } from './shapes.ts';
 
 type Match = SearchOutput['matches'][number];
@@ -83,8 +83,10 @@ export async function lay(db: PoolClient, clock: Clock, user: Principal, want: W
   const shopper = stricter(user, asked(limits));
   const input = searchArgs(limits, topic);
   const { found: all, rules } = sift(rows, shopper, input, at);
-  // Nobody can tell which dishes are safe when no label mentions the allergy, so none of them is worth showing.
-  const found = rules.unknown ? [] : all;
+  // Nobody can tell which dishes are safe when no label mentions the allergy, so none of them is worth showing. A price in the topic
+  // is part of what they asked for, and no lid says that a dish costs more.
+  const { total_inr: price = {} } = topic.ranges ?? {};
+  const found = rules.unknown ? [] : all.filter(({ meal }) => inside(meal.total_inr, price));
 
   const sort = sortOf(topic);
   const ordered = inOrder(sort);

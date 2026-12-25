@@ -1,6 +1,7 @@
 import { inName } from '../close.ts';
 import { plainWords } from '../names.ts';
 import { isKitchen, kitchensIn, listed, meaningOf } from '../wants.ts';
+import { which } from './change.ts';
 import { allergiesIn, anyKitchen, eats, termsIn, type Term } from './heard.ts';
 import type { Inquiry } from './look.ts';
 import type { Change, Find, Plan } from './plan.ts';
@@ -48,6 +49,9 @@ const liking = /\b(?:i (?:really )?(?:like|love|prefer|fancy)|looks? (?:good|nic
 
 const aboutEggs = new Set('but and or par lekin egg anda ande eggetarian eggitarian veg vegetarian meat nonveg non chicken fish maas eat have take allow include also only khata khati khate hoon hu hun hai hain chalta'.split(' '));
 const small = new Set('fine okay works ok great cool budget price cap limit money matter hurry rush wait chinta tension fikar baat bar problem issue anytime chalega chalegi karo se try guys mate thanks thank'.split(' '));
+
+/** Words around the name of a dish that they choose. */
+const picking = new Set('the one ones please pls ok okay yes add take get give me i want would like will have go with for that this it size portion dish wala wali wale waala karo kar do de dena haan'.split(' '));
 
 /** What they want, if there's no doubt about it. */
 export function sureOf(raw: string, offered: boolean): Sure | null {
@@ -188,6 +192,12 @@ export function certainly(raw: string, previous: State, rules: { affirmative: bo
     if (order && !second) return { by: 'order', id: order.id };
     // "Do you mean this one?" That is still no yes to cancelling it.
     if (pending.orders.length === 1 && willing.test(text)) return { by: 'order', id: pending.orders[0]!.id };
+  }
+  // "Which one do you mean: Butter Chicken, or Butter Chicken (Large)?" – "The large one."
+  const among = pending?.kind === 'clarify' ? pending.among?.flatMap(id => previous.choices?.find(dish => dish.dish_id === id) ?? []) : undefined;
+  if (among?.length && which(text, among).one) {
+    const said = new Set(among.flatMap(dish => plainWords(dish.dish_name).split(' ')));
+    if (plainWords(text).split(' ').every(word => said.has(word) || picking.has(word))) return { by: 'sure', sure: { does: 'choose' } };
   }
   if (rules.clear) return { by: 'forget' };
   const offer = pending && ['widen', 'instead', 'add', 'switch'].includes(pending.kind);

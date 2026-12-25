@@ -18,7 +18,8 @@ export type Pending = { kind: 'approve' | 'extra'; quote: Result<'preview_order'
   | { kind: 'lift'; labels: string[] }
   | { kind: 'save'; labels: string[] }
   | { kind: 'cheaper'; quantity: number } | { kind: 'cancel'; order: string }
-  | { kind: 'clarify'; replace: boolean; quantity?: number }
+  /** Genie waits for the name of a dish: to add it, or to put it in the place of a line on the bill. `among` has the ones it has just named, in that order. */
+  | { kind: 'clarify'; replace: boolean; quantity?: number; line?: string; among?: string[] }
   /** Genie has asked which of several orders to cancel. Every order is a button with exactly this label. */
   | { kind: 'which'; orders: { id: string; label: string }[] }
   /** Genie has asked which dish a question is about. */
@@ -47,10 +48,14 @@ export type State = {
   allergic?: boolean;
   /** They have added a dish for the wish on the table. How spicy that wish was doesn't count for the rest of the order. */
   met?: boolean;
+  /** The price in the search is for the dish they are looking for, and not for everything on their order. */
+  each?: boolean;
   /** The name of the kitchen whose menu is on the table. */
   kitchen?: string;
   /** What the last message was, as far as the screens show something else for it. */
   turned?: 'fresh' | 'more' | 'orders';
+  /** Their last question and what it was about, until the next message. "Really?" asks it again. */
+  asked?: { question: Inquiry; text: string; open?: string; focus?: string };
   /** What they also asked for in their last message, in their own words. It waits as a button. */
   rest?: string;
   dialogue?: [string,string][];

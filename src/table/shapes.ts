@@ -34,8 +34,12 @@ export const plate = (d: Meal) => ({
 const diets = { any: 'nonveg', eggetarian: 'eggetarian', vegetarian: 'veg', jain: 'jain' } as const;
 export const asked = (l: Pick<Limits, 'diet' | 'avoid'>): Ask => ({ diet: diets[l.diet], allergens: l.avoid });
 /** What Genie has in mind after its last search. */
-export function fromState({ filters = {}, parts, eggOnly }: Pick<State, 'filters' | 'parts' | 'eggOnly'>): { limits: Limits; topic: Topic } {
-  const { limits, topic: { with_any, ...rest } } = onScreen(filters, eggOnly);
+export function fromState({ filters: search = {}, parts, eggOnly, each, choices }: Pick<State, 'filters' | 'parts' | 'eggOnly' | 'each' | 'choices'>): { limits: Limits; topic: Topic } {
+  // On the screen a price limit counts for the whole order. A price for one more dish is a part of what they are looking for.
+  const { max_price_inr: at_most, under_inr: under, ...others } = search;
+  const own = each && choices?.length && !search.restaurant_id && (at_most ?? under) !== undefined;
+  const { limits, topic: { with_any, ...found } } = onScreen(own ? others : search, eggOnly);
+  const rest = own ? { ...found, ranges: { ...found.ranges, total_inr: { ...found.ranges?.total_inr, ...(at_most !== undefined && { at_most }), ...(under !== undefined && { under }) } } } : found;
   return { limits, topic: parts ? { ...rest, parts } : { ...rest, ...(with_any && { with_any }) } };
 }
 

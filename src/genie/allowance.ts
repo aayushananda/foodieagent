@@ -1,4 +1,4 @@
-import { appendFileSync, closeSync, existsSync, mkdirSync, openSync, readFileSync, unlinkSync } from 'node:fs';
+import { appendFileSync, closeSync, existsSync, fstatSync, mkdirSync, openSync, readSync, unlinkSync } from 'node:fs';
 import { randomUUID } from 'node:crypto';
 import { z } from 'zod';
 import settings from './settings.json' with { type: 'json' };
@@ -40,9 +40,23 @@ export function limitsFor(route: Route, env: NodeJS.ProcessEnv): Limits | undefi
   if (Object.values(limits).every(Number.isSafeInteger)) return limits;
 }
 
+const nothing = { size: 0, end: Buffer.alloc(0), rows: [] as Entry[] };
+let known = nothing;
+/** Every line of the ledger. Each request looks at it twice, so only what is new since the last time is read. */
 export function attempts(): Entry[] {
   if (!existsSync(ledger)) return [];
-  return readFileSync(ledger,'utf8').trim().split('\n').map(line => entry.parse(JSON.parse(line)));
+  const fd = openSync(ledger, 'r');
+  try {
+    const { size } = fstatSync(fd);
+    const from = (place: number) => { const bytes = Buffer.alloc(Math.max(0, size - place)); readSync(fd, bytes, 0, bytes.length, place); return bytes; };
+    let bytes = from(known.size - known.end.length);
+    // The last line has an ID that no other line has. If it is still in its place, everything in front of it is as well.
+    if (!known.size || !bytes.subarray(0, known.end.length).equals(known.end)) [known, bytes] = [nothing, from(0)];
+    const added = bytes.subarray(known.end.length).toString('utf8').trim();
+    const rows = added ? added.split('\n').map(line => entry.parse(JSON.parse(line))) : [];
+    known = { size, end: Buffer.from(bytes.subarray(-200)), rows: known.rows.concat(rows) };
+    return known.rows;
+  } finally { closeSync(fd); }
 }
 // Fail closed on concurrent writers, incomplete records or an interrupted lock.
 // No lock is held across inference. A missing response never refunds a reservation.

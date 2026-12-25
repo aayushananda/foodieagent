@@ -17,6 +17,12 @@ test('a selected route uses only its matching key and a supported model', () => 
   assert.match(serverConfig({ LLM_PROVIDER: 'groq' }, file).provider.label, /gpt-oss-120b/);
 });
 
+test('a long ledger is read once, and after that only what is new in it', async t => {
+  const cwd = await mkdtemp('.local/ledger-');
+  t.after(() => rm(cwd, { recursive: true, force: true }));
+  assert.equal(execFileSync(process.execPath, [resolve('test/ledger-child.ts')], { cwd, env: {}, encoding: 'utf8' }), 'fine\n');
+});
+
 test('offline reservation ledger counts dropped attempts across restarts and caps each model at 20', async t => {
   const cwd = await mkdtemp('.local/allowance-');
   t.after(() => rm(cwd, { recursive: true, force: true }));

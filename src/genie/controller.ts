@@ -1019,7 +1019,10 @@ export class Controller {
           const wish: Asked = { ...now(), parts: undefined, search: present({ ...filters, ...best }) };
           return show(!next.parts && await finds(wish) ? wish : together({ search: best, free: [] }, avoid(), next.kept));
         }
-        case 'whose': next.choices = choices; return pick('Which kitchen do you mean? You can say its name.', 'Kaunsa kitchen? Uska naam batayein.');
+        case 'whose':
+          next.choices = choices;
+          if (certain.question) next.pending = { kind: 'about', question: certain.question };
+          return pick('Which kitchen do you mean? You can say its name.', 'Kaunsa kitchen? Uska naam batayein.');
         case 'sorry': {
           next.choices = choices;
           const own = ownPart(filters, next.kept);

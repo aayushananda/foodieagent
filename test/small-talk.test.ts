@@ -154,6 +154,15 @@ test('a kitchen is known without its number, and "a chinese restaurant" is a wis
     assert.deepEqual(answer.topic, topic, text);
     assert.ok(answer.table!.dishes.length, text);
   }
+  // Nothing is on the table and nothing on the order, so "they" could be any kitchen. Its name is the answer to the question.
+  const { say: alone } = await talk(t, { provider: disabled, profile: { city: 'Mumbai' } });
+  assert.equal((await alone('when do they close?')).says, 'Which kitchen do you mean? You can say its name.');
+  assert.match((await alone('Dosa Express')).says, /^Dosa Express 2 is open now, until 11:00 pm\.$/);
+  // Whoever says something else is no longer asking.
+  for (const [text, says] of [['never mind', /^Okay, nothing has changed\.$/], ['biryani', /^Here's what fits\./]] as const) {
+    await alone('is it a good place?');
+    assert.match((await alone(text)).says, says, text);
+  }
   assert.match((await say('Paradise Restaurant')).says, /^There's no kitchen called Paradise Restaurant in Mumbai\./);
   assert.match((await say('deliver to my house')).says, /^Your address is in your details\./);
 });

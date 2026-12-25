@@ -11,7 +11,7 @@ import type { Gateway } from './client.ts';
 import { binding } from './intent.ts';
 import { about, active, track, type Receipt } from './orders.ts';
 import { numbers, type About, type Look, type NumberName } from './plan.ts';
-import { asksInside, dishName, dishWords, it, placesIn, pointedAt, tidy } from './read.ts';
+import { asksInside, dishName, dishWords, it, ofKitchen, placesIn, pointedAt, tidy } from './read.ts';
 import type { Choice, State } from './store.ts';
 
 // Answers to questions. They come from the menu, the labels, the bill and the orders, and never from a model: it only says what
@@ -278,6 +278,7 @@ export async function look(api: Gateway, asked: Inquiry, text: string, at: Askin
     if (rows.length) return { says: answer(q, rows, at).says, ...times(q, rows) };
     return says(`No kitchen in ${user.city} has ${words}, so I can't read its label.`, `${user.city} mein kisi kitchen mein ${words} nahi hai, isliye label nahi dekh sakta.`);
   }
+  if (ofKitchen(q) && !choices.length && !cart.lines.length) return { waits: true, says: pick('Which kitchen do you mean? You can say its name.', 'Kaunsa kitchen? Uska naam batayein.') };
   return { waits: true, says: choices.length || cart.lines.length ? pick('Which dish do you mean?', 'Kaunsi dish?') : pick('Which dish do you mean? Tell me its name.', 'Kaunsi dish? Naam batao.') };
 }
 

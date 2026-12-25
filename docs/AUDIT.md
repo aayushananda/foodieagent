@@ -673,3 +673,5 @@ The dishes were right in all of these, so the tests of the 327 requests had pass
 | Typed "chinese restaurant" or "veg restaurant" | "There's no kitchen called Chinese Restaurant in Mumbai." | Chinese food, or vegetarian food | 2 |
 | Typed "vada pav free of dairy" | "Did you mean without vada pav or vada pav?" | Vada pav without dairy | 2 |
 | Asked the tools for something "around 300", and Genie for the same | ₹240 to ₹360 from the tools, up to ₹300 from Genie | Up to ₹300 from both | 2 |
+| "When do they close?" with nothing on the table, and then "Dosa Express" | The menu of Dosa Express 2 | "Dosa Express 2 is open now, until 11:00 pm." The question waits for the name. "Is it a good place?" asks which kitchen, and not which dish | 2 |
+| Said "haan cancel kar do" when Genie asked whether to cancel an order | The same question again, while the minute for cancelling ran out | The order is cancelled, as with "yes, cancel it". It counts for nothing else | 2 |

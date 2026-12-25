@@ -340,6 +340,8 @@ export function pointedAt<T extends Named>(raw: string, { choices, lines, open, 
   return { dishes: [], by: 'unknown' };
 }
 
+/** Hours, distance and so on belong to the kitchen, whatever it cooks. */
+export const ofKitchen = ({ about }: Pick<Inquiry, 'about'>) => about.length > 0 && about.every(topic => ['hours', 'km', 'kitchen_rating', 'price_band'].includes(topic));
 /** Only the name or the place of a dish, as an answer to "Which dish do you mean?". */
 export const onlyPoints = (raw: string) => {
   const text = tidy(raw).replace(/[.!]+$/, '');

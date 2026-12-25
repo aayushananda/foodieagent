@@ -25,6 +25,11 @@ test('an allergy with a slip in it still counts, and a yes with one does not', (
   const quote = { confirmation_id: 'c', total_inr: 200 };
   assert.ok(policy('yes', { kind: 'approve', quote }).approved);
   for (const text of ['yess', 'yws', 'confrm', 'plac it', 'cancl', 'yes pls add one']) assert.equal(policy(text, { kind: 'approve', quote }).approved, undefined, text);
+  // A yes that names what Genie has asked about. It counts for that and for nothing else.
+  for (const text of ['yes, cancel it', 'haan cancel kar do', 'Haan, cancel karo', 'haan, order cancel kar do']) {
+    assert.deepEqual([policy(text, { kind: 'cancel', order: 'o' }).approved?.name, policy(text, { kind: 'approve', quote }).approved], ['cancel_order', undefined], text);
+  }
+  for (const text of ['haan, cancel mat karo', 'haan cancel kar do?', 'cancel kar do', 'haan lekin abhi cancel nahi karna', 'haan canel kar do', 'haan, order kar do cancel mat karo']) assert.equal(policy(text, { kind: 'cancel', order: 'o' }).approved, undefined, text);
 });
 
 test('Genie answers in the language they write in, and keeps to it for a name', () => {

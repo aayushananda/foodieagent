@@ -6,8 +6,8 @@ import { which } from './change.ts';
 import { allergiesIn, anyKitchen, eats, termsIn, type Term } from './heard.ts';
 import type { Inquiry } from './look.ts';
 import type { Change, Find, Plan } from './plan.ts';
-import { dishWords, hasSpareNumber, it, labelsIn, numberIn, onlyPoints, placesIn, questionIn, tidy, count } from './read.ts';
-import { someKitchen, tooMuch, topicOf, unhappy, whyShut, whySo, type Topic } from './service.ts';
+import { dishWords, hasSpareNumber, it, labelsIn, numberIn, ofKitchen, onlyPoints, placesIn, questionIn, tidy, count } from './read.ts';
+import { someKitchen, tooMuch, topicOf, unhappy, whyShut, whySo, withTheirName, type Topic } from './service.ts';
 import type { Option, State } from './store.ts';
 
 // What needs no model: buttons, exact commands, the name of a dish or a kitchen, an allergy, and any question about a label.
@@ -113,7 +113,7 @@ export type Certain =
   /** "Surprise me": the best rated of what they are looking at. */
   | { by: 'best' }
   /** "What else do they have?", and nobody knows who they are. */
-  | { by: 'whose' }
+  | { by: 'whose'; question?: Inquiry }
   /** "That's not what I asked for." */
   | { by: 'sorry' }
   /** The order that Genie has asked about, out of several. */
@@ -209,6 +209,14 @@ const kitchenOnly = (text: string) => {
     !/^(?:this|that|same|another|any|other|different|which|every|all|first|second|my|a|no|not|kisi|koi) /.test(name) ? name : null;
 };
 
+/** The question they had to say more about, now that they have. Null when they talk about something else. */
+function answered(question: Inquiry, raw: string, { choices = [] }: State): Inquiry | null {
+  if (!ofKitchen(question)) return onlyPoints(raw) ? question : null;
+  const text = tidy(raw).replace(/[.!]+$/, '');
+  const kitchen = kitchenOnly(text);
+  return kitchen ? { ...question, at: [kitchen] } : choices.length && placesIn(text, 6).length && onlyPoints(raw) ? question : null;
+}
+
 type Around = {
   /** There is no model to ask. */
   alone?: boolean;
@@ -249,7 +257,12 @@ export function certainly(raw: string, previous: State, rules: { affirmative: bo
   const total = text.replace(/[?.! ]+$/, '');
   if (contents.test(total)) return plan({ do: 'look', at: ['bill'], about: ['total'], test: null, sort: null });
   const offer = pending && ['widen', 'instead', 'add', 'switch'].includes(pending.kind);
-  const question = questionIn(raw) ?? (pending?.kind === 'about' && onlyPoints(raw) ? pending.question : null);
+  if (someKitchen(raw)) {
+    // Once they say its name, that is enough for an answer.
+    const asked = questionIn(withTheirName(raw, 'Dosa Point 1'));
+    return { by: 'whose', ...(asked && ofKitchen(asked) && { question: { ...asked, at: [] } }) };
+  }
+  const question = questionIn(raw) ?? (pending?.kind === 'about' && !wantsNo.test(text) ? answered(pending.question, raw, previous) : null);
   // Only a model can tell what "4 or more" is about. Without one, the facts are still an answer, but a test that leaves out the four is a wrong one.
   const loose = question && !question.about.includes('label') && hasSpareNumber(raw, question);
   // "What is the cheapest without dairy?" is more than a question about a label. To compare two labels is to read both.
@@ -286,7 +299,6 @@ export function certainly(raw: string, previous: State, rules: { affirmative: bo
   if (help.test(command)) return plan({ do: 'talk', about: 'help' });
   if (thanks.test(command)) return plan({ do: 'talk', about: 'thanks' });
 
-  if (someKitchen(raw)) return { by: 'whose' };
   const [first, ...others] = termsIn(raw);
   if (first?.meaning?.is === 'allergen' && !others.length && first.wants === null && plainWords(text) === first.said) {
     return open ? { by: 'question', question: { at: [], about: ['label'], test: { with_any: first.meaning.labels }, sort: null } } : { by: 'word', term: first };

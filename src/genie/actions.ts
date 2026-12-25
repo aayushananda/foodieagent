@@ -23,7 +23,7 @@ export function actionPolicy(raw: string, previous: State, says = raw) {
   const yes = /^(?:yes|yes please|haan|han|ji haan|haan ji)$/.test(text);
   const place = /^(?:yes,? (?:please )?place (?:it|that order|the order)|haan,? (?:order )?(?:place |confirm )?kar do)$/.test(text);
   const reconfirm = text === 'confirm' && pending?.kind === 'extra';
-  const cancel = /^yes,? cancel (?:it|the order)$/.test(text);
+  const cancel = /^(?:yes,? cancel (?:it|the order)|(?:haan|han),? (?:order )?cancel (?:kar do|kardo|karo))$/.test(text);
   const search = /^yes,? search$/.test(text);
   const save = /^(?:yes,? )?(?:save|save it|save (?:it |this )?to (?:my )?profile|profile mein save kar do)$/.test(text);
   let approved: Write | undefined;

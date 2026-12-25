@@ -4,7 +4,7 @@ import type { Step } from '../types.ts';
 export const TOOLS = {
   search_restaurants: { busy: 'Looking through the kitchens', done: 'Looked for dishes', icon: 'look' },
   get_menu: { busy: 'Reading the menu', done: 'Read the menu', icon: 'look' },
-  add_to_cart: { busy: 'Adding it to your order', done: 'Put it in your order', icon: 'bag' },
+  add_to_cart: { busy: 'Changing it', done: 'Changed your order', icon: 'bag' },
   view_cart: { busy: 'Checking your order', done: 'Checked your order', icon: 'bag' },
   preview_order: { busy: 'Working out the total', done: 'Worked out the total', icon: 'hold' },
   place_order: { busy: 'Placing your order', done: 'Placed your order, after your yes', icon: 'check' },

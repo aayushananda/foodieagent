@@ -130,6 +130,8 @@ test('each tool becomes one line in plain words, and a look that was repeated is
     'preview_order: ₹544, arrives ' + basket.arrives, 'place_order: nothing was ordered',
   ]);
   assert.equal(turn.steps.at(-1)!.icon, 'fail');
+  // The same step takes a dish off, so it can't say that anything was put in.
+  assert.equal(turn.steps[3]!.title, 'Changed your order');
 });
 
 test('the bill names the first dish that has to go, and says why', () => {

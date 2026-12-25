@@ -21,7 +21,7 @@ This is the log of the audit that began on 24 December 2026. It lists every bug 
 
 "Before" is the version of 24 December, before the audit (`2fd37a7`).
 
-The log below has 256 bugs: 25 of level 1, 205 of level 2 and 26 of level 3. All of them are fixed. Entries 80 to 145 come from the runs with the real model, from tests with a model that makes mistakes, and from typing every part of every dish's name. Entry 119 is a bug that the work of 25 December brought in itself.
+The log below has 257 bugs: 25 of level 1, 205 of level 2 and 27 of level 3. All of them are fixed. Entries 80 to 145 come from the runs with the real model, from tests with a model that makes mistakes, and from typing every part of every dish's name. Entry 119 is a bug that the work of 25 December brought in itself.
 
 ### What is left
 
@@ -1067,6 +1067,7 @@ The dishes were right in all of these, so the tests of the 327 requests had pass
 | Asked "really?" or "sure?" after a question about a label | "Yes, I have just checked again. Here's what fits." | The same question answered again, about the same dish | 2 |
 | "Pehla wala do plate" with nothing on the order yet | "Aapka order khaali hai. Kya khana hai?" | Two portions of the first dish on the table | 2 |
 | "Dairy dijiye", "main dosa khaunga" | An answer in English | Hinglish | 3 |
+| Took a dish off, and looked at the steps | "Put it in your order: no Idli Sambar" | "Changed your order: no Idli Sambar" | 3 |
 | Added two portions | "2 Kadai Paneer (Special) is on your order." | "2 Kadai Paneer (Special) are on your order." | 3 |
 | Said "the first one" after "Which one do you mean: Butter Chicken, Butter Chicken (Large) or …?" | The first dish on the table took its own place on the order | The first one that Genie has named | 2 |
 | Picked a dish for a swap that was on the order already | "Something went wrong, and I haven't done that." | "Jeera Rice is on your order already. Which other dish would you like?" | 2 |

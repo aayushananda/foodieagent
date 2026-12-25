@@ -5,7 +5,7 @@ import { type SearchInput, type SearchOutput } from './contract.ts';
 import { Problem } from './errors.ts';
 import { closeTo, isDish } from './close.ts';
 import { goesBy } from './names.ts';
-import { isOpen, kitchenFacts, listedAllergens, mealFacts, nextOpening, openAt, policy, type Clock } from './policy.ts';
+import { isOpen, kitchenFacts, listedAllergens, mealFacts, nextOpening, openAt, policy, timeOf, type Clock } from './policy.ts';
 import { normalizeAllergens, type Principal } from './profile.ts';
 import { normalize } from './units.ts';
 import { noWord, unsaid } from './silent.ts';
@@ -96,8 +96,6 @@ export function sift(rows: Row[], user: Principal, input: SearchInput, now: Date
   return { search, rules, found, later: [...later], silent };
 }
 
-const clockTime = new Intl.DateTimeFormat('en-IN', { hour: 'numeric', minute: '2-digit', hour12: true, timeZone: 'Asia/Kolkata' });
-export const timeOf = (at: Date) => clockTime.format(at);
 
 /** The limits of the profile and of this search together, for the words. */
 function within(account: Principal, input: SearchInput): Within {
@@ -195,13 +193,14 @@ export function qualify(rows: Row[], user: Principal, input: SearchInput, now: D
 
 /** The same for programs, which need the numbers and the names of the limits as well as the words. */
 function publicReason({ code, says, why, opens, instead, silent }: Nothing, found: Found[], user: Principal, input: SearchInput): NonNullable<SearchOutput['nothing_fits']> {
-  const { price } = within(user, settled(input));
+  const { price, under } = within(user, settled(input));
   const cap = (user.budget_paise ?? Infinity) / 100;
   const { ranges: { total_inr, eta_minutes } = {} } = input;
   const inTheWay = (kind: Kind): string[] => {
     const both = (saved: boolean, asked: string[]) => [...(saved ? ['profile ' + { price: 'budget', avoid: 'allergens', diet: 'diet', minutes: '' }[kind]] : []), ...asked];
     switch (kind) {
-      case 'price': return both(cap === price, [...(['max_price_inr', 'under_inr'] as const).filter(name => input[name] === price),
+      // "Under 184" is in the way of a dish for 184, and "up to 184" isn't.
+      case 'price': return both(!under && cap === price, [...(['max_price_inr', 'under_inr'] as const).filter(name => input[name] === price && (!under || name === 'under_inr')),
         ...(total_inr && [total_inr.at_most, total_inr.under].includes(price!) ? ['ranges.total_inr'] : [])]);
       case 'minutes': return [...(input.max_eta_minutes !== undefined ? ['max_eta_minutes'] : []), ...(eta_minutes ? ['ranges.eta_minutes'] : [])];
       case 'avoid': return both(!why!.labels.length || why!.labels.some(label => user.allergens.map(spoken).includes(label)),
@@ -240,7 +239,7 @@ export async function menu(db: PoolClient, clock: Clock, user: Principal, restau
     SELECT row_to_json(r) AS r, row_to_json(d) AS d FROM restaurants r
     JOIN dishes d ON d.restaurant_id=r.id WHERE r.id=$1 ORDER BY d.id`, [restaurantId]);
   const r = rows[0]?.r;
-  if (!r) throw new Problem('RESTAURANT_NOT_FOUND', 'Unknown restaurant.', 404);
+  if (!r) throw new Problem('RESTAURANT_NOT_FOUND', 'No kitchen has this ID. Search again to get one.', 404);
   const now = await clock(db);
   const rules = policy(user);
   const kitchen = kitchenFacts(r, user, now);

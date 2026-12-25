@@ -24,7 +24,10 @@ export class Commerce {
     const definition = tools[name];
     const parse = <T>(schema: z.ZodType<T>) => {
       const parsed = schema.safeParse(input);
-      if (!parsed.success) throw new Problem('INVALID_INPUT', 'Check the tool input schema.', 400);
+      if (!parsed.success) {
+        const [first] = parsed.error.issues;
+        throw new Problem('INVALID_INPUT', [first!.path.join('.'), first!.message].filter(Boolean).join(': '), 400);
+      }
       return parsed.data;
     };
     const outcome = await transaction(this.db, async db => {
@@ -67,7 +70,7 @@ export class Commerce {
       const value = await run();
       if (value instanceof Problem) return value;
       const result = definition.outputSchema.safeParse(value);
-      if (!result.success) throw new Problem('INVALID_RESULT', 'Could not verify the result.', 500);
+      if (!result.success) throw new Problem('INVALID_RESULT', 'Something went wrong. Nothing has changed.', 500);
       return result.data;
     });
     if (outcome instanceof Problem) throw outcome;

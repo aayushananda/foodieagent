@@ -7,6 +7,8 @@ import { UNLISTED } from './wants.ts';
 
 export type Clock = (db: PoolClient) => Promise<Date>;
 export const databaseClock: Clock = async db => (await db.query('SELECT clock_timestamp() AS now')).rows[0].now;
+const clockTime = new Intl.DateTimeFormat('en-IN', { hour: 'numeric', minute: '2-digit', hour12: true, timeZone: 'Asia/Kolkata' });
+export const timeOf = (at: Date) => clockTime.format(at);
 const indiaTime = new Intl.DateTimeFormat('en-GB', {
   timeZone: 'Asia/Kolkata', hourCycle: 'h23', hour: '2-digit', minute: '2-digit',
 });

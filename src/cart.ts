@@ -7,6 +7,7 @@ import type { Cart, Constraints, Edit } from './contract.ts';
 import { Problem } from './errors.ts';
 import { distanceKm, eta, highValue, mealFacts, policy, type Clock } from './policy.ts';
 import type { Principal } from './profile.ts';
+import { whyRefused } from './refused.ts';
 
 type Line = { line_id: string; dish_id: string; quantity: number };
 type Basket = { cart_id: string; revision: number; lines: Line[] };
@@ -29,7 +30,7 @@ export async function evaluate(db: PoolClient, clock: Clock, user: Principal, ba
   const now = await clock(db);
   const restaurant = rows[0]?.r;
   if (rows.some(row => row.r.id !== restaurant?.id)) {
-    throw new Problem('MULTIPLE_RESTAURANTS', 'Confirm a kitchen switch or remove the other items.');
+    throw new Problem('MULTIPLE_RESTAURANTS', 'One order comes from one kitchen, and these dishes come from two. Leave one of them out.');
   }
   const km = restaurant ? distanceKm(restaurant, user) : 0;
   const rules = policy(user, constraints);
@@ -39,7 +40,7 @@ export async function evaluate(db: PoolClient, clock: Clock, user: Principal, ba
   let prep = 0;
   const lines = basket.lines.map(line => {
     const dish = catalog.get(line.dish_id);
-    if (!dish) throw new Problem('DISH_NOT_FOUND', 'Unknown dish ID.', 404);
+    if (!dish) throw new Problem('DISH_NOT_FOUND', 'No dish has this ID. Search again to get one that is on the menu.', 404);
     issues.push(...rules.dish(dish));
     total += dish.price_paise * line.quantity;
     prep = Math.max(prep, dish.prep_minutes);
@@ -55,14 +56,16 @@ export async function evaluate(db: PoolClient, clock: Clock, user: Principal, ba
     requires_extra_confirmation: highValue(total),
   };
   const conflicts = [...new Set(rows.flatMap(({ d }) => rules.conflicts(d)))];
-  return { cart, now, cap: rules.cap, conflicts };
+  const says = () => whyRefused({ cart, user, constraints, kitchen: restaurant, dishes: rows.map(row => row.d), now });
+  return { cart, now, cap: rules.cap, conflicts, says };
 }
 
-export function requireEligible({ cart, cap, conflicts }: Awaited<ReturnType<typeof evaluate>>, explain = false) {
-  if (!cart.lines.length) throw new Problem('EMPTY_CART', 'Add a dish first.');
+/** `still` is how things stand when the answer is no. */
+export function requireEligible({ cart, cap, conflicts, says }: Awaited<ReturnType<typeof evaluate>>, explain = false, still = 'Nothing was ordered.') {
+  if (!cart.lines.length) throw new Problem('EMPTY_CART', 'The order is empty. Add a dish first.');
   const issue = cart.issues[0];
   if (issue) {
-    throw new Problem(issue, 'Basket does not qualify. No changes committed.', 409, {
+    throw new Problem(issue, says() + ' ' + still, 409, {
       ...(explain && conflicts.length && { conflicting_allergens: conflicts }),
       issues: cart.issues, total_inr: cart.total_inr, cap_inr: Number.isFinite(cap) ? cap / 100 : null,
       requires_extra_confirmation: cart.requires_extra_confirmation,
@@ -72,7 +75,7 @@ export function requireEligible({ cart, cap, conflicts }: Awaited<ReturnType<typ
 
 function propose(lines: Line[], input: Edit): Line[] {
   const op = input.operation ?? 'add';
-  const invalid = () => new Problem('INVALID_EDIT', 'Check dish_id, line_id and quantity for the operation.', 400);
+  const invalid = () => new Problem('INVALID_EDIT', 'To add a dish, send its dish_id. To set, remove or replace one, send its line_id. A quantity goes from 1 to 99.', 400);
   if (op === 'add') {
     if (!input.dish_id || input.line_id) throw invalid();
     const match = lines.find(line => line.dish_id === input.dish_id);
@@ -81,7 +84,7 @@ function propose(lines: Line[], input: Edit): Line[] {
   } else {
     if (!input.line_id) throw invalid();
     const line = lines.find(item => item.line_id === input.line_id);
-    if (!line) throw new Problem('LINE_NOT_FOUND', 'No such line in this cart.', 404);
+    if (!line) throw new Problem('LINE_NOT_FOUND', "That line isn't in the order any more. Call view_cart to see what is.", 404);
     if (op === 'remove') {
       if (input.quantity || input.dish_id || input.switch_restaurant) throw invalid();
       return lines.filter(item => item !== line);
@@ -92,7 +95,7 @@ function propose(lines: Line[], input: Edit): Line[] {
     } else {
       if (!input.dish_id) throw invalid();
       if (lines.some(item => item !== line && item.dish_id === input.dish_id)) {
-        throw new Problem('DUPLICATE_LINE', 'That dish is already in the basket.');
+        throw new Problem('DUPLICATE_LINE', 'That dish is already in the order. Set its quantity instead.');
       }
       line.dish_id = input.dish_id;
       line.quantity = input.quantity ?? line.quantity;
@@ -105,7 +108,7 @@ function propose(lines: Line[], input: Edit): Line[] {
 /** Refuses a dish that isn't as spicy or as mild as they asked Genie for. */
 export function checkSpice(lines: { dish_id: string; spice_level: number }[], { spice }: Guard) {
   if (spice && lines.some(line => (spice.dishes?.includes(line.dish_id) ?? true) && (line.spice_level < (spice.at_least ?? 0) || line.spice_level > (spice.at_most ?? 5)))) {
-    throw new Problem('SPICE_CONFLICT', 'Spice level outside request.');
+    throw new Problem('SPICE_CONFLICT', 'That dish is spicier or milder than they asked for.');
   }
 }
 
@@ -115,7 +118,7 @@ export async function editBasket(db: PoolClient, clock: Clock, user: Principal, 
       'SELECT request,result FROM cart_edits WHERE owner=$1 AND operation_id=$2', [user.id, input.operation_id]);
     if (saved) {
       if (!isDeepStrictEqual(saved.request, input)) {
-        throw new Problem('OPERATION_CONFLICT', 'Use a new operation_id for a different edit.');
+        throw new Problem('OPERATION_CONFLICT', 'This operation_id was used for another change. Send a new one.');
       }
       return saved.result as Cart;
     }
@@ -123,7 +126,7 @@ export async function editBasket(db: PoolClient, clock: Clock, user: Principal, 
   const previous = await readBasket(db, user.id);
   if ((input.cart_id && input.cart_id !== previous.cart_id) ||
       (input.expected_revision !== undefined && input.expected_revision !== previous.revision)) {
-    throw new Problem('STALE_CART', 'Read your cart again before editing.');
+    throw new Problem('STALE_CART', 'The order has changed in the meantime. Call view_cart, then decide again.');
   }
   let next = previous.lines.map(line => ({ ...line }));
   // Even replacing the last line with a different kitchen requires permission.
@@ -133,12 +136,12 @@ export async function editBasket(db: PoolClient, clock: Clock, user: Principal, 
       FROM dishes current, dishes target WHERE current.id=$1 AND target.id=$2`,
     [previous.lines[0].dish_id, input.dish_id]);
     if (pair?.changes) {
-      if (!input.switch_restaurant) throw new Problem('MULTIPLE_RESTAURANTS', 'Confirm clearing the current kitchen first.');
+      if (!input.switch_restaurant) throw new Problem('MULTIPLE_RESTAURANTS', 'One order comes from one kitchen, and this dish is from another one. Ask the customer first. If they want to empty the order, send switch_restaurant: true.');
       next = input.operation === 'replace' ? next.filter(line => line.line_id === input.line_id) : [];
     }
   }
   if (input.additional_items && (input.operation === 'set' || input.operation === 'remove')) {
-    throw new Problem('INVALID_EDIT', 'Only add and replace support additional items.', 400);
+    throw new Problem('INVALID_EDIT', 'additional_items only goes with add or replace.', 400);
   }
   next = propose(next, input);
   for (const item of input.additional_items ?? []) next = propose(next, item);
@@ -148,7 +151,7 @@ export async function editBasket(db: PoolClient, clock: Clock, user: Principal, 
   const before = previous.lines.find(line => line.line_id === input.line_id);
   const lower = guard.direct && input.operation === 'set' && !!before && input.quantity! < before.quantity;
   if (input.operation !== 'remove' && !lower) {
-    requireEligible(state, !!guard.bound || guard.direct);
+    requireEligible(state, !!guard.bound || guard.direct, "The order hasn't changed.");
     checkSpice(state.cart.lines, guard);
   }
   const { cart } = state;

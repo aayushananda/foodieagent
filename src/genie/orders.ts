@@ -1,4 +1,4 @@
-import { timeOf } from '../browse.ts';
+import { timeOf } from '../policy.ts';
 import type { Cart } from '../contract.ts';
 import { plainWords, kindOf } from '../names.ts';
 import { join, short } from '../why.ts';

@@ -26,7 +26,7 @@ export function mcpEndpoint(commerce: Commerce) {
             return response(await commerce.execute(name, owner, input, typeof grant === 'string' ? grant : undefined));
           } catch (error) {
             if (error instanceof Problem) return response(error.body(), true);
-            return response({ code: 'SERVICE_UNAVAILABLE', message: 'Check state before retrying.' }, true);
+            return response({ code: 'SERVICE_UNAVAILABLE', message: 'Something went wrong. Call view_cart or track_order to see where things stand before you try again.' }, true);
           }
         });
     }

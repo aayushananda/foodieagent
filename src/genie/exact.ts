@@ -212,7 +212,8 @@ export function certainly(raw: string, previous: State, rules: { affirmative: bo
   if (wantsNo.test(text)) return { by: 'no' };
   const command = text.replace(/\?$/, '').replace(/,/g, '').replace(/^(?:please|pls|ok|okay) |(?: please| pls| now| abhi| again)$/g, '');
   if (fresh.test(command)) return { by: 'fresh' };
-  if (doubtful.test(command)) return { by: 'doubt' };
+  // "Sure" is a yes, and "sure?" is the opposite.
+  if (doubtful.test(command) || /^sure ?\?+$/.test(text)) return { by: 'doubt' };
   const kitchenAt = command.match(/^(?:show (?:me )?|only |just )?(?:the )?(\w+) (?:kitchen|restaurant)(?: only)?$/)?.[1];
   const [at] = kitchenAt ? placesIn(kitchenAt + ' one', 6) : [];
   if (at) return { by: 'kitchen', place: at };

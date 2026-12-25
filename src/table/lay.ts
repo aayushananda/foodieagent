@@ -85,8 +85,7 @@ export async function lay(db: PoolClient, clock: Clock, user: Principal, want: W
   const { found: all, rules } = sift(rows, shopper, input, at);
   // Nobody can tell which dishes are safe when no label mentions the allergy, so none of them is worth showing. A price in the topic
   // is part of what they asked for, and no lid says that a dish costs more.
-  const { total_inr: price = {} } = topic.ranges ?? {};
-  const found = rules.unknown ? [] : all.filter(({ meal }) => inside(meal.total_inr, price));
+  const found = rules.unknown ? [] : all.filter(({ meal }) => inside(meal.total_inr, topic.ranges?.total_inr));
 
   const sort = sortOf(topic);
   const ordered = inOrder(sort);

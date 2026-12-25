@@ -192,7 +192,7 @@ export function TwiggyTable({ app: live, back = true }: Props) {
 
   // ---- which dish stands where
   const edit = useLimitsEdit(app, stage.u, openLimits);
-  const inForce = together(panel === 'limits' ? draft : app.mine, scene === 'opening' ? { ...NONE, ...guess } : app.limits);
+  const inForce = { ...together(panel === 'limits' ? draft : app.mine, scene === 'opening' ? { ...NONE, ...guess } : app.limits), portions: app.wish.quantity };
   const { looking } = app.genie;
   const wanted: Wanted[] = [];
   if (scene === 'opening')

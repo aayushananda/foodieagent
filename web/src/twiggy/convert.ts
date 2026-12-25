@@ -7,7 +7,7 @@ import { rank } from '../table/lib/answers.ts';
 import { BLANK, whyNot } from '../table/lib/limits.ts';
 import { clockTime, heading, list, rupees } from '../table/lib/words.ts';
 import { goesBy } from '../../../src/names.ts';
-import { searchArgs, settled, wanted, type Sort } from '../../../src/wants.ts';
+import { inside, searchArgs, settled, wanted, type Sort } from '../../../src/wants.ts';
 import type { Answer, Asked, Laid, Person, Receipt, Topic, Tray } from './api.ts';
 
 /** The screens know a kitchen by its name. Two kitchens are only the same when their ids are. */
@@ -82,12 +82,18 @@ export const cityNamed = (name: string) => (CITIES.find((c) => c.name === name) 
 /** Whether a dish is what they asked for. The server checks this for a search, and the browser for a menu, which comes whole. */
 export function isAsked(topic: Topic, taste: Limits['taste']): (d: TableDish) => boolean {
   const fits = wanted(settled(searchArgs({ price: null, minutes: null, taste, diet: 'any', avoid: [] }, topic)));
-  return (d) =>
-    (!topic.query || goesBy(d.name, topic.query)) &&
-    fits({
-      dish_name: d.name, restaurant_name: d.kitchen, cuisine: d.cuisine, veg_type: d.mark, jain_friendly: d.jain, allergens: d.allergens.map(unlabelled),
-      total_inr: d.price * (topic.quantity ?? 1), eta_minutes: d.minutes, spice_level: d.spice, dish_rating: d.rating ?? 0,
-    });
+  return (d) => {
+    const total_inr = d.price * (topic.quantity ?? 1);
+    return (
+      (!topic.query || goesBy(d.name, topic.query)) &&
+      // A price in the topic is for one more dish, and no limit for the whole order.
+      inside(total_inr, topic.ranges?.total_inr) &&
+      fits({
+        dish_name: d.name, restaurant_name: d.kitchen, cuisine: d.cuisine, veg_type: d.mark, jain_friendly: d.jain, allergens: d.allergens.map(unlabelled),
+        total_inr, eta_minutes: d.minutes, spice_level: d.spice, dish_rating: d.rating ?? 0,
+      })
+    );
+  };
 }
 
 /**

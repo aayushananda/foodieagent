@@ -15,7 +15,7 @@ import { Gateway, type Progress, type Hooks } from './client.ts';
 import { certainly, type Certain, type Sure } from './exact.ts';
 import { apartFrom, either, inTheirWords, instead, leftOver, ownPart, realKitchens, titleOf, together, type Asked, type Either } from './finding.ts';
 import { allergiesIn, eats, minutesIn, priceIn, termsIn } from './heard.ts';
-import { binding, cap, current, limits } from './intent.ts';
+import { binding, cap, current, limits, ofOrder } from './intent.ts';
 import { language } from './language.ts';
 import { blocked, focused, look, valueOf, type Inquiry } from './look.ts';
 import { note } from './metrics.ts';
@@ -108,7 +108,7 @@ export class Controller {
       diet:state.filters?.jain_only?'jain':state.filters?.veg_only?'veg':state.eggOnly&&user.diet==='nonveg'?'eggetarian':user.diet,
       version, provider: this.provider.label, message: state.message, history: state.history ?? [],
       busy: !!state.busy, uncertain: !!state.writing, cart: visible(cart),
-      cap: cap((user.budget_paise ?? Infinity) / 100, state.filters ?? {}), etaLimit: state.filters?.max_eta_minutes,
+      cap: cap((user.budget_paise ?? Infinity) / 100, ofOrder(state)), etaLimit: state.filters?.max_eta_minutes,
       avoid, blocked: blocked(cart.lines, avoid),
       pending: pending?.kind, quote: quote && { ...visible(quote), expires: quote.expires_at },
       choices: valid ? (state.choices ?? []).map(d => ({
@@ -159,6 +159,8 @@ export class Controller {
     let edited = false;
     let requestLabel = 'Look for something to eat';
     let requested = 1;
+    /** The line on the bill that they are changing. */
+    let changing: string | undefined;
     let away = false;
     /** What still has to be said after the answer itself. */
     let after = '';
@@ -170,15 +172,14 @@ export class Controller {
       const [low, high] = [at_least ?? (over === undefined ? undefined : Math.floor(over) + 1), at_most ?? (under === undefined ? undefined : Math.ceil(under) - 1)];
       return low === undefined && high === undefined ? undefined : { at_least: low, at_most: high };
     };
-    /** What bounds the whole order. "Something sweet under 150", said with food on the order already, is only about the sweet. */
-    const ofOrder = (): SearchInput => (next.each ? present({ ...filters, max_price_inr: undefined, under_inr: undefined }) : filters);
+    const forOrder = () => ofOrder({ ...next, filters });
     const priceOf = (search: SearchInput = {}) => cap(Infinity, settled(search));
     async function mutate<N extends Write['name']>(name: N, args: Record<string, unknown>, only?: string[]): Promise<Result<N>> {
       next.writing = { name, args };
       await save();
       const spice = spiceWish();
       try {
-        const result = await api.call(name, args, { bound: binding(cart), constraints: limits(ofOrder()), ...(spice && { spice: { ...spice, ...(only && { dishes: only }) } }) });
+        const result = await api.call(name, args, { bound: binding(cart), constraints: limits(forOrder()), ...(spice && { spice: { ...spice, ...(only && { dishes: only }) } }) });
         delete next.writing;
         return result;
       } catch (error) {
@@ -215,7 +216,7 @@ export class Controller {
         return pick(`You asked for something ${asked}, and ${names} ${off.length > 1 ? "aren't" : "isn't"}. Say “any spice is fine” if you still want to order.`,
           `Aapne kuch ${asked} maanga tha, aur ${names} waisa nahi hai. Phir bhi order karna ho toh “any spice is fine” bolein.`);
       }
-      const quote = await api.call('preview_order', limits(ofOrder()), { bound: binding(cart), ...(spice && { spice }) });
+      const quote = await api.call('preview_order', limits(forOrder()), { bound: binding(cart), ...(spice && { spice }) });
       note({ result: 'review' });
       next.pending = { kind: 'approve', quote };
       next.bound = binding(quote);
@@ -252,8 +253,10 @@ export class Controller {
     /** Puts a search on the table. Whatever they avoid stays in it. */
     const use = ({ search, parts, kept }: Asked) => {
       filters = settled({ ...search, exclude_allergens: [...new Set([...avoid(), ...search.exclude_allergens ?? []])] as SearchInput['exclude_allergens'] });
-      const price = priceOf(filters);
-      const each = Number.isFinite(price) && (price === priceOf(previous.filters) ? previous.each : cart.lines.length > 0 && kept.max_price_inr === undefined && !forAll.test(text));
+      // With food on the order, a new price is for the dish they are looking for. What they have set by hand still counts for everything.
+      const [price, all = Infinity] = [priceOf(filters), previous.kept?.max_price_inr];
+      const each = Number.isFinite(price) && (price === priceOf(previous.filters) ? previous.each : cart.lines.length > 0 && price < all && !forAll.test(text));
+      if (each && all < Infinity) kept = { ...kept, max_price_inr: all };
       Object.assign(next, { filters, parts, kept, met: undefined, each: each || undefined, eggOnly: kept.eggs || filters.without?.some(word => plainWords(word) === 'meat') || undefined });
     };
     /** Asks what they mean. Every answer is a button as well. */
@@ -271,11 +274,11 @@ export class Controller {
 
     // The search itself says why nothing fits. Genie passes that on word for word, and offers what would help.
     let inTheWay = '';
-    /** Whether a search would open a lid. At night it is enough that one opens in the morning. */
+    /** Whether a search would open a lid. At night it is enough that one opens in the morning. The table stays as it is meanwhile. */
     const finds = async ({ search, parts }: Pick<Asked, 'search' | 'parts'>) => {
       const all = settled({ ...search, exclude_allergens: [...avoid(), ...search.exclude_allergens ?? []] as SearchInput['exclude_allergens'] });
       if (parts) return (await sets(api, cart, all, parts, user, hi)).choices.length > 0;
-      const { total_matches, nothing_fits } = await api.call('search_restaurants', { ...all, limit: 1 }, { bound: binding(cart) });
+      const { total_matches, nothing_fits } = await api.call('search_restaurants', { ...all, limit: 1 }, { catalog: true, bound: binding(cart) });
       return total_matches > 0 || !!nothing_fits?.opens_at;
     };
     const explain = async ({ code, message, enough, instead: other, unanswered }: NonNullable<SearchOutput['nothing_fits']>) => {
@@ -444,6 +447,7 @@ export class Controller {
     const applyEdit = async (edit: Edit, id = event.id) => {
       note({ kind: edit.operation === 'set' ? 'quantity' : edit.operation ?? 'add' });
       requested = edit.quantity ?? 1;
+      changing = edit.line_id;
       if (requested > 99 || requested < 1) return pick('Pick a number from 1 to 99.','1 se 99 ke beech number batayein.');
       const selected = edit.dish_id ? choices.find(d => d.dish_id === edit.dish_id) : undefined;
       if (edit.dish_id) {
@@ -463,7 +467,9 @@ export class Controller {
       edited = true;
       if (edit.dish_id) {
         next.met = true;
-        if (next.each) { delete filters.max_price_inr; delete filters.under_inr; delete next.each; }
+        // That price was for this dish. It is no limit for the next one.
+        next.filters = filters = forOrder();
+        delete next.each;
       }
       delete next.choices;
       next.bound = binding(cart);
@@ -485,12 +491,15 @@ export class Controller {
       const edit: Edit = { ...(line && { operation: 'replace' as const, line_id: line.line_id }), dish_id: selected.dish_id, quantity: quantity ?? (line && selected.quantity === 1 ? line.quantity : selected.quantity) };
       next.choices = choices;
       const conflicts = blocked(selected.items ?? [selected], avoid());
-      if (next.each && selected.total_inr > priceOf(filters)) throw new Problem('BUDGET_EXCEEDED', 'More than they want to pay for it.', 409, { total_inr: selected.total_inr, own: priceOf(filters) });
+      if (conflicts.length) throw new Problem('ALLERGEN_CONFLICT', 'Blocked selection.', 409, { conflicting_allergens: conflicts });
+      if (next.each && selected.total_inr > priceOf(filters)) {
+        changing = line?.line_id;
+        throw new Problem('BUDGET_EXCEEDED', 'More than they want to pay for it.', 409, { total_inr: selected.total_inr, own: priceOf(filters) });
+      }
       if (line && cart.lines.some(other => other.dish_id === selected.dish_id)) {
         next.pending = { kind: 'clarify', replace: true, line: line.line_id, quantity };
         return pick(`${short(selected.dish_name)} is on your order already. Which other dish would you like?`, `${short(selected.dish_name)} order mein pehle se hai. Uski jagah kaunsi dish?`);
       }
-      if (conflicts.length) throw new Problem('ALLERGEN_CONFLICT', 'Blocked selection.', 409, { conflicting_allergens: conflicts });
       if (selected.items) {
         if (quantity) return pick('That one is a set of dishes. How many of each would you like?', 'Yeh dishes ka set hai. Har ek kitni chahiye?');
         edit.dish_id = selected.items[0]!.dish_id;
@@ -542,7 +551,7 @@ export class Controller {
           const { price, minutes } = offer;
           if (price !== undefined) requestLabel = 'Raise it to ' + rupees(price);
           if (minutes !== undefined) requestLabel = 'Allow ' + minutes + ' minutes';
-          const kept = { ...next.kept, ...(price !== undefined && next.kept?.max_price_inr !== undefined && { max_price_inr: price }), ...(minutes !== undefined && next.kept?.max_eta_minutes !== undefined && { max_eta_minutes: minutes }) };
+          const kept = { ...next.kept, ...(price !== undefined && next.kept?.max_price_inr !== undefined && { max_price_inr: next.each ? Math.max(price, next.kept.max_price_inr) : price }), ...(minutes !== undefined && next.kept?.max_eta_minutes !== undefined && { max_eta_minutes: minutes }) };
           return again({ ...(price !== undefined && { under_inr: undefined, max_price_inr: price }), ...(minutes !== undefined && { max_eta_minutes: minutes }) }, kept);
         }
         case 'widen': {
@@ -706,7 +715,7 @@ export class Controller {
           const one = meant.one ?? (others.length === 1 ? others[0] : undefined);
           if (wrongCount) return howMany(one ? short(one.dish_name) : pick('portions', 'portions'));
           const waits = () => { next.pending = { kind: 'clarify', replace: what === 'swap', quantity: count, line: line?.line_id }; };
-          const something = /\b(?:something|anything|some|any|kuch|koi)\b/i.test(wish);
+          const something = anyDish.test(wish);
           if (one && !something && (!hint || hint.dish_id === one.dish_id)) return choose(one, { quantity: count, line });
           // It isn't on the table, so it has to be looked for first.
           if ((terms.length || priceIn(wish) || minutesIn(wish)) && (meant.word || something || !rows.length)) {
@@ -743,7 +752,7 @@ export class Controller {
       next.choices = choices;
       const allergic = !!next.allergic;
       const answered = await look(api, question, words, {
-        user, cart, choices, filters: { ...filters, exclude_allergens: told as SearchInput['exclude_allergens'] }, ...about, hi, allergic, ...(rules.declared && { told: rules.labels }),
+        user, cart, choices, filters: { ...forOrder(), exclude_allergens: told as SearchInput['exclude_allergens'] }, ...about, hi, allergic, ...(rules.declared && { told: rules.labels }),
         receipts: async () => {
           requestLabel = 'Where is my order?';
           note({ kind: 'track' });
@@ -796,7 +805,26 @@ export class Controller {
       note({ kind: 'confirm' });
       if (waiting?.kind === 'cheaper') {
         requestLabel = 'Show me something cheaper';
-        return again({ quantity: waiting.quantity });
+        // Everything else on the order takes its part of the limit.
+        const line = cart.lines.find(line => line.line_id === waiting.line);
+        const others = cart.total_inr - (line ? line.price_inr * line.quantity : 0);
+        const left = Math.max(0, Math.round((cap(saved, forOrder()) - others) * 100) / 100);
+        // "Something under 250" is a price for one portion, when there was food on the order.
+        const own = priceOf(filters) * (next.each ? waiting.quantity : 1);
+        const less = others > 0 && left < own;
+        const wish = present({ ...filters, quantity: waiting.quantity, ...((less || next.each) && { under_inr: undefined, max_price_inr: Math.min(left, own) }) });
+        if (less) {
+          api.evidence.add(left);
+          if (!left || !await finds({ search: wish, parts: next.parts })) {
+            next.choices = choices;
+            return left ? pick(`You have ${rupees(left)} left for it, and nothing like that costs so little. You can take something off your order, or raise your limit.`,
+              `Iske liye ${rupees(left)} bache hain, aur itne mein aisa kuch nahi hai. Order se kuch hata dein, ya limit badha dein.`)
+              : pick("Your order takes up all of your limit. You can take something off it, or raise your limit.", 'Aapki poori limit order mein lag chuki hai. Order se kuch hata dein, ya limit badha dein.');
+          }
+        }
+        const says = await show({ ...now(), search: wish });
+        if (line && next.choices?.length && !next.pending) next.pending = { kind: 'clarify', replace: true, line: line.line_id, quantity: waiting.quantity };
+        return (less ? pick(`You have ${rupees(left)} left for it. `, `Iske liye ${rupees(left)} bache hain. `) : '') + says;
       }
       if (waiting?.kind === 'cancel' && rules.approved?.name === 'cancel_order') {
         requestLabel = 'Yes, cancel it';
@@ -851,12 +879,12 @@ export class Controller {
       next.choices = choices;
       note({ result: 'blocked' });
       const { one } = which(text, choices, near());
-      if (one) return pick(`Would you like to know more about ${short(one.dish_name)}, or shall I add it?`, `${short(one.dish_name)} ke baare mein bataun, ya order mein add karun?`);
+      if (one && !anyDish.test(text)) return pick(`Would you like to know more about ${short(one.dish_name)}, or shall I add it?`, `${short(one.dish_name)} ke baare mein bataun, ya order mein add karun?`);
       const terms = termsIn(text);
-      if (terms.length) {
+      if (terms.length || priceIn(text) || minutesIn(text)) {
         // A dish is a wish of its own. Anything else changes the last one.
         const own = terms.some(term => term.wants !== false && (term.meaning?.is === 'name' || term.meaning?.is === 'cuisine'));
-        const { search } = together({ search: terms.reduce((all, term) => plus(all, term), own ? {} : ownPart(filters, next.kept)), free: [] }, avoid(), next.kept);
+        const { search } = inTheirWords(text, together({ search: terms.reduce((all, term) => plus(all, term), own ? {} : ownPart(filters, next.kept)), free: [] }, avoid(), next.kept), hi);
         const name = titleOf(search);
         return wonder({ asks: pick(`Shall I look for ${name}?`, `${name}: yeh dhoondun?`), options: [{ label: pick('Yes, look for that', 'Haan, dhoondo'), search }] });
       }
@@ -1001,9 +1029,9 @@ export class Controller {
           : pick(`That has ${join(has)}, and you avoid ${has.length > 1 ? 'them' : 'it'}. I haven't changed your order.`, `Ismein ${join(has, 'aur')} hai, jo aap avoid karte hain. Order nahi badla.`);
       } else if (error instanceof Problem && error.code === 'BUDGET_EXCEEDED') {
         const amount = Number(error.details.total_inr);
-        const over = Math.round((amount - (typeof error.details.own === 'number' ? error.details.own : cap(saved, ofOrder()))) * 100) / 100;
+        const over = Math.round((amount - (typeof error.details.own === 'number' ? error.details.own : cap(saved, forOrder()))) * 100) / 100;
         api.evidence.add(amount, over);
-        next.pending = { kind: 'cheaper', quantity: requested };
+        next.pending = { kind: 'cheaper', quantity: requested, line: changing };
         next.message = pick(`That would make ${rupees(amount)}, which is ${rupees(over)} over your limit, so I haven't changed your order. Shall I look for something cheaper?`,
           `Total ${rupees(amount)} hoga, aapki limit se ${rupees(over)} zyada, isliye order nahi badla. Kuch sasta dhoondun?`);
       } else {
@@ -1056,6 +1084,8 @@ export class Controller {
 const page = 6;
 /** A price for everything together, and not for one more dish. */
 const forAll = /\b(?:budget|cap|limit|total|altogether|overall|in all|whole order|everything|spend|paas|poora|pura|sab)\b/i;
+/** They haven't picked a dish yet. */
+const anyDish = /\b(?:something|anything|some|any|kuch|koi)\b/i;
 /** Words that could be about an order that is on its way. The model then hears which ones there are. */
 const aboutOrders = /\b(?:orders?|ordered|deliver\w*|track\w*|cancel\w*|arriv\w*|status|late|rider|driver|where|when|kahan|kab|pahunch\w*|radd|placed|coming|cooking|ready)\b/i;
 /** They hold back, or ask Genie to. */

@@ -410,7 +410,10 @@ function answer(q: Inquiry, dishes: Row[], at: Asking, among = dishes): { says: 
   if (dishes.length === 1) {
     if (q.sort && among.length > 1 && !rest && !asksLabel && !vegan) {
       const order = ranked(among, q.sort);
-      const is = inOrder(q.sort)({ ...d, total_inr: d.price }, { ...order[0]!, total_inr: order[0]!.price }) === 0;
+      const as = (row: Row) => inOrder(q.sort!)({ ...row, total_inr: row.price }, { ...order[0]!, total_inr: order[0]!.price }) === 0;
+      const is = as(d);
+      // Three dishes for ₹228 are all the cheapest. "Yes, it's the cheapest" would hide the other two.
+      if (is && order.filter(as).length > 1) return { says: pick('Yes. ', 'Haan. ') + first(order[0]!, order, q.sort, name, hi) };
       if (is) return { says: pick(`Yes, ${name(d)} is ${q.sort.by === 'rating' || q.sort.by === 'price_band' ? 'from ' : ''}the ${superlative(q.sort.by, q.sort.down)} of these, ${valueOf(q.sort.by, { ...d, total_inr: d.price }, hi)}.`, `Haan, ${name(d)} inme ${firstInHindi[q.sort.by][q.sort.down ? 1 : 0]} hai, ${valueOf(q.sort.by, { ...d, total_inr: d.price }, hi)}.`) };
       return { says: pick('No. ', 'Nahi. ') + first(order[0]!, order, q.sort, name, hi) };
     }

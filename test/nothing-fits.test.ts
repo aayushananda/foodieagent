@@ -22,7 +22,7 @@ function shows(laid: Laid, limits: Limits, topic: Topic = {}, mine = NONE) {
   const state = { found, limits: ask, mine, city: 'pnq' as const, topic };
   const dishes = dishesOf({ ...state, scene: 'results', busy: null });
   const { says, offer } = speech(state, dishes);
-  return { dishes, lids: dishes.map(d => lidOf(reasons(d, { ...ask, price: ask.price }))[0]), says, offer };
+  return { dishes, lids: dishes.map(d => lidOf(reasons(d, { ...ask, portions: topic.quantity }))[0]), says, offer };
 }
 const pune = { profile: { city: 'Pune' } };
 
@@ -41,6 +41,27 @@ test('"something sweet" while they avoid dairy and peanut shows closed sweets, n
   const chikki = await app.search({ ...limits, avoid: ['dairy'] });
   assert.ok(chikki.dishes.length && chikki.dishes.every(d => /^Peanut Chikki/.test(d.name)));
   assert.equal(chikki.why, null);
+});
+
+test('a price for three portions closes every lid of which three would cost more', async t => {
+  const { app } = await open(t, pune);
+  const topic = { query: 'butter chicken', quantity: 3 };
+  for (const [price, some] of [[700, true], [600, false]] as const) {
+    const limits = { ...nothing, price };
+    const laid = await app.search({ price }, { topic });
+    const { dishes, lids, says, offer } = shows(laid, limits, topic);
+    assert.deepEqual(lids, dishes.map(dish => (dish.price * 3 > price ? `₹${dish.price * 3 - price} over` : '')), String(price));
+    // Whatever fits stands in front.
+    assert.deepEqual(lids.map(Boolean), lids.map(Boolean).sort(), String(price));
+    assert.equal(lids.some(lid => !lid), some, String(price));
+    if (some) assert.match(says, new RegExp(`^${['', 'Only', 'Two', 'Three', 'Four', 'Five'][lids.filter(lid => !lid).length]} `));
+    else {
+      assert.equal(says, "3 portions of the cheapest butter chicken that's open now cost ₹684, and your limit is ₹600.");
+      assert.deepEqual(offer!.act, { do: 'loosen', kind: 'price', to: 690 });
+      // The same words when the page works them out by itself.
+      assert.equal(shows({ ...laid, why: null }, limits, topic).says, '3 portions of the cheapest butter chicken here cost ₹684, and your limit is ₹600.');
+    }
+  }
 });
 
 test('"show me biryani" where nobody has it says so, and suggests one dish as a question', async t => {

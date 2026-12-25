@@ -54,11 +54,12 @@ export function reasons(d: Dish, l: Limits): Reason[] {
   if (l.diet === 'jain' && (!d.jain || d.mark !== 'veg')) add('diet', 'Not Jain', "It isn't marked Jain");
   if (l.diet === 'vegetarian' && (d.mark !== 'veg' || d.allergens.includes('egg'))) add('diet', 'Not veg', "It isn't vegetarian");
   if (l.diet === 'eggetarian' && d.mark === 'nonveg') add('diet', 'Meat or fish', 'It has meat or fish');
-  if (l.price != null && d.price > l.price) {
+  const cost = costOf(d, l);
+  if (l.price != null && cost > l.price) {
     const { price } = asSaid(l.price);
-    const over = d.price - price;
-    if (over) add('price', `${rupees(over)} over`, `It's ${rupees(over)} over your limit of ${rupees(price)}`, tidy('price', d.price));
-    else add('price', `Exactly ${rupees(price)}`, `It costs exactly ${rupees(price)}, and you want to pay less`, tidy('price', d.price));
+    const over = cost - price;
+    if (over) add('price', `${rupees(over)} over`, `It's ${rupees(over)} over your limit of ${rupees(price)}`, tidy('price', cost));
+    else add('price', `Exactly ${rupees(price)}`, `It costs exactly ${rupees(price)}, and you want to pay less`, tidy('price', cost));
   }
   if (l.minutes != null && d.minutes > l.minutes)
     add('minutes', `${d.minutes - l.minutes} min over`, `It takes ${minutes(d.minutes)}, and your limit is ${l.minutes}`, tidy('minutes', d.minutes));
@@ -71,6 +72,9 @@ export function reasons(d: Dish, l: Limits): Reason[] {
  */
 export const whyNot = (d: Dish, l: Limits): Reason | null => reasons(d, l)[0] ?? null;
 
+/** What they would pay for as many as they want. */
+const costOf = (d: Dish, l: Limits) => d.price * (l.portions ?? 1);
+
 /** Painted on the lid: a big word and a small one, for a second reason. */
 export function lidOf(all: Reason[]): [string, string] {
   const [first, second] = all;
@@ -79,7 +83,7 @@ export function lidOf(all: Reason[]): [string, string] {
 
 /** The same dish for the module that finds the words. Taste is no limit, so it isn't there. */
 export const caseOf = (d: Dish, l: Limits): Case => ({
-  name: d.name, price: d.price, minutes: d.minutes, has: d.allergens.filter((a) => l.avoid.includes(a)), ...(d.allergens.includes(BLANK) && { unlisted: true }),
+  name: d.name, price: costOf(d, l), minutes: d.minutes, has: d.allergens.filter((a) => l.avoid.includes(a)), ...(d.allergens.includes(BLANK) && { unlisted: true }),
   breaks: reasons(d, { ...l, taste: null }).map((r) => r.kind as Kind),
 });
 /** Everything that is wrong with one dish, as a sentence for its own page. */

@@ -144,7 +144,7 @@ export function has(d: Facts, m: Meaning, without = false): boolean {
   }
 }
 
-export const inside = (value: number | undefined, r: Range) => value === undefined ||
+export const inside = (value: number | undefined, r: Range = {}) => value === undefined ||
   (value >= (r.at_least ?? -Infinity) && value <= (r.at_most ?? Infinity) && value > (r.over ?? -Infinity) && value < (r.under ?? Infinity));
 /** Both ranges at once. */
 export function tighter(a: Range = {}, b: Range = {}): Range {

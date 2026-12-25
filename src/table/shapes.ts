@@ -3,12 +3,13 @@ import type { PoolClient } from 'pg';
 import { z } from 'zod';
 import { evaluate, readBasket } from '../cart.ts';
 import { searchInput, states, type Cart, type SearchOutput } from '../contract.ts';
+import { ofOrder } from '../genie/intent.ts';
 import type { State } from '../genie/store.ts';
 import { lockProfile } from '../identity.ts';
 import { receipt } from '../orders.ts';
 import { listedAllergens, type Clock } from '../policy.ts';
 import { id, inr, publicProfile, restrictions, type Ask, type Principal } from '../profile.ts';
-import { onScreen, type Limits, type Topic } from '../wants.ts';
+import { onScreen, present, settled, type Limits, type Topic } from '../wants.ts';
 
 // What the web app sends and receives. Only the fields its screens use, and never the whole catalogue.
 
@@ -34,12 +35,15 @@ export const plate = (d: Meal) => ({
 const diets = { any: 'nonveg', eggetarian: 'eggetarian', vegetarian: 'veg', jain: 'jain' } as const;
 export const asked = (l: Pick<Limits, 'diet' | 'avoid'>): Ask => ({ diet: diets[l.diet], allergens: l.avoid });
 /** What Genie has in mind after its last search. */
-export function fromState({ filters: search = {}, parts, eggOnly, each, choices }: Pick<State, 'filters' | 'parts' | 'eggOnly' | 'each' | 'choices'>): { limits: Limits; topic: Topic } {
+export function fromState(state: Pick<State, 'filters' | 'parts' | 'eggOnly' | 'each' | 'choices' | 'kept'>): { limits: Limits; topic: Topic } {
+  const { parts, eggOnly, each, choices, kept } = state;
+  const search = settled(state.filters ?? {});
   // On the screen a price limit counts for the whole order. A price for one more dish is a part of what they are looking for.
-  const { max_price_inr: at_most, under_inr: under, ...others } = search;
-  const own = each && choices?.length && !search.restaurant_id && (at_most ?? under) !== undefined;
-  const { limits, topic: { with_any, ...found } } = onScreen(own ? others : search, eggOnly);
-  const rest = own ? { ...found, ranges: { ...found.ranges, total_inr: { ...found.ranges?.total_inr, ...(at_most !== undefined && { at_most }), ...(under !== undefined && { under }) } } } : found;
+  const { max_price_inr: most, under_inr: under } = search;
+  const price = present({ at_most: most === kept?.max_price_inr ? undefined : most, under });
+  const own = each && choices?.length && Object.keys(price).length;
+  const { limits, topic: { with_any, ...found } } = onScreen(own ? ofOrder(state) : search, eggOnly);
+  const rest = own ? { ...found, ranges: { ...found.ranges, total_inr: { ...found.ranges?.total_inr, ...price } } } : found;
   return { limits, topic: parts ? { ...rest, parts } : { ...rest, ...(with_any && { with_any }) } };
 }
 

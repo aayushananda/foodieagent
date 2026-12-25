@@ -21,6 +21,8 @@ export interface Limits {
   taste: Taste | null;
   diet: Diet;
   avoid: string[];
+  /** The price is for this many of a dish. Only the lids and the words under them count like that. */
+  portions?: number;
 }
 
 export interface Dish {

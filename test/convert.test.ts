@@ -88,6 +88,9 @@ test('a menu only shows what they asked for, and the heading says what that is',
     ['D1,D2', 'D1', 'D2', 'D2', 'D2', '']);
   assert.deepEqual([kept({ ranges: { spice_level: { at_least: 2 } } }), kept({ ranges: { spice_level: { under: 2 } } }), kept({ parts: [{ name: 'dosa', quantity: 2 }, { name: 'idli', quantity: 1 }] })],
     ['D1', 'D2', 'D1']);
+  // What one more dish may cost, for as many portions as they want.
+  const price = dosa.price;
+  assert.deepEqual([kept({ ranges: { total_inr: { under: price } } }), kept({ ranges: { total_inr: { at_most: price } }, query: 'dosa' }), kept({ ranges: { total_inr: { at_most: price } }, query: 'dosa', quantity: 2 })], ['', 'D1', '']);
   const says = (topic: Topic) => pieces(heading(NONE, topic)).join(' ');
   assert.deepEqual([says({}), says({ query: 'biryani' }), says({ cuisine: 'Street Food', ranges: { spice_level: { at_most: 2 } } })],
     ['Something of any taste', 'Biryani', 'Mild street food']);

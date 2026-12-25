@@ -496,13 +496,17 @@ The dishes were right in all of these, so the tests of the 327 requests had pass
 - **Saw:** "That would make ₹514, which is ₹265 over your limit." On the page, the bill said that it was over their cap.
 - **Should see:** the dish on the order.
 - **Cause:** every price counted for the whole order.
-- **Fix:** with food on the order already, a price is for the dish they are looking for. A budget is still for everything, and so is a price they set by hand ([controller.ts](../src/genie/controller.ts), `ofOrder`).
+- **Fix:** with food on the order already, a price is for the dish they are looking for. A budget is still for everything, and so is a price they set by hand ([intent.ts](../src/genie/intent.ts), `ofOrder`).
 
 ### Smaller ones
 
 | Did | Saw | Now | Level |
 | --- | --- | --- | :-: |
-| Asked "really?" after a question about a label | "Yes, I have just checked again. Here's what fits." | The same question answered again, about the same dish | 2 |
+| "Butter chicken for three, under ₹600" | Six open lids, and the words "3 portions of the cheapest butter chicken cost ₹684, and your limit is ₹600" | The lids count the portions as well: "₹84 over" | 2 |
+| Said yes to "Shall I look for something cheaper?" with food on the order | The same dishes again, and none of them could be added | Only dishes for what is left of the limit: "You have ₹214 left for it." If there are none, Genie says so | 2 |
+| "Make it 3" was too expensive, then yes to "something cheaper" | Three portions of the new dish next to the old one | The new dish takes its place | 2 |
+| "Is the second one the cheapest?" when three dishes cost ₹228 | "Yes, Butter Chicken is the cheapest of these, ₹228." | "Yes. Aloo Paratha, Butter Chicken and Jeera Rice are equally the cheapest, ₹228 each." | 2 |
+| Asked "really?" or "sure?" after a question about a label | "Yes, I have just checked again. Here's what fits." | The same question answered again, about the same dish | 2 |
 | Said "the first one" after "Which one do you mean: Butter Chicken, Butter Chicken (Large) or …?" | The first dish on the table took its own place on the order | The first one that Genie has named | 2 |
 | Picked a dish for a swap that was on the order already | "Something went wrong, and I haven't done that." | "Jeera Rice is on your order already. Which other dish would you like?" | 2 |
 | "Butter chicken hata kar kuch sasta do" | The butter chicken was gone, and nothing else happened | A swap: the cheapest dishes, and the pick takes its place | 2 |

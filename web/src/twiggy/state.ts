@@ -480,7 +480,7 @@ export function foundFrom(s: Pick<State, 'mine'>, laid: Laid, { limits, topic }:
   const all = laid.dishes.map(dishFrom);
   const whole = !!laid.kitchen;
   return {
-    dishes: arrange(whole ? all.filter(isAsked(topic, limits.taste)) : all, both, whole, sortOf(topic)), page: 0, more: laid.more,
+    dishes: arrange(whole ? all.filter(isAsked(topic, limits.taste)) : all, { ...both, portions: topic.quantity }, whole, sortOf(topic)), page: 0, more: laid.more,
     kitchen: laid.kitchen, closed: laid.closed ? { opens: laid.opens } : null,
     why: laid.why && { ...laid.why, instead: laid.why.instead && dishFrom(laid.why.instead) }, about: spelled(both), ...UNSAID,
   };
@@ -701,12 +701,13 @@ function reasonOf(s: Pick<State, 'topic'>, found: Found, both: Limits, six: Tabl
   const wish = wishOf(s.topic, both.taste);
   // The server's words are about exactly these limits. While one is being moved, the dishes on the table say enough.
   if (!kitchen && found.about === spelled(both) && found.why) return { says: found.why.says, why: found.why, instead: found.why.instead };
-  if (!kitchen) return { ...answer(six, both, wish), instead: null };
+  const l = { ...both, portions: s.topic.quantity };
+  if (!kitchen) return { ...answer(six, l, wish), instead: null };
   // A menu is here as a whole, so nobody has to be asked.
   const where = { kitchen: kitchen.name, later: !!found.closed };
   if (!dishes.length) return { says: nowhere(wish, where, null, null), why: null, instead: null };
-  const all = answer(dishes, both, wish, where);
-  return { ...(all.why ? all : answer(six, both, wish)), instead: null };
+  const all = answer(dishes, l, wish, where);
+  return { ...(all.why ? all : answer(six, l, wish)), instead: null };
 }
 
 const closedWords = (who: string, opens: string | null) =>

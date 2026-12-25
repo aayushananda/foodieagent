@@ -17,7 +17,8 @@ export type Choice = Match & { items?: Match[] };
 export type Pending = { kind: 'approve' | 'extra'; quote: Result<'preview_order'>; challenge?: string }
   | { kind: 'lift'; labels: string[] }
   | { kind: 'save'; labels: string[] }
-  | { kind: 'cheaper'; quantity: number } | { kind: 'cancel'; order: string }
+  /** The order would have cost too much. `line` is the one that was to change. */
+  | { kind: 'cheaper'; quantity: number; line?: string } | { kind: 'cancel'; order: string }
   /** Genie waits for the name of a dish: to add it, or to put it in the place of a line on the bill. `among` has the ones it has just named, in that order. */
   | { kind: 'clarify'; replace: boolean; quantity?: number; line?: string; among?: string[] }
   /** Genie has asked which of several orders to cancel. Every order is a button with exactly this label. */
@@ -48,7 +49,7 @@ export type State = {
   allergic?: boolean;
   /** They have added a dish for the wish on the table. How spicy that wish was doesn't count for the rest of the order. */
   met?: boolean;
-  /** The price in the search is for the dish they are looking for, and not for everything on their order. */
+  /** The price in the search is for the dish they are looking for, and not for everything on their order. A limit set by hand is, and stays in `kept`. */
   each?: boolean;
   /** The name of the kitchen whose menu is on the table. */
   kitchen?: string;

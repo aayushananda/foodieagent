@@ -88,7 +88,8 @@ function simulate(envelope: Envelope): Proposal {
   const dish = only(spots) ?? only(named(text, table)) ?? (/\b(?:it|this|that|ye|yeh|isko|ise|issi)\b/.test(text) ? open ?? talkedAbout : undefined);
   const line = only(named(text, bill)) ?? only(Object.keys(bill));
   const asks = /[?？]|^(?:is|are|does|do|can|could|would|will|what|which|how|who|when|where|kya|kaun\w*|kitn\w*)\b|\b(?:kya|kaun ?s[aei]|kitn[aei])\b/.test(text);
-  const portions = portionsIn(text) ?? (Number(text.match(/\b(\d{1,3})\b(?!\s*(?:min|rs|rupees|km))/)?.[1]) || undefined) ?? (/\b(?:two|double|twice)\b/.test(text) ? 2 : /\b(?:three|triple)\b/.test(text) ? 3 : undefined);
+  const number = Number(text.match(/\b(\d{1,3})\b(?!\s*(?:min|rs|rupees|km))/)?.[1]) || undefined;
+  const portions = portionsIn(text) ?? (number === priceIn(text)?.inr ? undefined : number) ?? (/\b(?:two|double|twice)\b/.test(text) ? 2 : /\b(?:three|triple)\b/.test(text) ? 3 : undefined);
   const change = (what: ChangeArgs['do'], args: Partial<ChangeArgs> = {}) => call('change', { do: what, ...args });
 
   if (/\bcancel|\bradd\b|\brok do\b/.test(text)) return change('cancel', { order: only(Object.keys(orders)) });

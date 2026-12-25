@@ -21,7 +21,7 @@ This is the log of the audit that began on 24 December 2026. It lists every bug 
 
 "Before" is the version of 24 December, before the audit (`2fd37a7`).
 
-The log below has 184 bugs: 10 of level 1, 151 of level 2 and 23 of level 3. All of them are fixed. The last full pass, over `b984d5c`, found nothing new. After it, a test of every follow-up after every kind of search found four more (78, 79 and two smaller ones).
+The log below has 184 bugs: 10 of level 1, 151 of level 2 and 23 of level 3. All of them are fixed. The last full pass, over `b984d5c`, found nothing new. After it, a test of every follow-up after every kind of search found four more (78, 79 and two smaller ones). The full pass after those fixes found nothing new.
 
 ### What is left
 

@@ -51,8 +51,8 @@ const followUps: FollowUp[] = [
   ['show me idli instead', ({ exclude_allergens }) => ({ with: ['idli'], exclude_allergens })], ['actually, noodles', ({ exclude_allergens }) => ({ with: ['noodles'], exclude_allergens })], ['what about dal?', ({ exclude_allergens }) => ({ with: ['dal'], exclude_allergens })], ['ab kuch chinese dikhao', ({ exclude_allergens }) => ({ cuisine: 'Chinese', exclude_allergens })],
 ];
 
-/** Asks every follow-up after one of the searches, and says which answers differ from the exact search. `heard` is what the model gives back. */
-async function wrongAfter(t: TestContext, heard: (change: (s: Search) => Search, before: Search) => Search, left: string[] = []) {
+/** Asks one half of the follow-ups, each after one of the searches, and says which answers differ from the exact search. `heard` is what the model gives back. */
+async function wrongAfter(t: TestContext, half: number, heard: (change: (s: Search) => Search, before: Search) => Search, left: string[] = []) {
   let search: Search = {};
   let lifted: string | undefined;
   const provider: Provider = { label: 'Offline', propose: async () => structuredClone(planOf(search, lifted)) };
@@ -63,7 +63,7 @@ async function wrongAfter(t: TestContext, heard: (change: (s: Search) => Search,
   const wrong: string[] = [];
   // Every follow-up comes after one of the searches, and every search has four or five turns.
   for (const [i, [say, change, lifts]] of followUps.entries()) {
-    if (left.includes(say)) continue;
+    if (i % 2 !== half || left.includes(say)) continue;
     const [first, before] = searches[(i * 5 + 8) % searches.length]!;
     [search, lifted] = [before, undefined];
     const { answer: { limits, topic, kitchen, table } } = await app.ask(first, { fresh: true });
@@ -76,12 +76,31 @@ async function wrongAfter(t: TestContext, heard: (change: (s: Search) => Search,
   return wrong;
 }
 
-test('a follow-up changes one thing about the last search, and leaves the rest alone', async t => {
-  assert.deepEqual(await wrongAfter(t, (change, before) => change(before)), []);
+for (const half of [0, 1]) test(`a follow-up changes one thing about the last search, and leaves the rest alone (${half + 1} of 2)`, async t => {
+  assert.deepEqual(await wrongAfter(t, half, (change, before) => change(before)), []);
 });
 
-test('a model that gives back only the change does not lose the last search', async t => {
+for (const half of [0, 1]) test(`a model that gives back only the change does not lose the last search (${half + 1} of 2)`, async t => {
   // "Biryani", and then "cheaper": a model that says no more than "cheapest first" used to bring the cheapest dishes of the whole city.
   // "With paneer" is left out, because it names a food of its own.
-  assert.deepEqual(await wrongAfter(t, change => change({}), ['with paneer']), []);
+  assert.deepEqual(await wrongAfter(t, half, change => change({}), ['with paneer']), []);
+});
+
+test('whoever leaves the last search behind does not get it back', async t => {
+  const spicy = planOf({ min_spice: 3 });
+  let plan = planOf({ with: ['biryani'] });
+  const { app } = await open(t, { provider: { label: 'Offline', propose: async () => structuredClone(plan) }, profile: { city: 'Mumbai' } });
+  for (const [say, topic] of [
+    ['forget it, something spicy', {}], ['something spicy', {}], ['actually I want something spicy', {}], ['rehne do, kuch teekha dikhao', {}], ['show me all the spicy food', {}],
+    ['kuch aur dikhao, teekha', {}], ['kuch aur teekha dikhao', { with: ['biryani'] }], ['something spicier', { with: ['biryani'] }], ['spicy ones', { with: ['biryani'] }], ['I want it spicy', { with: ['biryani'] }], ['spicy please', { with: ['biryani'] }],
+  ] as const) {
+    plan = planOf({ with: ['biryani'] });
+    const { answer: { limits, topic: before, kitchen, table } } = await app.ask('biryani', { fresh: true });
+    plan = spicy;
+    const { answer } = await app.ask(say, { limits, topic: before, kitchen, screenDishIds: table!.dishes.slice(0, 6).map(dish => dish.id) });
+    // "Spicier" sorts, and the others are a limit. Either way it is about the same dishes, or about all of them.
+    const { sort_by: _by, sort_order: _order, ...left } = answer.topic;
+    assert.deepEqual(left, topic, `${say}: ${answer.says}`);
+    assert.ok(answer.table!.dishes.length, say);
+  }
 });

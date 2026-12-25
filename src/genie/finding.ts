@@ -61,9 +61,10 @@ function groupsOf({ search, parts }: Pick<Asked, 'search' | 'parts'>): string[] 
   const { limits, topic } = onScreen(search);
   return heading(limits, parts ? { ...topic, parts } : topic).map(group => inOneLine([group]).replace(anyTaste, '').replace(/^Something\s*/, '').replace(/^no (?=\w)/, 'without ')).filter(Boolean);
 }
-/** Words that go on from the last search, and words that may well start another one. */
-const goesOn = /\b(?:cheaper|costlier|spicier|milder|quicker|faster|sooner|closer|nearer|better|same|still|then|ones?|it|them|these|those|wal[aei]|wahi|inme(?:in)?)\b|\bless (?:spicy|expensive|hot)\b|\bmore expensive\b/;
-const startsNew = /\b(?:something|anything|everything|all|some|kuch|koi|sab|food|khana|khane|eat|dish(?:es)?|items?|options?|meals?|menu|things?|new|else|instead|forget|actually|start|want|need|looking|craving|feel|mood|hungry|bhook|chahiye|have|got|sell|breakfast|lunch|dinner|snacks?|supper)\b/;
+/** Words that go on from the last search, words that may well start another one, and words that leave no doubt that they do. */
+const goesOn = /\b(?:cheaper|costlier|spicier|milder|quicker|faster|sooner|closer|nearer|better|same|still|ones?|it|them|these|those|wal[aei]|wahi|inme(?:in)?)\b|\bless (?:spicy|expensive|hot)\b|\bmore expensive\b|\baur (?:sast|teekh|tikh|jaldi|kam|spicy|halk)/;
+const leavesIt = /\b(?:forget|instead|actually|new|start (?:over|again)|never ?mind|leave (?:it|that|this)|rehne do|ja+ne do|chh?odo|chh?od do)\b|\b(?:something|anything|kuch) (?:else|different|alag|aur(?! (?:sast|teekh|tikh|jaldi|kam|spicy|halk)))/;
+const startsNew = /\b(?:something|anything|everything|all|some|kuch|koi|sab|food|khana|khane|eat|dish(?:es)?|items?|options?|meals?|menu|things?|want|need|looking|craving|feel|mood|hungry|bhook|chahiye|have|got|sell|breakfast|lunch|dinner|snacks?|supper)\b/;
 /**
  * "Cheaper" after "biryani" is cheaper biryani. A model should give the whole new search, and sometimes it gives only the change.
  * Then the rest of the last search goes back in. That needs a message without any food of its own, and a plan that has lost all of it.
@@ -72,7 +73,8 @@ export function onTop(raw: string, plan: Find, last: SearchInput, parts: Asked['
   const text = ' ' + tidy(raw) + ' ';
   const terms = termsIn(raw);
   const food = (s: SearchInput) => !!s.cuisine || !!s.restaurant_id || [...s.with ?? [], ...s.with_any ?? []].some(word => !['mark', 'size'].includes(meaningOf(word).is));
-  if (plan.more || plan.parts || plan.always || food(plan.search) || !(plan.free.length || Object.values(plan.search).flat().length) || (startsNew.test(text) && !goesOn.test(text))) return plan;
+  if (plan.more || plan.parts || plan.always || food(plan.search) || !(plan.free.length || Object.values(plan.search).flat().length)) return plan;
+  if (leavesIt.test(text) || (startsNew.test(text) && !goesOn.test(text))) return plan;
   if (kitchenWishes(raw).some(({ wants }) => wants) || terms.some(({ meaning, wants }) => wants !== false && !!meaning && ['name', 'cuisine', 'allergen'].includes(meaning.is))) return plan;
   if (parts?.length) return { ...plan, parts };
   const fields = ({ max_price_inr, under_inr, max_eta_minutes, ranges = {}, veg_only, jain_only, open_at, without }: SearchInput) => ({

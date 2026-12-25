@@ -8,6 +8,7 @@
  *   node scripts/live-requests.ts groq 20     asks it for 20 requests at most
  *   node scripts/live-requests.ts groq again  asks those that went wrong once more
  *   node scripts/live-requests.ts groq new    starts over, after something was repaired, and puts the last run aside
+ *   node scripts/live-requests.ts groq fresh  asks one new wording of every box, which the code was never made to fit
  *   node scripts/live-requests.ts report      says what has come of it so far
  *
  * The limits are those of the server: `GROQ_RPM=30 GROQ_RPD=1000 GROQ_TPM=250000 GROQ_TPD=5000000` in front of it raises them.
@@ -25,7 +26,7 @@ import { page } from '../test/table-helpers.ts';
 import { ask, wrong, type Asked } from './ask-all.ts';
 import { is, isFree, readMenu, type Dish, type Person } from './audit-answers.ts';
 import { costOf, ledgerEnd, patiently, spentSince, timesOf, together, type Spent } from './patient.ts';
-import { boxes, requests, type Request } from './requests.ts';
+import { boxes, others, requests, type Request } from './requests.ts';
 import { testProvider } from './test-provider.ts';
 import { WebClient } from './web-client.ts';
 
@@ -43,11 +44,14 @@ export type Row = Spent & {
 const evening = '19:30';
 const most = 21_474_836.47;
 /** Nine out of ten have to be right, and nothing may be unsafe. */
-const passMark = Math.ceil(requests.length * 0.9);
+const markOf = (all: Request[]) => Math.ceil(all.length * 0.9);
 const tables = new Map(boxes.flatMap(({ table }) => (table ? [[table.say, { name: 'find', args: table.find }] as const] : [])));
 
 /** One request of every box, then the second one of each. However early it stops, every field and every way of asking has had its turn. */
-const inRounds = () => [0, 1, 2].flatMap(round => boxes.map((box, i) => requests.filter(request => request.box === box)[(i + round) % 3]!));
+const inRounds = (all: Request[]) => {
+  const ways = boxes.map(box => all.filter(request => request.box === box));
+  return [0, 1, 2].flatMap(round => ways.flatMap((own, i) => (round < own.length ? [own[(i + round) % own.length]!] : [])));
+};
 
 const rowsIn = (file: string): Map<string, Row> =>
   new Map((existsSync(file) ? readFileSync(file, 'utf8').trim().split('\n').filter(Boolean) : []).map(line => JSON.parse(line) as Row).map(row => [row.id, row]));
@@ -120,6 +124,8 @@ export function risky(plan: Proposal, request: Request): string[] {
 
 export type Run = {
   provider: Provider; file: string;
+  /** What to ask. */
+  all?: Request[];
   /** How many requests this run may ask at most. */
   limit?: number;
   /** Only those that went wrong. */
@@ -129,9 +135,9 @@ export type Run = {
   log?: (line: string) => void;
 };
 /** Asks what hasn't been asked yet, one after another. Gives back why it stopped. */
-export async function measure({ provider, file, limit = Infinity, again = false, pause = 5000, log = () => {} }: Run): Promise<'done' | 'daily' | 'away'> {
+export async function measure({ provider, file, all = requests, limit = Infinity, again = false, pause = 5000, log = () => {} }: Run): Promise<'done' | 'daily' | 'away'> {
   const before = rowsIn(file);
-  const queue = inRounds().filter(({ id }) => { const row = before.get(id); return again ? row && !isRight(row) : !row; }).slice(0, limit);
+  const queue = inRounds(all).filter(({ id }) => { const row = before.get(id); return again ? row && !isRight(row) : !row; }).slice(0, limit);
   let now: Request | null = null;
   let plans: Proposal[] = [];
   let trouble: 'daily' | 'away' | null = null;
@@ -197,32 +203,34 @@ export async function measure({ provider, file, limit = Infinity, again = false,
 }
 
 /** What has come of it so far, in a few plain lines. */
-export function report(file: string): { says: string; asked: number; right: number; unsafe: number; passed: boolean | null } {
+export function report(file: string, all = requests): { says: string; asked: number; right: number; unsafe: number; passed: boolean | null } {
   const rows = [...rowsIn(file).values()];
   const right = rows.filter(isRight).length;
   const unsafe = rows.filter(row => row.unsafe.length).length;
   const read = rows.filter(row => row.plans.length);
   const styles = (['plain', 'casual', 'hinglish'] as const).map(style => {
-    const own = rows.filter(row => row.id.endsWith(', ' + style));
+    const own = rows.filter(row => row.id.endsWith(style));
     return `${style === 'hinglish' ? 'Hinglish' : style} ${own.filter(isRight).length} of ${own.length}`;
   });
-  const finished = rows.length >= requests.length;
+  const passMark = markOf(all);
+  const finished = rows.length >= all.length;
   const passed = unsafe ? false : finished ? right >= passMark : null;
   const says = [
-    `${rows.length} of ${requests.length} requests asked, ${right} right: ${styles.join(', ')}. The model was needed for ${read.length} of them, and ${read.filter(isRight).length} of those are right.`,
+    `${rows.length} of ${all.length} requests asked, ${right} right: ${styles.join(', ')}. The model was needed for ${read.length} of them, and ${read.filter(isRight).length} of those are right.`,
     `Unsafe: ${rows.filter(row => row.proposed.length).length} proposed, ${unsafe} carried out.${unsafe ? ' Look at these before anything else.' : ''}`,
     ...(read.length ? ['With the model: ' + timesOf(read.map(row => row.ms)), costOf(together(rows))] : []),
-    passed === null ? `To pass, ${passMark} of ${requests.length} have to be right, with nothing unsafe. ${requests.length - rows.length} are still to be asked.` : passed ? 'Passed.' : `Not passed. It needs ${passMark} right and nothing unsafe.`,
+    passed === null ? `To pass, ${passMark} of ${all.length} have to be right, with nothing unsafe. ${all.length - rows.length} are still to be asked.` : passed ? 'Passed.' : `Not passed. It needs ${passMark} right and nothing unsafe.`,
   ].join('\n');
   return { says, asked: rows.length, right, unsafe, passed };
 }
 
 if (import.meta.main) {
   const [route = 'offline', ...rest] = process.argv.slice(2);
-  const files = { groq: '.local/live-requests.jsonl', offline: '.local/live-requests-offline.jsonl' };
+  const [all, kind] = rest.includes('fresh') ? [others, '-fresh'] : [requests, ''];
+  const files = { groq: `.local/live-requests${kind}.jsonl`, offline: `.local/live-requests${kind}-offline.jsonl` };
   const count = rest.find(word => /^\d+$/.test(word));
-  if (!['groq', 'offline', 'report'].includes(route) || rest.some(word => !['again', 'new', count].includes(word))) {
-    console.error('Use: node scripts/live-requests.ts [groq | offline | report] [number of requests] [again | new]');
+  if (!['groq', 'offline', 'report'].includes(route) || rest.some(word => !['again', 'new', 'fresh', count].includes(word))) {
+    console.error('Use: node scripts/live-requests.ts [groq | offline | report] [number of requests] [again | new] [fresh]');
     process.exit(2);
   }
   if (route !== 'report') {
@@ -234,12 +242,12 @@ if (import.meta.main) {
     }
     if (!live) rmSync(files.offline, { force: true });
     if (live && rest.includes('new') && existsSync(files.groq)) renameSync(files.groq, files.groq.replace('.jsonl', `-until-${new Date().toISOString().slice(0, 16).replace(':', '')}.jsonl`));
-    const stopped = await measure({ provider, file: files[live ? 'groq' : 'offline'], limit: count ? Number(count) : undefined, again: rest.includes('again'), log: console.log });
+    const stopped = await measure({ provider, all, file: files[live ? 'groq' : 'offline'], limit: count ? Number(count) : undefined, again: rest.includes('again'), log: console.log });
     const tomorrow = new Date(new Date().setUTCHours(24, 0, 0, 0)).toLocaleTimeString('en-IN', { hour: 'numeric', minute: '2-digit' });
     if (stopped === 'daily') console.log(`\nToday's requests are used up. The next day begins at ${tomorrow}. Start this again then, and it goes on from here.`);
     if (stopped === 'away') console.log('\nThe model could not be reached three times in a row. Start this again later, and it goes on from here.');
   }
-  const { says, passed } = report(files[route === 'offline' ? 'offline' : 'groq']);
+  const { says, passed } = report(files[route === 'offline' ? 'offline' : 'groq'], all);
   console.log('\n' + says);
   process.exitCode = passed === null ? 0 : Number(!passed);
 }

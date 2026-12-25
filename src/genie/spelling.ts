@@ -18,7 +18,7 @@ const chat = new Map(`u you|ur your|r are|n and|pls please|plz please|plss pleas
 /** The words that decide what happens to a message. A slip in one of these is put right. */
 const words = [...new Set([...`cancel order orders remove delete replace change double empty another checkout review confirm arrived delivery cheaper cheapest expensive quicker quickest fastest slowest nearest nearby closest
   spicy spicier spiciest milder mildest vegetarian without except something anything everything nothing allergic allergy allergies allergen allergens intolerant gluten dairy peanut peanuts shellfish lactose
-  ingredients contain contains kitchen kitchens restaurant restaurants rating ratings rated lowest highest compare difference portion portions large special combo combos minutes under below above between price budget
+  ingredients contain contains cook cooks cooked cooking open opens opening closed just actually kitchen kitchens restaurant restaurants rating ratings rated lowest highest compare difference portion portions large special combo combos minutes under below above between price budget
   matter doesnt chinese south north indian street dessert desserts sweet sweets healthy seafood which should first second third fourth fifth sixth thanks please instead suggest recommend from tonight tomorrow
   chahiye dikhao batao kaunsa kaunsi kitna kitne sabse sasta teekha jaldi pehla pehle doosra doosre teesra chalega mujhe khana`.split(/\s+/), ...everyFood])];
 const vocabulary = new Set(words);
@@ -61,6 +61,9 @@ function meant(word: string): string {
     if (n < least) [best, least] = [[other], n];
     else if (n === least && n <= most) best.push(other);
   }
+  // "Cookd" could be cooks as well, and a missing vowel is the likelier slip.
+  const alike = best.filter(other => bones(other) === bones(word));
+  if (alike.length === 1) return alike[0]!;
   // "Peanutt" is as near to one peanut as to many.
   const [first, ...others] = best.sort((a, b) => a.length - b.length);
   return first && others.every(other => other === first + 's') ? first : word;

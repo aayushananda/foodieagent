@@ -7,19 +7,19 @@ import type { SearchInput } from './contract.ts';
 import { isDish, isFood } from './close.ts';
 import { mend } from './genie/spelling.ts';
 import { goesBy, onTheMenu, plainWords } from './names.ts';
-import { countOf, isKitchen, isManner, listed, oneName, present, sortOf, tighter, type Field, type Range, type Ranges, type Sort } from './wants.ts';
+import { countOf, isKitchen, isManner, listed, meaningOf, oneName, present, sortOf, tighter, type Field, type Range, type Ranges, type Sort } from './wants.ts';
 
 /** Words for an order: whoever says "cheap" wants the cheapest first. */
 export const orders = new Map(([
-  ['total_inr', false, 'cheap,cheaper,cheapest,sasta,saste,sasti,affordable,lowest price,low price,lowest priced,least expensive,budget friendly,kam daam'],
+  ['total_inr', false, 'cheap,cheaper,cheapest,sasta,saste,sasti,affordable,lowest price,low price,lower price,lowest priced,lower priced,least expensive,less expensive,costs less,cost less,costing less,less money,budget friendly,kam daam,kam paise,kam keemat'],
   ['total_inr', true, 'expensive,costly,costliest,priciest,most expensive,mehnga,mehenga,mehngi,mahanga'],
-  ['eta_minutes', false, 'quick,quicker,quickest,fast,faster,fastest,soonest,asap,jaldi,turant,earliest'],
+  ['eta_minutes', false, 'quick,quicker,quickest,fast,faster,fastest,soonest,sooner,less time,kam time,asap,jaldi,turant,earliest'],
   ['eta_minutes', true, 'slow,slowest'],
-  ['dish_rating', true, 'best,top rated,best rated,highest rated,well rated,high rated,highly rated,top,sabse accha,sabse achha,sabse acchi,sabse achhi,sabse badhiya'],
+  ['dish_rating', true, 'best,top rated,best rated,better rated,highest rated,higher rated,well rated,high rated,highly rated,top,sabse accha,sabse achha,sabse acchi,sabse achhi,sabse badhiya'],
   ['dish_rating', false, 'worst,worst rated,lowest rated'],
-  ['spice_level', false, 'least spicy,least spice,mildest,milder,less spicy,kam teekha,kam teekhi,kam teekhe,kam tikha,kam mirch,kam spicy,sabse kam teekha,sabse kam spicy'],
+  ['spice_level', false, 'least spicy,least spice,mildest,milder,less spicy,less spice,kam teekha,kam teekhi,kam teekhe,kam tikha,kam mirch,kam spicy,sabse kam teekha,sabse kam spicy'],
   ['spice_level', true, 'spicier,spiciest,most spicy,most spice,hottest,sabse teekha,sabse tikha,sabse spicy,zyada teekha,zyada spicy'],
-  ['distance_km', false, 'near,nearest,nearby,closest,close by,nazdeek,sabse paas'], ['distance_km', true, 'farthest,furthest'],
+  ['distance_km', false, 'near,nearest,nearer,nearby,closest,closer,close by,nazdeek,sabse paas'], ['distance_km', true, 'farthest,furthest'],
 ] satisfies [Field, boolean, string][]).flatMap(([by, down, words]) => words.split(',').map(word => [word, { by, down }] as const)));
 
 /** More of them, for a phrase that somebody searches for. In a message, "my budget is 500" asks for no order at all. */
@@ -31,7 +31,7 @@ const orderIn = (words: string) => orders.get(plainWords(words)) ?? more.get(pla
 
 /** These say nothing about a dish, whatever they stand next to. */
 const around = new Set(('food foods dish dishes meal meals item items option options thing things stuff bite bites something anything some any kind kinds type types cuisine recipe recipes tasty yummy delicious nice good ' +
-  'lunch dinner tonight delivery delivered for from of in with a an the my me us really please khana kuch koi wala wali wale ka ki ke').split(' '));
+  'portion portions serving servings size sized lunch dinner tonight delivery delivered for from of in with a an the my me us really please khana kuch koi wala wali wale ka ki ke').split(' '));
 /** Two words that mean something else than each of them does. */
 const whole = new Set('fast food,junk food,best seller,best sellers,best selling,comfort food,finger food,main course,side dish,side dishes'.split(','));
 const onMenu = (word: string) => [...onTheMenu].some(name => goesBy(name, word));
@@ -233,6 +233,9 @@ export function alsoBy(search: SearchInput, sort: Sort): SearchInput {
   return present({ ...search, sort_by: first.by, sort_order: first.down ? 'desc' : 'asc', ranges: Object.keys(ranges).length ? ranges : undefined }) as SearchInput;
 }
 
+/** "Dessert" and "sweet" are one wish, and so are "milk" and "dairy". A word that no menu knows is only like itself. */
+const sense = (word: string) => { const { said, ...m } = meaningOf(word); return JSON.stringify(Object.keys(m).length > 1 ? m : { ...m, said }); };
+const onceEach = (words: string[]) => [...new Map(words.map(word => [sense(word), word] as const).reverse()).values()].reverse();
 /** A search with every phrase in its lists taken apart. Doing it twice changes nothing. */
 export function phrased(input: SearchInput): SearchInput {
   const { with: given, with_any: some, without: none } = input;
@@ -252,5 +255,5 @@ export function phrased(input: SearchInput): SearchInput {
   const order = sortOf(input) ?? sorts.find(sort => sort.by === 'total_inr') ?? sorts[0];
   for (const sort of sorts) if (sort.by !== order!.by) ranges = both(ranges, enough(sort));
   const portions = input.quantity ?? every.find(piece => piece.portions)?.portions;
-  return present({ ...input, ...(portions && { quantity: portions }), with: yes, with_any: either, without: [...new Set(no)], ...(ranges && Object.keys(ranges).length && { ranges }), ...(order && !input.sort_by && { sort_by: order.by, sort_order: order.down ? 'desc' : 'asc' }) }) as SearchInput;
+  return present({ ...input, ...(portions && { quantity: portions }), with: onceEach(yes), with_any: onceEach(either), without: onceEach(no), ...(ranges && Object.keys(ranges).length && { ranges }), ...(order && !input.sort_by && { sort_by: order.by, sort_order: order.down ? 'desc' : 'asc' }) }) as SearchInput;
 }

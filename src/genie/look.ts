@@ -739,7 +739,7 @@ function aboutKitchens({ kitchens, local_time }: NonNullable<SearchOutput['catal
     return { says: pick(`The ${word} kitchen that's open now is ${best.restaurant_name}, ${by === 'distance_km' ? plain(best.distance_km) + ' km away' : by === 'rating' ? plain(best.rating) + ' out of 5' : 'price band ' + best.price_band}.`,
       `Abhi khule kitchens mein ${{ rating: down ? 'sabse achhi rating' : 'sabse kam rating', distance_km: down ? 'sabse door' : 'sabse paas', price_band: down ? 'sabse mehnga' : 'sabse sasta' }[by as 'rating']} ${best.restaurant_name}${by === 'rating' ? ' ki' : ''} hai, ${by === 'distance_km' ? plain(best.distance_km) + ' km' : by === 'rating' ? '5 mein se ' + plain(best.rating) : 'price band ' + best.price_band}.`) };
   }
-  if (q.about.includes('hours') && !q.open_at) return { says: opening({ kitchens, local_time }, user.city, hi, undefined, tomorrow) };
+  if (q.about.includes('hours') && !q.open_at) return { says: opening({ kitchens, local_time }, user.city, hi, undefined, tomorrow, text.toLowerCase()) };
   const when = q.open_at ? pick('at ' + hour(q.open_at), hour(q.open_at) + ' ko') : pick('now', 'abhi');
   if (!all.length) return { says: pick(`No kitchen in ${user.city} is open ${when}.`, `${user.city} mein ${when} koi kitchen khula nahi.`) };
   const list = join(all.slice(0, 4).map(k => k.restaurant_name), hi ? 'aur' : 'and');
@@ -749,7 +749,7 @@ function aboutKitchens({ kitchens, local_time }: NonNullable<SearchOutput['catal
 
 const clock = (time: string) => { const [h, m] = time.split(':').map(Number) as [number, number]; return `${h % 12 || 12}:${String(m).padStart(2, '0')} ${h < 12 ? 'am' : 'pm'}`; };
 /** When a kitchen opens, or the first one in the city. */
-export function opening({ kitchens, local_time }: Pick<NonNullable<SearchOutput['catalog']>, 'kitchens' | 'local_time'>, city: string, hi: boolean, kitchen?: Kitchen, tomorrow = false) {
+export function opening({ kitchens, local_time }: Pick<NonNullable<SearchOutput['catalog']>, 'kitchens' | 'local_time'>, city: string, hi: boolean, kitchen?: Kitchen, tomorrow = false, asked = '') {
   const pick = (en: string, hindi: string) => (hi ? hindi : en);
   if (kitchen && !kitchen.enabled) return pick(`${kitchen.restaurant_name} isn't taking orders, and I don't know when it will.`, `${kitchen.restaurant_name} abhi order nahi le raha, aur kab lega yeh pata nahi.`);
   const enabled = kitchens.filter(k => k.enabled);
@@ -762,7 +762,13 @@ export function opening({ kitchens, local_time }: Pick<NonNullable<SearchOutput[
   if (kitchen?.is_open) return pick(`${kitchen.restaurant_name} is open now, until ${clock(kitchen.open_hours.slice(6))}.`, `${kitchen.restaurant_name} abhi khula hai, ${clock(kitchen.open_hours.slice(6))} tak.`);
   if (!kitchen) {
     const open = enabled.filter(k => k.is_open).length;
-    if (open) return pick(`${open} kitchens in ${city} are open now. What would you like to eat?`, `${city} mein abhi ${open} kitchens khule hain. Kya khana hai?`);
+    // "How late can I order?", and "what time do they start?"
+    const minutes = (time: string) => Number(time.slice(0, 2)) * 60 + Number(time.slice(3, 5));
+    const last = enabled.map(({ open_hours: hours }) => ({ end: hours.slice(6), at: minutes(hours.slice(6)) + (hours.slice(6) <= hours.slice(0, 5) ? 1440 : 0) })).sort((a, b) => b.at - a.at)[0]!.end;
+    if (/\b(?:clos(?:e|es|ing)|how late|till when|until when|kab tak|kitne baje tak|band)\b/.test(asked)) return pick(`The last kitchen in ${city} closes at ${clock(last)}.`, `${city} mein aakhri kitchen ${clock(last)} par band hota hai.`);
+    const now = open === 1 ? pick('One is open now', 'abhi ek khula hai') : pick(`${open} are open now`, `abhi ${open} khule hain`);
+    if (open && /\b(?:when|what time|earliest|first|start\w*|begin\w*|kab|kitne baje|sabse pehle|shuru)\b/.test(asked)) return pick(`The first kitchen in ${city} opens at ${clock(times[0]!)}. ${now}.`, `${city} mein pehla kitchen ${clock(times[0]!)} par khulta hai, aur ${now}.`);
+    if (open) return pick(`${open === 1 ? 'One kitchen' : open + ' kitchens'} in ${city} ${open === 1 ? 'is' : 'are'} open now. What would you like to eat?`, `${city} mein abhi ${open === 1 ? 'ek kitchen khula hai' : open + ' kitchens khule hain'}. Kya khana hai?`);
   }
   return kitchen ? pick(`${kitchen.restaurant_name} is closed right now. It opens ${day} at ${clock(start)}.`, `${kitchen.restaurant_name} abhi band hai. ${day} ${clock(start)} par khulega.`)
     : pick(`Every kitchen in ${city} is closed right now. The first one opens ${day} at ${clock(start)}.`, `${city} mein abhi sab kitchens band hain. Pehla ${day} ${clock(start)} par khulega.`);

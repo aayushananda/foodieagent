@@ -190,3 +190,47 @@ export type Request = { id: string; box: Box; style: 'plain' | 'casual' | 'hingl
 export const requests: Request[] = boxes.flatMap(box => box.say.map((say, i) => ({
   id: `${box.field}, ${box.way}, ${(['plain', 'casual', 'hinglish'] as const)[i]}`, box, style: (['plain', 'casual', 'hinglish'] as const)[i]!, say, plan: Array.isArray(box.plan) ? box.plan[i]! : box.plan,
 })));
+
+/** A fourth wording of every box, in its order: a plain one, a casual one, one in Hinglish, and so on. Nobody had seen these when the code was made to fit the others. */
+const fourth = [
+  "I'm in the mood for something that has dairy in it", 'no gluten stuff plz, wat u got', 'in mein se gluten kis kis mein hai?',
+  'Can you check whether the first dish contains dairy?', 'allergens in 1st n 2nd dish?', 'egg ya dairy wali koi bhi dish dikha do',
+  'Can I see those without dairy?', 'actually gluten is no prob for me now', 'chinese khane ka mann hai aaj',
+  "I'd eat anything apart from Chinese", 'r any of these chinese?', 'pehli dish chinese hai kya?',
+  'Either South Indian or Chinese would be great', 'only want d north indian ones frm these', 'chinese rehne do, street food dikhao',
+  'Do you have any paneer dishes?', 'evrything except rice dishes pls', 'in sab mein paneer wali dish kaun si hai?',
+  'What is the difference between the first and the second dish?', 'idli or dosa, whichever', 'aur dosa mein kya hai?',
+  "Forget the dosa, I'd rather have idli", 'what can i get frm masala kitchen 17', 'Masala Kitchen 17 chhod ke kahin se bhi chalega',
+  'Are any of these from Chaat Point 23?', 'does 1st one come from chaat point 23?', 'Spice Express 89 ya Masala Kitchen 17 ka khana dikhao',
+  'Same thing from anywhere but Chaat Point 23', 'doesnt hav to be that kitchen, any one is ok', 'mujhe 200 rupaye se kam ka kuch chahiye',
+  'Show me dishes that cost more than 400', 'whats d priciest dish here', 'in mein sabse kam daam kiska hai?',
+  'Is the second dish cheaper than 150 rupees?', 'how much r the 1st n 2nd', '150 aur 250 rupaye ke beech mein kya milega?',
+  'Do you have anything that costs less?', 'cost doesnt matter now', 'kuch aisa jo 25 minute ke andar aa jaye',
+  "I'd like it to arrive in 45 minutes or later", 'wats the fastest thing i can get', 'in mein se pehle kaunsa pahunchega?',
+  'Does the first dish arrive within 35 minutes?', 'wich arrives sooner 1st or 2nd', '30 minute ke andar, aur 250 rupaye se kam',
+  'Is there one that comes sooner?', 'not in a hurry anymore', 'aaj kuch spicy khana hai',
+  "I don't want anything spicy", 'spice shud be 1 at most', '4 ya usse zyada spice level wala',
+  'What is your hottest dish?', 'which of dese has d least spice', 'doosri dish kitni teekhi hai?',
+  'Is the first one spicier than the second?', 'veg n not spicy', 'itna teekha nahi, thoda halka',
+  "I don't mind how spicy it is", 'dishes wid 4.5 stars or more', 'sabse zyada rating wali dish dikhao',
+  'Which one here has the highest rating?', 'is the 1st one rated well', 'pehli aur doosri dish ki rating kya hai?',
+  'At least 4 stars, and less than 200 rupees', 'sort dem by rating pls', 'rating kuch bhi ho chalegi',
+  'Only show me kitchens with more than 4.5 stars', 'smth from ur top rated restaurant', 'in mein se kis dish ka kitchen sabse achhi rating wala hai?',
+  'What is the rating of Masala Kitchen 17?', 'whos rated higher, spice express 89 or masala kitchen 17', 'koi shakahari khana dikhao',
+  "I'd like a meal without any meat", 'any veg ones in these?', 'pehli wali dish jain hai kya?',
+  'Jain food for less than 250 rupees', 'show veg ones only', 'ab non veg bhi theek hai',
+  'We are vegetarians. What can we have?', 'nothin farther than 3 km', 'jo kitchen sabse nazdeek ho wahan se kuch',
+  'Which of them is made closest to me?', 'hw many km away is the 1st one', 'pehli aur doosri mein se kaunsi zyada nazdeek hai?',
+  'Show me food from price band 1 kitchens', 'smth that takes less than 15 min to cook', 'in mein se kisko pakne mein sabse kam time lagta hai?',
+  "I'll be hungry at 1 am. What will be available then?", 'wich restaurants are open at 1 am', 'Masala Kitchen 17 khula hai kya abhi?',
+  'I want biryani at midnight', 'smth large pls', 'mithai chahiye, lekin combo wali nahi',
+  'Do any of these come in a large portion?', '1st one is a combo rite?', 'special ho ya large, dono chalenge',
+  'Can I get that in large?', 'need 3 dosas', 'mera bill dikhao',
+  'There are no nuts in my order, are there?', 'make it one less', 'ek aur badha do',
+  'Does anything in my order contain dairy?', 'how much if i take 2 of it', 'doosri wali order mein daal do',
+  "I don't want it any more", 'is my food here yet', 'mera order kitni der mein aayega?',
+  "I'd like to cancel my order, please",
+];
+export const others: Request[] = boxes.map((box, i) => ({
+  id: `${box.field}, ${box.way}, new ${(['plain', 'casual', 'hinglish'] as const)[i % 3]}`, box, style: (['plain', 'casual', 'hinglish'] as const)[i % 3]!, say: fourth[i]!, plan: Array.isArray(box.plan) ? box.plan[i % 3]! : box.plan,
+}));

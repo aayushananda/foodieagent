@@ -46,11 +46,11 @@ const place = '(?:first|second|third|fourth|forth|fifth|sixth|last|1st|2nd|3rd|4
 const one = '(?: (?:one|dish|meal|option|item|wal[aei]))?';
 const choosing = new RegExp(`^${around}(?:(?:add|take|have|order|get|choose|pick|select|go with|go for|want|give me|put|include|get me|i(?:'ll| will) (?:have|take)) )?(?:${count} (?:x |of |plates? of |portions? of |servings? of |plates? |portions? )?)?(?:the |that |this )?(?:${place}${one}|(?:it|this|that|this one|that one|yeh?|ise|isko|wo|woh|yeh? wal[aei]))(?: (?:in|please|pls|to (?:my |the )?(?:basket|cart|bill|order)|add|add karo|add kar do|daal do|daalo|de do|dedo|do|dena|lena|lelo|le lo|chahiye|jodo|jod do|kar do|mangao))*[.!]*$`);
 /** "The first or the second one", and nothing else. */
-const either = new RegExp(`^(?:the )?${place}${one}(?:,? (?:or|ya) (?:the )?${place}${one})+$`);
+const oneOfTwo = new RegExp(`^(?:the )?${place}${one}(?:,? (?:or|ya) (?:the )?${place}${one})+$`);
 const liking = /\b(?:i (?:really )?(?:like|love|prefer|fancy)|looks? (?:good|nice|great|tasty|yummy)|sounds? (?:good|nice|great|tasty|yummy)|(?:mujhe )?.*(?:pasand (?:hai|aaya|aayi)|(?:accha|acha|achha|acchi) (?:lag|hai)))\b/;
 
 const aboutEggs = new Set('but and or par lekin egg anda ande eggetarian eggitarian veg vegetarian meat nonveg non chicken fish maas eat have take allow include also only khata khati khate hoon hu hun hai hain chalta'.split(' '));
-const small = new Set('fine okay works ok great cool budget price cap limit money matter hurry rush wait chinta tension fikar baat bar problem issue anytime chalega chalegi karo se try guys mate thanks thank'.split(' '));
+const small = new Set('fine okay works ok great cool budget price cap limit money matter hurry rush wait chinta tension fikar baat bar problem issue anytime chalega chalegi karo se try guys mate thanks thank after anymore anyway really actually though then now today'.split(' '));
 
 /** Words around the name of a dish that they choose. */
 const picking = new Set('the one ones please pls ok okay yes add take get give me i want would like will have go with for that this it size portion dish wala wali wale waala karo kar do de dena haan'.split(' '));
@@ -143,6 +143,8 @@ const short: [RegExp, Pick<Change, 'what' | 'count'>][] = [
 ];
 const greetings = /^(?:(?:hi|hello|hey|hii+|namaste|hola|yo|good (?:morning|evening|afternoon)|how are you(?: doing)?(?: today)?|how r u|what'?s up|kaise ho(?: aap)?|kya haal (?:hai|chaal)|aap kaise (?:ho|hain))(?: (?:there|genie|twiggy|ji))?[\s,.!]*)+$/;
 const help = /^(?:help(?: me)?|what can you do|what do you do|how does this work|kya kar sakte ho|madad)$/;
+/** "Explain your features", "could you guide me around?" and "aap kya kar sakte ho?" ask about Genie, and about no dish. */
+const aboutGenie = /\b(?:what|how)(?: all| else)? (?:can|do|does|could) (?:you|u|genie|twiggy|this(?: app| site| thing)?|it) (?:do|work|help|offer)\b|\b(?:your|genie'?s|twiggy'?s|the app'?s) (?:features?|functions?|abilities|skills|options)\b|\b(?:guide|assist|help) me(?: (?:around|out|please|here|through (?:this|it)|with (?:this|the app|twiggy)))*$|\bshow me (?:around|how (?:this|it) works)\b|\bhow (?:to|do i|can i) use (?:this|you|twiggy|genie|the app|it)\b|\b(?:aap|tum) (?:mere liye )?kya(?: kya)? kar sakt[aei]\b|\b(?:kaise|kya) madad kar(?:\w*|(?: sakt[aei]))\b/;
 const thanks = /^(?:(?:ok|great|cool|good|nice|perfect) )?(?:thanks?|thank you|thankyou|thx|shukriya|dhanyavaad|dhanyavad)(?: (?:so much|a lot|genie|bhai|ji|bye))*$|^(?:ok )?(?:good ?bye|bye|bye bye|see you(?: later)?|good ?night|alvida|phir milenge)(?: (?:genie|bhai|ji))*$/;
 
 const plan = (plan: Plan): Certain => ({ by: 'plan', plan });
@@ -264,6 +266,7 @@ export function certainly(raw: string, previous: State, rules: { affirmative: bo
     const asked = questionIn(withTheirName(raw, 'Dosa Point 1'));
     return { by: 'whose', ...(asked && ofKitchen(asked) && { question: { ...asked, at: [] } }) };
   }
+  if (aboutGenie.test(total) && !termsIn(raw).length && !placesIn(text, 6).length && !allergiesIn(raw).declared) return plan({ do: 'talk', about: 'help' });
   const question = questionIn(raw) ?? (pending?.kind === 'about' && !wantsNo.test(text) ? answered(pending.question, raw, previous) : null);
   // Only a model can tell what "4 or more" is about. Without one, the facts are still an answer, but a test that leaves out the four is a wrong one.
   const loose = question && !question.about.includes('label') && hasSpareNumber(raw, question);
@@ -282,7 +285,7 @@ export function certainly(raw: string, previous: State, rules: { affirmative: bo
   const [at] = kitchenAt ? placesIn(kitchenAt + ' one', 6) : [];
   if (at) return { by: 'kitchen', place: at };
   // "The first or the second one" still leaves a choice.
-  if (either.test(command)) return change('add');
+  if (oneOfTwo.test(command)) return change('add');
   if (more.test(command)) return plan({ do: 'find', search: {}, free: [], more: true });
   if (review.test(command)) return change('review');
   if (track.test(command)) return plan({ do: 'look', at: ['orders'], about: ['status'], test: null, sort: null });
@@ -327,6 +330,13 @@ export function certainly(raw: string, previous: State, rules: { affirmative: bo
     return both.length < guess.length ? find({ with: both }) : guess.some(inName) ? find({ with: [name] }) : { by: 'name', name };
   }
   return null;
+}
+const either = new Set('or and aur ya either whichever whatever both bhi doesnt dont isnt matter mind care farak nahi padta chalega chalegi fine toh portion portions plate plates serving servings size'.split(' '));
+/** Whether a message has nothing in it but wishes that a menu can answer: "large or special, doesn't matter". No model can say that it's about something else. */
+export function onlyWishes(raw: string): boolean {
+  const terms = termsIn(raw);
+  const said = new Set(terms.flatMap(term => term.said.split(' ')));
+  return terms.length > 0 && terms.every(term => term.wants !== false) && plainWords(tidy(raw)).split(' ').every(word => said.has(word) || asksToSee.has(word) || either.has(word));
 }
 /** Words that nobody would call a dish. */
 export const noFood = (words: string) => !listed(words) && !isKitchen(words) && plainWords(words).split(' ').every(word => common.has(word) || asksToSee.has(word));

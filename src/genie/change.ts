@@ -1,3 +1,4 @@
+import { plainWords } from '../names.ts';
 import { has, inOrder, type Facts, type Field } from '../wants.ts';
 import { termsIn, withoutKitchens } from './heard.ts';
 import type { Change } from './plan.ts';
@@ -86,7 +87,9 @@ export function which<T extends Row>(raw: string, rows: T[], near: { open?: stri
   if (found.by === 'place') return result(found.dishes);
   if (found.by === 'nowhere') return { among: [], nowhere: true };
   const terms = termsIn(text);
-  const about = terms.filter(term => !term.sort && term.meaning!.is !== 'name');
+  // "The steamed one" has a word of the dish's own name in it, and says nothing else about it.
+  const inName = (said: string) => found.by === 'name' && found.dishes.every(dish => ` ${plainWords(dish.dish_name)} `.includes(` ${said} `));
+  const about = terms.filter(term => !term.sort && term.meaning!.is !== 'name' && !inName(term.said));
   const sort = terms.find(term => term.sort)?.sort;
   const word = found.by === 'unknown' ? dishName(text) : '';
   if (word) return { among: [], word };

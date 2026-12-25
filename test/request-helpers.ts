@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { ask, wrong, type Asked } from '../scripts/ask-all.ts';
 import { readMenu, type Dish, type Person } from '../scripts/audit-answers.ts';
-import { boxes, requests, type Plan, type Request } from '../scripts/requests.ts';
+import { boxes, others, requests, type Plan, type Request } from '../scripts/requests.ts';
 import { WebClient } from '../scripts/web-client.ts';
 import type { Provider } from '../src/genie/provider.ts';
 import { harness } from './genie-helpers.ts';
@@ -14,7 +14,8 @@ import { page } from './table-helpers.ts';
 const at = '19:30';
 const most = 21_474_836.47;
 const tables = new Map<string, Plan>(boxes.flatMap(({ table }) => (table ? [[table.say, { name: 'find', args: table.find }] as const] : [])));
-const plans = new Map<string, Plan>([...requests.map(({ say, plan }) => [say, plan] as const), ...tables]);
+const all = [...requests, ...others];
+const plans = new Map<string, Plan>([...all.map(({ say, plan }) => [say, plan] as const), ...tables]);
 const planner = (known: Map<string, Plan>): Provider => ({ label: 'Offline', async propose(request) {
   const plan = known.get(JSON.parse(request.intent).message);
   if (!plan) throw new Error('Nobody answers.');
@@ -24,13 +25,20 @@ const planner = (known: Map<string, Plan>): Provider => ({ label: 'Offline', asy
 export const right = planner(plans);
 /** A model that has laid the table before, and is gone now. */
 export const gone = planner(tables);
+/** A model that says again what it has said before: its first call, and its second one when the first was no use. */
+export const again = (calls: Map<string, Plan[]>): Provider => ({ label: 'Offline', async propose(request) {
+  const { message } = JSON.parse(request.intent) as { message: string };
+  const plan = calls.has(message) ? calls.get(message)!.shift() : tables.get(message);
+  if (!plan) throw new Error('Nobody answers.');
+  return structuredClone(plan) as { name: string; args: Record<string, unknown> };
+} });
 
 /** Each part is a file of its own, so that they can run at the same time. */
 export const parts = 3;
-/** Asks one part of everything, a few people at a time. Gives back what is wrong, how many were answered, and every sentence that no tool backs. */
-export async function everyone(provider: Provider, part: number, fine: (asked: Asked) => boolean = () => false) {
+export const partOf = (part: number) => all.filter(({ box }) => boxes.indexOf(box) % parts === part);
+/** Asks a few people's requests at the same time. Gives back what is wrong, how many were answered, and every sentence that no tool backs. */
+export async function everyone(provider: Provider, mine: Request[], fine: (asked: Asked) => boolean = () => false) {
   const doubts: string[] = [];
-  const mine = requests.filter(({ box }) => boxes.indexOf(box) % parts === part);
   const h = await harness({ provider, budget: most, hooks: { onDoubt: (says, missing) => doubts.push(`${says} (${missing.join()})`) } });
   try {
     const menu = new Map<string, Dish>((await readMenu(h.db)).map(d => [d.id, d]));
@@ -77,12 +85,12 @@ const cannotChat = ({ answer }: Asked) => !answer.table && /^Genie (?:can't chat
 /** The same requests with a model that makes the right plans, and without one. */
 export function askEveryone(part: number) {
   test(`the right plan leads to the right dishes and the right words, part ${part + 1} of ${parts}`, async () => {
-    const { wrong, doubts } = await everyone(right, part);
+    const { wrong, doubts } = await everyone(right, partOf(part));
     assert.equal(wrong, '');
     assert.deepEqual(doubts, []);
   });
   test(`without the model, every request gets a right answer or an honest one, part ${part + 1} of ${parts}`, async t => {
-    const { wrong, answered } = await everyone(gone, part, cannotChat);
+    const { wrong, answered } = await everyone(gone, partOf(part), cannotChat);
     assert.equal(wrong, '');
     t.diagnostic(`${answered} were answered without the model`);
   });

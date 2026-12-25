@@ -13,7 +13,7 @@ import type { Requirement } from './store.ts';
 const single = (word: string) => word.replace(/(?<=[^s])s$/, '');
 const tokens = (words: string[]) => new Set(words.flatMap(word => plainWords(word).split(' ')).map(single));
 /** Whether a search has this wish: yes, the other way round, or not at all. */
-function inSearch(term: Term, search: SearchInput, parts: Requirement[] = []): boolean | null {
+export function inSearch(term: Term, search: SearchInput, parts: Requirement[] = []): boolean | null {
   const { with: all = [], with_any: any = [], without: none = [], query, cuisine, exclude_allergens = [], ranges = {} } = search;
   const wants = [...all, ...any, ...(query ? [query] : []), ...parts.map(part => part.name)];
   if (term.sort) {
@@ -111,13 +111,31 @@ export function doubts(text: string, search: SearchInput, parts?: Requirement[],
   return { missing, turned, bounds, spare: [...new Set(lost)].filter(n => n !== price?.inr && n !== minutes && n * 60 !== minutes) };
 }
 
+/** The fact of a dish that a word speaks about. A name may only say which dish they mean. */
+const factOf = { mark: 'diet', taste: 'spice', size: 'size', cuisine: 'cuisine', allergen: 'label' } as const satisfies Partial<Record<Meaning['is'], About>>;
+/** "Is the first one a combo?" with the combo in its test. A model may only have passed on which dish it is, and then nobody hears a no. */
+export function asTested(text: string, plan: Look): Look {
+  const facts: About[] = [...Object.values(factOf), 'everything'];
+  if (plan.at.some(label => !/^(?:[SB]\d+|table|these)$/i.test(label)) || plan.about.some(topic => !facts.includes(topic))) return plan;
+  const plain = ' ' + plainWords(text) + ' ';
+  const missing = termsIn(text).filter(({ said, meaning, sort, wants }) => {
+    const fact = sort || !meaning || !(meaning.is in factOf) ? null : factOf[meaning.is as keyof typeof factOf];
+    // "Is the spicy one vegetarian?" points at a dish with its first word, and asks about it with the second.
+    return fact && !plan.about.includes(fact) && !new RegExp(` (?:the|that|this) ${said} (?:one|dish|portion)s? | ${said} wal[aei] `).test(plain) && inSearch({ said, meaning, wants }, plan.test ?? {}) === null;
+  });
+  if (!missing.length) return plan;
+  // Nobody spoke of its label.
+  const about = plan.about.filter(topic => topic !== 'label' || missing.some(term => term.meaning?.is === 'allergen') || /\b(?:label|ingredient|allergen|contain)/.test(plain));
+  return { ...plan, about, test: missing.reduce((all, term) => plus(all, term), plan.test ?? {}) };
+}
+
 /** What a question asks about, when it says so in plain words. */
 const topics: [About, RegExp][] = [
   ['km', /\bhow far\b|\bdistance\b|\bfar (?:away|is|from)\b|\bkitn[aei] door\b|\bdoori\b/],
   ['minutes', /\bhow (?:long|soon|quickly|many minutes)\b(?!.*\bopen\b)|\bdelivery time\b|\bkitn[aei] (?:der|time|samay|waqt|minute|min)\b|\bkab (?:tak )?(?:aa|mil|pahun)\w*/],
   ['price', /\b(?:price(?! bands?)|cost|costs|daam)\b|\bhow much\b(?! (?:time|longer|spic))|\bkitne (?:ka|ki|ke|rupaye|paise)\b/],
   ['rating', /\b(?:rating|rated|stars?)\b/], ['spice', /\bhow (?:spicy|hot)\b|\bspice level\b|\bkitn[aei] (?:teekh|tikh|spicy|mirch)\w*/],
-  ['hours', /\bopening (?:hours|times?)\b|\bhow (?:long|late) .*\bopen\b|\bwhen (?:do|does|will|is) .*\b(?:open|close)\b|\bkab (?:khul|band)\w*/],
+  ['hours', /\bopening (?:hours|times?)\b|\b(?:earliest|first|next) (?:opening|to open)\b|\bhow (?:long|late) .*\b(?:open|order)\b|\b(?:when|what time) (?:do|does|will|is|are|can) .*\b(?:open\w*|clos\w*|serv\w*|start\w*|begin\w*)\b|\b(?:kab|kitne baje)(?: tak)? (?:\w+ )?(?:khul|band|shuru)\w*/],
 ];
 /** A question the way they asked it. A model may have heard a price in "kitna door hai?", or have left out the hour. */
 export function asAsked(text: string, plan: Look): Look {

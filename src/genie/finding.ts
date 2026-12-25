@@ -1,5 +1,5 @@
 import type { SearchInput } from '../contract.ts';
-import { onTheMenu, plainWords } from '../names.ts';
+import { goesBy, onTheMenu, plainWords } from '../names.ts';
 import { isKitchen, meaningOf, onScreen, present, sameKitchen, settled } from '../wants.ts';
 import { join } from '../why.ts';
 import { capital, heading, inOneLine, inside } from '../wording.ts';
@@ -63,19 +63,25 @@ function groupsOf({ search, parts }: Pick<Asked, 'search' | 'parts'>): string[] 
 }
 /** Words that go on from the last search, words that may well start another one, and words that leave no doubt that they do. */
 const goesOn = /\b(?:cheaper|costlier|spicier|milder|quicker|faster|sooner|closer|nearer|better|same|still|ones?|it|them|these|those|wal[aei]|wahi|inme(?:in)?)\b|\bless (?:spicy|expensive|hot)\b|\bmore expensive\b|\baur (?:sast|teekh|tikh|jaldi|kam|spicy|halk)/;
+/** "Only the North Indian ones" picks from what they were looking at, whatever food it names. */
+const narrows = /\b(?:only|just|sirf|bas|keval)\b(?: [\w-]+){1,4} (?:ones|wal[aei]|waal[aei])\b|\bthe(?: [\w-]+){1,3} ones\b/;
 const leavesIt = /\b(?:forget|instead|actually|new|start (?:over|again)|never ?mind|leave (?:it|that|this)|rehne do|ja+ne do|chh?odo|chh?od do)\b|\b(?:something|anything|kuch) (?:else|different|alag|aur(?! (?:sast|teekh|tikh|jaldi|kam|spicy|halk)))/;
 const startsNew = /\b(?:something|anything|everything|all|some|kuch|koi|sab|food|khana|khane|eat|dish(?:es)?|items?|options?|meals?|menu|things?|want|need|looking|craving|feel|mood|hungry|bhook|chahiye|have|got|sell|breakfast|lunch|dinner|snacks?|supper)\b/;
 /**
  * "Cheaper" after "biryani" is cheaper biryani. A model should give the whole new search, and sometimes it gives only the change.
  * Then the rest of the last search goes back in. That needs a message without any food of its own, and a plan that has lost all of it.
  */
-export function onTop(raw: string, plan: Find, last: SearchInput, parts: Asked['parts']): Find {
+export function onTop(raw: string, plan: Find, before: SearchInput, parts: Asked['parts']): Find {
+  // The page says "spicy" with a word, and a plan has a range for it.
+  const last = settled(before);
   const text = ' ' + tidy(raw) + ' ';
   const terms = termsIn(raw);
   const food = (s: SearchInput) => !!s.cuisine || !!s.restaurant_id || [...s.with ?? [], ...s.with_any ?? []].some(word => !['mark', 'size'].includes(meaningOf(word).is));
-  if (plan.more || plan.parts || plan.always || food(plan.search) || !(plan.free.length || Object.values(plan.search).flat().length)) return plan;
+  const picked = narrows.test(text) && !parts?.length;
+  if (plan.more || plan.parts || plan.always || (food(plan.search) && !picked) || !(plan.free.length || Object.values(plan.search).flat().length)) return plan;
   if (leavesIt.test(text) || (startsNew.test(text) && !goesOn.test(text))) return plan;
-  if (kitchenWishes(raw).some(({ wants }) => wants) || terms.some(({ meaning, wants }) => wants !== false && !!meaning && ['name', 'cuisine', 'allergen'].includes(meaning.is))) return plan;
+  const wished = terms.filter(({ meaning, wants }) => wants !== false && !!meaning && ['name', 'cuisine', 'allergen'].includes(meaning.is));
+  if (kitchenWishes(raw).some(({ wants }) => wants) || (wished.length && !picked)) return plan;
   if (parts?.length) return { ...plan, parts };
   const fields = ({ max_price_inr, under_inr, max_eta_minutes, ranges = {}, veg_only, jain_only, open_at, without }: SearchInput) => ({
     price: max_price_inr !== undefined || under_inr !== undefined || !!ranges.total_inr, minutes: max_eta_minutes !== undefined || !!ranges.eta_minutes, diet: !!veg_only || !!jain_only, spice: !!ranges.spice_level,
@@ -91,6 +97,8 @@ export function onTop(raw: string, plan: Find, last: SearchInput, parts: Asked['
   if (!food(last) && (!names.some(name => had[name]) || names.some(name => had[name] && has[name] && !spoken[name]))) return plan;
   const { with: all = [], with_any: any, without = [], ranges, exclude_allergens = [], ...rest } = plan.search;
   const left: SearchInput = { ...terms.reduce((search, term) => (term.sort ? search : minus(search, term)), last) };
+  // "Chinese or North Indian" is over once they pick one of the two.
+  if ((left.with_any?.length ?? 0) < (last.with_any?.length ?? 0)) delete left.with_any;
   // A new number takes the place of the old one, and "any price" lifts it.
   const gone = (name: 'price' | 'minutes' | 'spice') => has[name] || plan.free.includes(name);
   const kept = { ...left.ranges };
@@ -103,6 +111,17 @@ export function onTop(raw: string, plan: Find, last: SearchInput, parts: Asked['
     ...left, ...rest, ranges: { ...kept, ...ranges }, with: [...left.with ?? [], ...all], with_any: any ?? left.with_any, without: [...left.without ?? [], ...without],
     exclude_allergens: [...left.exclude_allergens ?? [], ...exclude_allergens],
   }) as SearchInput) };
+}
+
+/** "And dosa?" after paneer asks for dosa. A model may keep the old dish next to it, and nobody makes a dosa that is paneer as well. */
+export function inItsPlace(text: string, plan: Find, last: SearchInput): Find {
+  const plain = plainWords(tidy(text));
+  const named = termsIn(text).filter(({ meaning, wants }) => meaning?.is === 'name' && wants !== false).map(term => term.said);
+  if (!named.length || plan.parts || /\b(?:with|along|both|also|too|together|plus|saath|sath|bhi|dono)\b/.test(plain)) return plan;
+  const old = [...last.with ?? [], ...last.with_any ?? []].filter(word => meaningOf(word).is === 'name' && !isKitchen(word) && !` ${plain} `.includes(` ${plainWords(word)} `));
+  const goes = (word: string) => old.includes(word) && ![...onTheMenu].some(name => goesBy(name, word) && named.some(other => goesBy(name, other)));
+  const { with: all, with_any: any } = plan.search;
+  return [...all ?? [], ...any ?? []].some(goes) ? { ...plan, search: present({ ...plan.search, with: all?.filter(word => !goes(word)), with_any: any?.filter(word => !goes(word)) }) } : plan;
 }
 
 export const doesNotMatter = "Doesn't matter";
@@ -125,7 +144,10 @@ export function either(one: Asked, two: Asked, hi: boolean): Either | null {
   const options = [{ label: a, search: one.search, ...(one.parts && { parts: one.parts }) }, { label: b, search: two.search, ...(two.parts && { parts: two.parts }) }];
   if (a === doesNotMatter) return either(two, one, hi);
   if (b === doesNotMatter) return { options, asks: hi ? `${a} chahiye, ya koi farak nahi padta?` : `Should it be ${inside(a)}, or doesn't that matter?` };
-  return { options, asks: hi ? `Aapka matlab ${inside(a)} ya ${inside(b)}?` : `Did you mean ${inside(a)} or ${inside(b)}?` };
+  const [or, ya] = / (?:or|ya) /.test(a + b) ? [', or', ', ya'] : [' or', ' ya'];
+  // On a button "Sweet" is enough.
+  const [this_, that] = [a, b].map(label => inside(label).replace(/^(?:sweet|spicy|mild)$/, hi ? 'kuch $&' : 'something $&'));
+  return { options, asks: hi ? `Aapka matlab ${this_}${ya} ${that}?` : `Did you mean ${this_}${or} ${that}?` };
 }
 
 /** Whether they say how they eat, next to the name of a dish such as "veg thali". */

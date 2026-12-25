@@ -15,7 +15,7 @@ test('a slip in a word that matters is put right', () => {
 
 test('real words, other dishes and the names of kitchens stay as they are', () => {
   for (const text of ['I have cancer, what can I eat?', 'something light for later', 'a chance to change it', 'Urban Kitchen 119, please', 'food from Royl Kitchen 9', 'magar mujhe paani manga do', 'saste aur sabhi khane', 'poha, thukpa and lasagna',
-    'the waiter was better', 'I don’t want it', "that's not mine", 'show me 2 of those for 300']) assert.equal(mend(text), text);
+    "I'm looking for a table, and I booked one", 'when do they close?', 'itna teekha nahi', 'jitna jaldi ho sake', 'iski keemat bata do', 'the waiter was better', 'I don’t want it', "that's not mine", 'show me 2 of those for 300']) assert.equal(mend(text), text);
 });
 
 test('an allergy with a slip in it still counts, and a yes with one does not', () => {

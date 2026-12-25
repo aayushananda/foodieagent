@@ -49,10 +49,10 @@ export const tools: ModelRequest['functions'] = [
   { name: 'find', description: 'Show dishes. Give the whole search, not only what is new.', parameters: object({
     with: said(list, 'each of these must fit: food, ingredient, allergen, cuisine, kitchen, size, veg, egg, meat, jain, spicy, mild, sweet'),
     any: said(list, 'one of these is enough'), without: said(list, 'none of these'),
-    limits: said(list, `number limits: ${Object.keys(numbers).join(', ')} with <, <=, >, >= or a range, as in "price<300", "spice<=2", "minutes 20-30". "any price" lifts one`),
+    limits: said(list, `number limits: ${Object.keys(numbers).join(', ')} with <, <=, >, >= or a range, as in "price<300", "spice<=2", "minutes 20-30". minutes is until it arrives, cooking is until it is cooked, rating is the dish's own, km is how far the kitchen is. "any price" lifts one`),
     sort: said(text, 'least or most, and a number: "least price", "most rating"'), open_at: said(text, 'kitchens open at this time, "01:00"'), count: said(whole, 'portions, only when they say how many'),
     together: said({ type: 'array', items: object({ dish: text, count: whole }, ['dish']) }, 'two or three dishes for one order'), always: said(list, 'how they always eat: veg, jain, egg, vegan'),
-    more: said({ type: 'boolean' }, 'other dishes for the same search'), rest: said(text, 'their words for anything else they ask for in this message'),
+    more: said({ type: 'boolean' }, 'other dishes for the same search'), rest: said(text, 'a second, different thing they ask for in this message, in their words'),
   }) },
   { name: 'look', description: 'Answer a question. Changes nothing.', parameters: object({
     at: said(list, 'labels (S1, B1, R1), table, bill, orders, kitchens, or the name of a dish or kitchen'),
@@ -165,6 +165,9 @@ export function planOf(raw: { name: string; args: unknown }): Plan {
     case 'find': return finding(check(find));
     case 'look': {
       const args = check(look);
+      // "What time do they open?" has no time in it, and nothing to sort by.
+      const opening = [args.sort, args.open_at].some(says => /open|hour|clos|earl|\?|time|tomorrow|morning/i.test(says ?? ''));
+      if (opening) Object.assign(args, { about: [...new Set([...args.about ?? [], 'hours'])], sort: /open|hour|clos/i.test(args.sort ?? '') ? undefined : args.sort, open_at: /^\d/.test(args.open_at ?? '') ? args.open_at : undefined });
       const about = (args.about ?? []).map(topic => {
         const plain = topic.toLowerCase().replaceAll(' ', '_') as About;
         return plain in numbers || (facts as readonly string[]).includes(plain) ? plain : wrong();

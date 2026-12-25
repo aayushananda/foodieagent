@@ -58,8 +58,11 @@ export const it = /\b(?:it|its|it's|this|that|this one|that one|yeh?|is(?:me|mei
 const those = /\b(?:these|those|any of|either|all of|each|which one|which ones|which of|which dish|which dishes|the (?:dishes|options)|in(?:me|mein|mein se|ka|ke|ki)|kaun ?s[aei]|sab (?:mein|me)|here|on the table)\b/;
 /** Only what is in front of them. "Which dish" can also mean any on the menu. */
 const ofThese = /\b(?:of (?:these|those|them)|in(?:me|mein|mein se| sab mein| dono mein)|on the table)\b/;
+/** "Which ones are Chinese?", "inme se sabse sasta kaunsa hai?" picks among the dishes on the table. "Which ones do you have?" doesn't. */
+const picking = /^(?:(?:and|so|but|ok|okay|then|hey|genie|now|aur|toh?|achha|accha)[, ]+)*which ones?\b(?! (?:do|can|could|would|should|will|did) (?:you|i|we|they)\b)|\b(?:which|what|any|kaun ?s[aei]|kis\w*|kitn[ei]|koi)\b.*\b(?:(?:of|from|among|amongst|out of) (?:these|those|them)\b(?! (?:kitchens?|restaurants?|places?))|on the table\b)|\b(?:in ?mein|in ?me|in (?:sab|dono|teeno) (?:mein|me))\b(?: se)?\b/;
+export const picksOne = (text: string) => picking.test(tidy(text)) && !/\b(?:none|not any|don'?t (?:want|like)|other than|instead|something else|anything else|kuch aur|koi aur)\b/.test(tidy(text));
 
-const orders = /\b(?:my|the|our|mera|mere|last|latest) (?:orders?|deliver(?:y|ies)|food|khana)\b|\btrack\b/;
+export const mine = /\b(?:my|the|our|mera|mere|last|latest) (?:orders?|deliver(?:y|ies)|food|khana)\b|\btrack\b/;
 const basket = /\b(?:my|the|whole) (?:basket|cart|bill|total)\b|\b(?:in all|altogether|total)\b/;
 const labelWords = /\b(?:labels?|labell?ed|ingredients?|allergens?|allergy (?:info\w*|label|advice)|samagri|contents?)\b/;
 const made = /\bwhat(?:'s| is| are|s| all)?(?: all| exactly| else| actually)?(?: is| are)?(?: there)? (?:in(?!(?: my| the)? (?:basket|cart|bill|order|total|hyderabad|mumbai|delhi|pune|chennai|bengaluru))|inside)\b|\bwhat (?:goes|went|do they put|do you put)(?: in| into)\b|\bmade (?:of|from|with|out of)\b|\bwhat does (?:it|this|that|the .+) (?:contain|have|include)\b/;
@@ -69,13 +72,15 @@ const contains = /\b(?:contain(?:s|ing)?|includes?|have|has|got|free|without|bin
 export const asksInside = /\b(?:have|has|having|got|contain\w*|includ\w*|(?:come|comes|served) with|made (?:with|of|from)|(?:is|are) there|in (?:it|this|that|them|these|the)|(?:mein|main|me)(?=(?: \w+)* (?:hai|hain|hota|hoti|hoga|hogi|daal\w*|dala|dali)\b))\b/;
 const safe = /\b(?:safe|suitable|(?:can|could|should|may) (?:i|we|he|she|they|my \w+) (?:eat|have|take|order)|kha sakt[aeiy]\w*|(?:theek|thik|sahi) (?:hai|rahega|rahegi)|(?:ok|okay|fine|all right|alright) (?:for|to eat|with my))\b/;
 const allergic = /\b(?:allergic|allerg(?:y|ies)|intoleran\w+)\b/;
-const asks = /[?？]|^(?:is|are|does|do|did|has|have|can|could|would|should|will|what|whats|what's|which|how|who|tell|describe|explain|read|check|any|kya|kaun\w*|kitn\w+)\b|\b(?:kya|kaun ?s[aei]|kitn[aei]|bata(?:o|iye|do| do| dijiye)?|batana|tell me|let me know|does (?:it|this|that|the)|is (?:it|this|that|the)|has (?:it|the)|do (?:they|these|any)|whether|i wonder|hai na|(?:hai|hain) kya)\b/;
+export const asks = /[?？]|^(?:is|are|does|do|did|has|have|can|could|would|should|will|what|whats|what's|which|how|who|tell|describe|explain|read|check|any|kya|kaun\w*|kitn\w+)\b|\b(?:kya|kaun ?s[aei]|kitn[aei]|bata(?:o|iye|do| do| dijiye)?|batana|tell me|let me know|does (?:it|this|that|the)|is (?:it|this|that|the)|has (?:it|the)|do (?:they|these|any)|whether|i wonder|hai na|(?:hai|hain) kya)\b/;
 /** "Egg or no egg?", "jain hai ya nahi", "with or without dairy?" want to know which it is, and ask for neither. */
 const orNot = /\b(\w+)(?: (?:hai|hain|hota|hoti))? (?:or|ya|ki|ke) (?:not|no|nahi|nahin|nai|without|bina)(?: (?:any )?(?:\1|it|that))?(?: (?:hai|hain|hota|hoti))?[?!. ]*$|^(?:(?:is|does|do) (?:it|this|that|these) (?:come )?)?with or without (?:any )?\w+[?!. ]*$/;
 const vegOrNot = /\bveg\w* (?:or|ya) (?:is it )?non[ -]?veg\w*|\bnon[ -]?veg\w* (?:or|ya) (?:is it )?veg/;
 const hotOrMild = /\b(?:spicy|hot|teekh[aei]|tikh[aei]) (?:or|ya) (?:mild|halk[aei]|fee?k[aei])\b|\b(?:mild|halk[aei]|fee?k[aei]) (?:or|ya) (?:spicy|hot|teekh[aei]|tikh[aei])\b/;
 const nahiToh = /\b(?:toh?|to) (?:nahi|nahin|nai)\b/;
 /** They want to see dishes. "Something without dairy" is no question about a dish. */
+/** Somebody who is hungry wants to see food, however they put it. */
+export const hungry = /^(?!.*\b(?:not|no|nahi|nahin|isn'?t|aren'?t|don'?t)\b).*\b(?:hungry|hunger|starv\w*|famished|peckish|crav\w*|munchies|appetite|bhoo?k\w*|mann? (?:hai|kar raha|ho raha))\b/;
 const seeking = /\b(?:something|anything|some|kuch|koi|dishes|options|food|meals?|(?<!\bthe )sweets?|desserts?|khana|do you (?:have|sell)|have you got|show me (?:a|an|all|some|more|only)|find|search|suggest|recommend|looking for|craving|i (?:want|need)|dhoondo|dikhao)\b/;
 
 /** "Could I get paneer without gluten?" is a polite wish. "Can I have it with my allergy?" is a question. */
@@ -204,14 +209,14 @@ function firstQuestion(raw: string): Inquiry | null {
   const either = orNot.test(text) || vegOrNot.test(text) || hotOrMild.test(text);
   const asking = either || asks.test(text) || nahiToh.test(text);
   const diet = /\bjain\b/.test(text) ? 'jain' : /\bvegan\b/.test(text) ? 'vegan' : /\b(?:veg|vegetarian|veggie|shakahari)\b/.test(text) ? 'veg' : undefined;
-  if (orders.test(text) || basket.test(text)) {
+  if (mine.test(text) || basket.test(text)) {
     // What their order costs and where it is has other answers. What is in its dishes is on the labels.
     if (!placesIn(text, 6).length && ((labels.length && asking && (contains.test(text) || safe.test(text) || nahiToh.test(text))) || labelWords.test(text) || (asking && /\bsafe\b/.test(text))))
       return { at: [/\b(?:last|latest|previous|pichhl[aei])\b/.test(text) ? 'orders' : 'bill'], about: ['label'], test: labels.length ? { with_any: labels } : null, sort: null, ...(safe.test(text) && { safe: true }) };
     if (silent.length && asking && !placesIn(text, 6).length && !seeking.test(text)) return { at: [/\b(?:last|latest|previous|pichhl[aei])\b/.test(text) ? 'orders' : 'bill'], about: [], test: { with: silent }, sort: null };
     const eats = /\bnon[ -]?veg\w*|\b(?:meat|maa?ns|maas)\b/.test(text) ? 'nonveg' : diet;
     if (eats && asking && !placesIn(text, 6).length && !seeking.test(text) && !/\b(?:options?|(?:is|are) there|for my)\b/.test(text)) return { at: [/\b(?:last|latest|previous|pichhl[aei])\b/.test(text) ? 'orders' : 'bill'], about: [], test: { with: [vegOrNot.test(text) ? 'veg' : eats] }, sort: null, ...(either && { which: true }) };
-    if (orders.test(text) || (!labelWords.test(text) && !made.test(text))) return null;
+    if (mine.test(text) || (!labelWords.test(text) && !made.test(text))) return null;
   }
   const quantity = portionsIn(text);
   const about = (topic: About | null, test: SearchInput | null = null, more: Partial<Inquiry> = {}): Inquiry => ({ at: [], about: topic ? [topic] : [], test, sort: null, ...(either && { which: true }), ...more });

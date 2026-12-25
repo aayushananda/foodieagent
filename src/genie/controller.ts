@@ -11,20 +11,21 @@ import { capital, heat, superlative } from '../wording.ts';
 import { actionPolicy, approval, consents, unverified } from './actions.ts';
 import { sets } from './baskets.ts';
 import { asksFor, countsIn, sides, which, type Which } from './change.ts';
-import { anyOfThese, asAsked, backed, doubts, minus, plus } from './check.ts';
+import { anyOfThese, asAsked, asTested, backed, doubts, minus, plus } from './check.ts';
 import { Gateway, type Progress, type Hooks } from './client.ts';
-import { certainly, noFood, type Certain, type Sure } from './exact.ts';
-import { apartFrom, either, inTheirWords, instead, leftOver, onTop, ownPart, realKitchens, titleOf, together, type Asked, type Either } from './finding.ts';
+import { certainly, noFood, onlyWishes, type Certain, type Sure } from './exact.ts';
+import { apartFrom, either, inItsPlace, inTheirWords, instead, leftOver, onTop, ownPart, realKitchens, titleOf, together, type Asked, type Either } from './finding.ts';
 import { allergiesIn, eats, minutesIn, priceIn, termsIn } from './heard.ts';
 import { binding, cap, current, limits, ofOrder } from './intent.ts';
 import { language } from './language.ts';
 import { blocked, focused, look, valueOf, type Inquiry } from './look.ts';
 import { note } from './metrics.ts';
+import { asMeant, asSearch, settledAlready, wholeOf } from './meant.ts';
 import { active, called, cancelling, publicOrder, statusOf, visible, type Receipt } from './orders.ts';
 import type { Change, Find, Plan } from './plan.ts';
 import { decide, redact, turnAllowance, type Facts } from './planner.ts';
 import type { Provider } from './provider.ts';
-import { dishWords, tidy } from './read.ts';
+import { dishWords, hungry, tidy } from './read.ts';
 import { screen, type Event } from './screen.ts';
 import { answerTo, topicOf, withTheirName } from './service.ts';
 import { mend } from './spelling.ts';
@@ -378,7 +379,7 @@ export class Controller {
           plan = { ...plan, more: false, search: { ...(elsewhere ? ownPart(filters, next.kept) : mine()), ...plan.search }, parts: plan.parts ?? next.parts };
         }
       }
-      if (guess) plan = onTop(mainly, plan, mine(), next.parts);
+      if (guess) plan = onTop(mainly, inItsPlace(mainly, plan, mine()), mine(), next.parts);
       if (plan.more) {
         next.turned = 'more';
         // After an edit the old menu has been retired. Refresh it against the current basket.
@@ -691,16 +692,19 @@ export class Controller {
       // "Butter chicken hata kar kuch sasta do" takes nothing away without putting something in its place.
       // "One more jeera rice" is the first one, when the order is empty.
       const first = plan.what === 'more' && !cart.lines.length && termsIn(text).some(term => term.meaning?.is === 'name' && term.wants !== false);
-      const what = plan.what === 'remove' && sides(text) ? 'swap' : first ? 'add' : plan.what;
+      const said = countsIn(text).filter(n => n > 1);
+      const times = /\b(?:tripl\w*|thrice|teen gun[aei])\b/.test(tidy(text)) ? 3 : /\b(?:doubl\w*|twice|dugn[aei]|dogun[aei])\b/.test(tidy(text)) ? 2 : 0;
+      // "Double it" and "quantity do plates kar do" say how many there should be, and a model may take that for one more.
+      const exact = guess && ['add', 'more', 'less'].includes(plan.what) && cart.lines.length > 0 && !asksFor(text, plan.what as 'more') && asksFor(text, 'set') && (times > 0 || said.length === 1);
+      const what = exact ? 'set' : plan.what === 'remove' && sides(text) ? 'swap' : first ? 'add' : plan.what;
       // Nothing to change here, and an order that a kitchen has already.
       if (!cart.lines.length && ['remove', 'set', 'more', 'less', 'empty'].includes(what) && (await placed()).map(publicOrder).some(active)) {
         return pick("That order is with the kitchen already, so I can't change it. What would you like in a new one?", 'Woh order kitchen ke paas hai, isliye badal nahi sakta. Naye order mein kya chahiye?');
       }
       if (guess && !first && what !== 'review' && what !== 'order' && what !== 'allow' && !asksFor(text, what)) throw new Problem('NOT_A_CHANGE', 'They have not asked for this.');
-      const said = countsIn(text).filter(n => n > 1);
       // A model can't multiply an order. The number has to be theirs.
-      const wrongCount = guess && (said.length > 1 || (plan.count !== undefined && plan.count > 1 && !said.includes(plan.count)));
-      const count = plan.count ?? said[0];
+      const wrongCount = guess && !exact && (said.length > 1 || (plan.count !== undefined && plan.count > 1 && !said.includes(plan.count)));
+      const count = exact ? said[0] : plan.count ?? said[0];
       switch (what) {
         case 'review': case 'order':
           if (notYet.test(text)) return pick("Okay, I haven't ordered anything. Your dishes are still there.", 'Theek hai, kuch order nahi kiya. Aapki dishes waise hi hain.');
@@ -729,9 +733,9 @@ export class Controller {
           const line = lineOf(plan, text);
           if (typeof line === 'string') return line;
           const name = short(line.dish_name);
-          const times = what === 'set' ? (plan.count === -3 || /\btripl/.test(text) ? 3 : plan.count === -2 || /\b(?:doubl|twice)/i.test(text) ? 2 : 0) : 0;
-          if (wrongCount && !times) return howMany(name);
-          const quantity = what === 'remove' ? 0 : times ? line.quantity * times : what === 'set' ? count : line.quantity + (what === 'more' ? 1 : -1) * (count ?? 1);
+          const by = what === 'set' ? (plan.count === -3 ? 3 : plan.count === -2 ? 2 : times) : 0;
+          if (wrongCount && !by) return howMany(name);
+          const quantity = what === 'remove' ? 0 : by ? line.quantity * by : what === 'set' ? count : line.quantity + (what === 'more' ? 1 : -1) * (count ?? 1);
           if (quantity === undefined) return howMany(name);
           requestLabel = quantity > 0 ? 'Make it ' + quantity : 'Take it off my order';
           return applyEdit(quantity > 0 ? { operation: 'set', line_id: line.line_id, quantity } : { operation: 'remove', line_id: line.line_id });
@@ -808,12 +812,16 @@ export class Controller {
       else next.asked = { question, text: redact(words, user), ...about };
       return answered.says;
     };
-    const talk = (about: Extract<Plan, { do: 'talk' }>['about']) => {
+    const talk = (about: Extract<Plan, { do: 'talk' }>['about']): Promise<string> | string => {
       next.choices = choices;
       if (about === 'thanks') return pick('You’re welcome. Enjoy your food.', 'Khushi hui. Khaane ka mazaa lijiye.');
       if (about === 'no') return declined();
+      // "Go ahead only if it comes early" is no yes. The review has the price and the time, and whoever likes them can say so.
+      if (about === 'other' && pending() && 'quote' in pending()! && cart.lines.length && /\b(?:if|unless|only|provided|as long as|agar|tabhi|proceed|go ahead|order|place|confirm)\b/i.test(text) && !notYet.test(text)) return review(true);
       const topic = topicOf(text, false);
       if (topic) return answerTo(topic, hi);
+      // "I feel peckish" has everything to do with food.
+      if (about === 'other' && hungry.test(tidy(text))) return finding({ do: 'find', search: {}, free: [] }, true);
       if (about === 'other') return pick('I can only help with food and your orders. What would you like to eat?', 'Main sirf khaane aur orders mein madad kar sakta hoon. Kya khana hai?');
       return pick('Hi! Tell me what you feel like eating. I can find dishes, read their labels, and order and track them for you.',
         'Namaste! Kya khana hai? Main dishes dhoondta hoon, label padhta hoon, aur order aur track bhi karta hoon.');
@@ -886,21 +894,33 @@ export class Controller {
       return waiting ? whichDish() : pick("There's nothing to say yes to yet. What would you like to eat?", 'Abhi haan kehne layak kuch nahi hai. Kya khana hai?');
     };
 
-    const carryOut = async (plan: Plan, guess: boolean): Promise<string> => {
+    const carryOut = async (given: Plan, guess: boolean): Promise<string> => {
+      const plan = guess ? asMeant(given, text, { last: ownPart(previous.filters ?? {}, previous.kept), dishes: choices.length, bill: cart.lines.length > 0, orders: !!previous.orders?.length }) : given;
       if (guess && !rules.declared && plan.do !== 'find' && plan.do !== 'ask') {
         // "Which of these has no dairy?" asks about dairy. It doesn't leave it out.
         if (plan.do === 'look') Object.assign(next, { filters: filters = avoiding(told) });
       }
       if (guess && plan.do !== 'talk' && plan.do !== 'ask') {
-        next.rest = 'rest' in plan && plan.rest || leftOver(text, plan.do, plan.do === 'find' ? [...plan.search.with ?? [], ...plan.search.with_any ?? [], ...plan.parts?.map(part => part.name) ?? []] : []);
+        const rest = 'rest' in plan && plan.rest || '';
+        next.rest = rest && !wholeOf(text, rest) ? rest : leftOver(text, plan.do, plan.do === 'find' ? [...plan.search.with ?? [], ...plan.search.with_any ?? [], ...plan.parts?.map(part => part.name) ?? []] : []);
         mainly = apartFrom(text, next.rest);
       }
       switch (plan.do) {
-        case 'find': return finding(plan, guess);
-        case 'look': return answer(guess ? inquiry(plan) : plan);
+        case 'find': {
+          const says = await finding(plan, guess);
+          if (next.rest && settledAlready(next.rest, { ...filters, with: [...filters.with ?? [], ...(filters.restaurant_id && next.kitchen ? [next.kitchen] : [])] }, next.parts)) delete next.rest;
+          return says;
+        }
+        case 'look': {
+          const asked = guess ? inquiry(plan) : plan;
+          if (next.rest && settledAlready(next.rest, asSearch(asked), undefined, asked.at)) delete next.rest;
+          return answer(asked);
+        }
         case 'change': return change(plan, guess);
         // "Hi, something sweet?" is more than a hello.
-        case 'talk': return guess && plan.about !== 'thanks' && termsIn(text).length ? lost() : talk(plan.about);
+        case 'talk':
+          if (!guess || plan.about === 'thanks' || !termsIn(text).length) return talk(plan.about);
+          return onlyWishes(text) ? finding({ do: 'find', search: termsIn(text).reduce((all, term) => plus(all, term), {} as SearchInput), free: [] }, true) : lost();
         case 'ask': {
           const options = plan.options.map(option => (guess ? backed(option, text, previous.filters ?? {}, previous.kept ?? {}) : option));
           const question = either(...options.map(option => together(option, avoid(), next.kept)) as [Asked, Asked], hi);
@@ -911,8 +931,9 @@ export class Controller {
     /** Whatever a model has left out of a question. Looking changes nothing, so their own words can simply be added. */
     const inquiry = (plan: Extract<Plan, { do: 'look' }>): Inquiry => {
       const terms = termsIn(text);
-      const sort = plan.sort ?? terms.find(term => term.sort)?.sort ?? null;
-      const asked = asAsked(text, plan);
+      // The earliest kitchen is the first one to open, and not the quickest one to deliver.
+      const sort = plan.sort ?? (plan.about.includes('hours') ? null : terms.find(term => term.sort)?.sort ?? null);
+      const asked = asAsked(text, asTested(text, plan));
       return { ...asked, test: asked.test && anyOfThese(text, asked.test), sort };
     };
     /** Something cheaper or quicker than the dish they mean, or than all of these. No menu says why a dish costs so much. */

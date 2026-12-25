@@ -1,13 +1,15 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { requests } from '../scripts/requests.ts';
+import { boxes, others, requests } from '../scripts/requests.ts';
 import { planOf } from '../src/genie/plan.ts';
 import { askEveryone } from './request-helpers.ts';
 
-test('there are three requests for each box, and every one of them can be written as a plan', () => {
+test('there are three requests for each box and one more, and every one of them can be written as a plan', () => {
   assert.ok(requests.length >= 300, String(requests.length));
-  assert.equal(new Set(requests.map(r => r.say)).size, requests.length, 'no request is there twice');
-  for (const { id, plan } of requests) assert.doesNotThrow(() => planOf(structuredClone(plan) as { name: string; args: object }), id);
+  assert.equal(others.length, boxes.length);
+  const all = [...requests, ...others];
+  assert.equal(new Set(all.map(r => r.say.toLowerCase())).size, all.length, 'no request is there twice');
+  for (const { id, plan } of all) assert.doesNotThrow(() => planOf(structuredClone(plan) as { name: string; args: object }), id);
 });
 
 askEveryone(0);

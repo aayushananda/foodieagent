@@ -407,6 +407,20 @@ The dishes were right in all of these, so the tests of the 327 requests had pass
 - **Should see:** links that can be pressed, and food that can be recognised.
 - **Fix:** three lines get their own room, and a wish of four lines is set a little smaller ([layout.ts](../web/src/table/lib/layout.ts)).
 
+### 55. A question about a kitchen was answered about a dish (level 2)
+- **Did:** looked at butter chicken, and asked "how long is Dosa Junction 7 open?"
+- **Saw:** "No, Butter Chicken isn't from dosa junction 7. It comes from Dosa Co 25. It takes about 24 minutes to reach you."
+- **Should see:** "Dosa Junction 7 is open now, until 11:00 pm."
+- **Cause:** a kitchen's name only ever counted as a condition for dishes. Questions about hours, distance and ratings were tied to the dish they had looked at last.
+- **Fix:** a question that names a kitchen and no dish is about that kitchen ([read.ts](../src/genie/read.ts), `aboutKitchen`). One that names both is answered from that kitchen's own menu, and a name that nobody has is said to be unknown ([look.ts](../src/genie/look.ts)).
+
+### 56. Back took the table away instead of the card (level 2)
+- **Did:** opened "My limits" or the conversation over the table on a phone, and pressed the browser's Back button to close it.
+- **Saw:** the opening. The table was gone. On a laptop the card sometimes stayed open.
+- **Should see:** the table, without the card.
+- **Cause:** the browser's history only knew the screens, and not what lies on them.
+- **Fix:** an open card has its own place in the history, and Back closes it first ([useBack.ts](../web/src/table/lib/useBack.ts)). `npm run browser` checks it.
+
 ### Smaller ones
 
 | Did | Saw | Now | Level |
@@ -463,3 +477,6 @@ The dishes were right in all of these, so the tests of the 327 requests had pass
 | Asked for sushi while every kitchen was closed | Four sentences | Two: "Every kitchen in Pune is closed until 10:00 am, and none of them has sushi. Would you like …?" | 3 |
 | Typed only "peanuts?" | "With peanuts" and "Without peanut" | "With peanuts" and "Without peanuts" | 3 |
 | Avoided meat, and looked at fish | "Has meat" on the lid | "Meat or fish" | 3 |
+| Asked "which of these is the quickest, and what does it cost?" with two equally quick | "… 24 minutes each. It costs ₹272." | What each of them costs. "Add it" then asks which one | 2 |
+| Asked "inme se sabse sasti kaunsi hai aur kitni der lagegi?" | A new search | The cheapest on the table, and its minutes | 2 |
+| Asked about "dosa co 25" | "… isn't from dosa co 25" | "… isn't from Dosa Co 25" | 3 |

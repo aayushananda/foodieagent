@@ -18,7 +18,7 @@ async function table(t: TestContext, mode: keyof typeof modes, more: { limits?: 
   const order = ['Gulab Jamun', 'Peanut Chikki', 'Fruit Custard', 'Jeera Rice', 'Egg Fried Rice', 'Butter Chicken'];
   const dishes = order.map(kind => rows.find(d => d.name.startsWith(kind))!);
   const on = { limits, topic: {}, screenDishIds: dishes.map(d => d.id) };
-  return { app, dishes, on, asked: () => asked };
+  return { app, db, dishes, on, asked: () => asked };
 }
 
 for (const mode of ['a model', 'no model'] as const) test(`a question about a label is answered from the label, with ${mode}, and never by a model`, async t => {
@@ -88,6 +88,47 @@ for (const mode of ['a model', 'no model'] as const) test(`a question that asks 
   await app.place(review);
   assert.match((await app.ask('does my order have egg, and when does it come?', on)).answer.says, /^Egg Fried Rice.* has egg on its label\. Egg Fried Rice.* with the kitchen\. It should arrive around/);
   assert.equal(asked(), 0);
+});
+
+// Kitchens have names of their own. A question about one of them is never about the dish they looked at last.
+for (const mode of ['a model', 'no model'] as const) test(`a question about a kitchen is answered about that kitchen, with ${mode}`, async t => {
+  const { app, dishes, on, asked } = await table(t, mode);
+  const questions: [string, RegExp][] = [
+    ['how long is dosa junction 7 open?', /^Dosa Junction 7 is open now, until 11:00 pm\.$/],
+    ['is Dosa Junction 7 open and how far is it?', /^Dosa Junction 7 is open now, until 11:00 pm\. It's 4\.4 km away\.$/],
+    ['what rating does Dosa Junction 7 have?', /^Dosa Junction 7 is rated 3\.6 out of 5\.$/],
+    ['dosa junction 7 kitna door hai?', /^Dosa Junction 7 4\.4 km door hai\.$/],
+    ['how long does Dosa Junction 7 take?', /^Dosa Junction 7 is 4\.4 km away\. How long it takes depends on the dish\.$/],
+    ['is Dosa Junction 7 open at 11:30 pm?', /^No, Dosa Junction 7 isn't open at 11:30 pm\./],
+    ['is dosa junction 99 open?', /^There's no kitchen called Dosa Junction 99 in Bengaluru\. Please check the name\.$/],
+    // The table has a butter chicken, and it comes from somewhere else.
+    ['how much is the butter chicken from Dosa Junction 7?', /^Dosa Junction 7 doesn't have butter chicken\.$/],
+    ['does the rasmalai from dosa junction 7 have nuts?', /^Rasmalai has tree nut on its label\.$/],
+    // The name is written the way it is on the menu.
+    ['is the first one from dosa co 25?', /^(?:Yes|No), Gulab Jamun.* (?:is|isn't) from Dosa Co 25\./],
+  ];
+  for (const [text, want] of questions) {
+    const { answer } = await app.ask(text, { ...on, openDishId: dishes[5]!.id });
+    assert.match(answer.says, want, text);
+    assert.deepEqual([answer.lead, answer.failure, answer.cart.lines], [null, null, []], text);
+  }
+  assert.equal(asked(), 0);
+});
+
+for (const mode of ['a model', 'no model'] as const) test(`"which of these is the cheapest, and how long does it take?" is two questions about the table, with ${mode}`, async t => {
+  const { app, db, dishes, on } = await table(t, mode);
+  const cheapest = dishes.toSorted((a, b) => a.price - b.price)[0]!;
+  const { says } = (await app.ask('which of these is the cheapest, and how long does it take?', on)).answer;
+  const name = cheapest.name.replace(/ \(.+/, '');
+  assert.match(says, new RegExp(`^The cheapest is ${name}.* ₹${cheapest.price}\\. It takes about \\d+ minutes to reach you\\.$`));
+  assert.match((await app.ask('inme se sabse sasti kaunsi hai aur kitni der lagegi?', on)).answer.says, new RegExp(`^Sabse sasti ${name}.* ₹${cheapest.price}\\. Ismein \\d+ minute lagenge\\.$`));
+  // Two cost the same: then "it" is neither of them, and "add it" has to ask.
+  const { rows } = await db.query<{ id: string }>(`SELECT DISTINCT ON (kind) id FROM (SELECT d.id, split_part(d.name, ' (', 1) AS kind FROM dishes d JOIN restaurants r ON r.id=d.restaurant_id
+    WHERE r.name='Dosa Junction 7' AND d.price_paise=14800) AS same ORDER BY kind LIMIT 2`);
+  const two = { ...on, screenDishIds: rows.map(row => row.id) };
+  assert.match((await app.ask('which of these is the cheapest, and how long does it take?', two)).answer.says, /^They are all the same, ₹148\. .+: \d+ min\. .+: \d+ min\.$/);
+  const unsure = (await app.ask('add it', two)).answer;
+  assert.deepEqual(unsure.cart.lines, []);
 });
 
 // "My order" is the bill, and once the bill is empty it is the order on its way.

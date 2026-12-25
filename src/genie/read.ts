@@ -2,8 +2,8 @@ import { allergen } from '../catalog.ts';
 import { inName } from '../close.ts';
 import { kindOf, plainWords } from '../names.ts';
 import type { SearchInput } from '../contract.ts';
-import { kitchensIn, listed, meaningOf, oneName, type Meaning } from '../wants.ts';
-import { allergiesIn, kitchenWishes, minutesIn, priceIn, termsIn } from './heard.ts';
+import { isKitchen, kitchensIn, listed, meaningOf, oneName, type Meaning } from '../wants.ts';
+import { allergiesIn, hourIn, kitchenWishes, minutesIn, opens, priceIn, termsIn } from './heard.ts';
 import type { Inquiry } from './look.ts';
 import type { About } from './plan.ts';
 
@@ -55,6 +55,8 @@ export function placesIn(text: string, choices: number) {
 }
 export const it = /\b(?:it|its|it's|this|that|this one|that one|yeh?|is(?:me|mein|ka|ki|ke|ko)|ise|issi|woh?|us(?:me|mein|ka|ki|ke|ko)|use(?= )|iss?e)\b/;
 const those = /\b(?:these|those|any of|either|all of|each|which one|which ones|which of|which dish|which dishes|the (?:dishes|options)|in(?:me|mein|mein se|ka|ke|ki)|kaun ?s[aei]|sab (?:mein|me)|here|on the table)\b/;
+/** Only what is in front of them. "Which dish" can also mean any on the menu. */
+const ofThese = /\b(?:of (?:these|those|them)|in(?:me|mein|mein se| sab mein| dono mein)|on the table)\b/;
 
 const orders = /\b(?:my|the|our|mera|mere|last|latest) (?:orders?|deliver(?:y|ies)|food|khana)\b|\btrack\b/;
 const basket = /\b(?:my|the|whole) (?:basket|cart|bill|total)\b|\b(?:in all|altogether|total)\b/;
@@ -99,10 +101,25 @@ const facts: [About, RegExp][] = [
   ['kitchen', /\b(?:which|what|kis) (?:kitchen|restaurant)\b|\bwho (?:makes|cooks|sells)\b|\bwhere (?:is|does) .{1,30}\b(?:from|come)\b/],
   ['status', /\bwhere(?:'s| is)\b|\bwhen (?:will|does|is|do)\b|\bstatus\b|\b(?:arriv|reach|pahunch)\w*|\bkab (?:tak )?aa\w*|\bkahan (?:hai|tak)\b/],
 ];
+/** What a kitchen can be asked about, besides its food. */
+const ofKitchens: [About, RegExp][] = [
+  ['hours', /\b(?:open(?:s|ing)?|close[sd]?|closing|shut|hours|timings?|khul\w*|band)\b/], ['kitchen_rating', /\brat(?:ing|ings|ed)\b|\bstars?\b|\bgood\b/],
+  ['km', /\bfar\b|\bdistance\b|\b(?:kitn[aie] )?door\b|\bkitne (?:km|kilomet\w+)\b|\bwhere\b|\bkahan\b/], ['minutes', /\bhow (?:long|soon|fast|quickly)\b(?!.*\b(?:open|closed)\b)|\bkitni der\b|\bkitna (?:time|samay|waqt)\b/],
+];
+/** "How far is Dosa Point 12, and is it open?" is about the kitchen itself, and about none of its dishes. Null as soon as any other word is left. */
+function aboutKitchen(raw: string): Inquiry | null {
+  const [name, ...others] = kitchensIn(raw);
+  const text = tidy(apartFromKitchens(raw));
+  if (!name || others.length || !asks.test(text) || termsIn(raw).length || placesIn(text, 6).length || /^(?:can|could|will|would) you\b|\bwhat(?:'s| is|s)? good\b/.test(text)) return null;
+  const about = ofKitchens.filter(([, words]) => words.test(text)).map(([topic]) => topic);
+  const time = opens.test(text) ? hourIn(text) : null;
+  const left = ofKitchens.reduce((rest, [, words]) => rest.replace(new RegExp(words, 'g'), ' '), text).replace(/\b(?:how|late|till|until|tak|away|kab|tomorrow|kal|midnight|noon|[ap]m|baje|raat|night|morning|evening)\b/g, ' ');
+  return about.length && !dishWords(left) ? { at: [name], about, test: null, sort: null, ...(time && { open_at: time }) } : null;
+}
 /** The question in these words with everything that it asks, or null when it isn't one that the menu answers. "Is it spicy, and does it have nuts?" is two. */
 export function questionIn(raw: string): Inquiry | null {
-  const q = firstQuestion(raw);
-  if (!q || q.whatIf || q.about.includes('everything')) return q;
+  const q = aboutKitchen(raw) ?? firstQuestion(raw);
+  if (!q || q.whatIf || q.about.includes('everything') || q.at.some(isKitchen)) return q;
   const text = tidy(apartFromKitchens(raw));
   const terms = termsIn(raw);
   const at = (topic: About) => { const found = facts.find(([other]) => other === topic)?.[1]; return found ? text.search(found) : -1; };
@@ -115,7 +132,7 @@ export function questionIn(raw: string): Inquiry | null {
   const said = [...q.test?.with ?? []].map(meaningOf);
   const more = terms.filter(({ meaning, sort }) => !sort && ['mark', 'taste', 'cuisine', 'size'].includes(meaning!.is) && !said.some(other => same(other, meaning!)) && !(meaning!.is === 'taste' && about.includes('spice')));
   // "Which of these is the cheapest without dairy?" is about these. "What is the cheapest without dairy?" is about the whole menu.
-  const sort = labelled(q) && those.test(text) ? terms.find(term => term.sort)?.sort ?? null : null;
+  const sort = (labelled(q) && those.test(text)) || ofThese.test(text) ? terms.find(term => term.sort)?.sort ?? null : null;
   const places = kitchenWishes(raw);
   if (!more.length && !places.length && !sort && !cap && !wait) return about.length === q.about.length ? q : { ...q, about };
   // "Does the first one have nuts, and is the second one spicy?" asks a fact of each, and looks for no dish that is both.
@@ -134,8 +151,9 @@ export function questionIn(raw: string): Inquiry | null {
     return { ...q, about: about.filter(topic => topic !== 'label'), sort, test: { ...others, with_any: [...some, ...yes, ...labels.map(label => label.replaceAll('_', ' '))] } };
   }
   const without = !!exclude_allergens || (labels.length > 0 && labels.every(label => avoid.includes(label)));
-  return { ...q, about, sort, test: { ...first, ...(labels.length && (without ? { exclude_allergens: labels } : { with_any: labels })), ...((first.with || yes.length) && { with: [...first.with ?? [], ...yes] }), ...(no.length && { without: no }),
-    ...(cap && (cap.strict ? { under_inr: cap.inr } : { max_price_inr: cap.inr })), ...(wait && { max_eta_minutes: wait }) } };
+  const test: SearchInput = { ...first, ...(labels.length && (without ? { exclude_allergens: labels } : { with_any: labels })), ...((first.with || yes.length) && { with: [...first.with ?? [], ...yes] }), ...(no.length && { without: no }),
+    ...(cap && (cap.strict ? { under_inr: cap.inr } : { max_price_inr: cap.inr })), ...(wait && { max_eta_minutes: wait }) };
+  return { ...q, about, sort, test: Object.keys(test).length ? test : null };
 }
 const labelled = (q: Inquiry) => q.about.includes('label') && !!q.test;
 function firstQuestion(raw: string): Inquiry | null {
@@ -182,7 +200,7 @@ function firstQuestion(raw: string): Inquiry | null {
   if (asking && diet && (pointsAt || either)) return about(null, { with: [diet] });
   // "Which of these are spicy?" wants to hear which, and "how spicy are these?" wants a number for each.
   const hot = /\b(?:spicy|hot|teekh[aei]|tikh[aei])\b/.test(text);
-  if (asking && (hot || /\b(?:mild|halk[aei])\b/.test(text)) && /\b(?:which|any|kaun\w*|koi)\b/.test(text) && those.test(text) && !placesIn(text, 6).length) {
+  if (asking && (hot || /\b(?:mild|halk[aei])\b/.test(text)) && /\b(?:which|any|kaun\w*|koi)\b/.test(text) && those.test(text) && !placesIn(text, 6).length && !termsIn(text).some(term => term.sort)) {
     return about(null, { with: [hot && !/\b(?:not|aren'?t|isn'?t|nahi|nahin|nai)\b/.test(text) ? 'spicy' : 'mild'] });
   }
   // Without a dish in it, this is about all the dishes on the table.
@@ -195,6 +213,9 @@ function firstQuestion(raw: string): Inquiry | null {
   if (asking && /\b(?:which (?:kitchen|restaurant)|who (?:makes|cooks|sells)|where (?:is|does) (?:it|this|that|the .+) (?:from|come)|kahan se|kis (?:kitchen|restaurant))\b/.test(text)) return about('kitchen');
   if (/\b(?:tell me (?:more |something )?about|describe|(?:know |hear |say )?more about|details? (?:of|for|about|on)|info\w* (?:of|for|about|on)|explain|ke ba?are (?:me|mein|main)|what (?:kind|sort|type) of)\b/.test(text)) return about('everything');
   if (/^(?:what is|what's|whats) (?:the )?(?:first|second|third|fourth|fifth|sixth|last|it|this|that)\b/.test(text) || (pointsAt && /\b(?:wal[aei]|yeh?|woh?) kya (?:hai|hota)\b/.test(text))) return about('everything');
+  // "Is the first one from Dosa Co 25?"
+  const [kitchen, ...others] = kitchensIn(raw);
+  if (kitchen && !others.length && asking && pointsAt && !dishWords(text)) return about(null, { with: [kitchen] });
   return null;
 }
 

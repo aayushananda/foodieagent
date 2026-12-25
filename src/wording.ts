@@ -34,18 +34,20 @@ const starts = new RegExp(`^(?:${places}|jain|south|north|chinese|indian)\\b`, '
 /** The words of a heading or a button, for the middle of a sentence. */
 export const inside = (words: string) => (starts.test(words) ? words : words.slice(0, 1).toLowerCase() + words.slice(1));
 
+/** "dosa point 12" the way it is written on the door. */
+export const kitchenName = (word: string) => word.trim().replace(/\b[a-z]/g, c => c.toUpperCase());
 /** One word the way people say it, such as "nuts", "meat or fish" and "paneer". */
 function said(word: string): string {
   const m = meaningOf(word);
   if (m.is === 'cuisine') return m.cuisines[0] === 'Desserts' ? 'sweets' : kindOfFood(m.cuisines)[2];
-  return m.is === 'mark' && m.mark === 'nonveg' ? 'meat or fish' : isKitchen(word) ? word.trim() : m.said === 'prawn' ? 'prawns' : proper(m.said);
+  return m.is === 'mark' && m.mark === 'nonveg' ? 'meat or fish' : isKitchen(word) ? kitchenName(word) : m.said === 'prawn' ? 'prawns' : proper(m.said);
 }
 const many = (words: string) => /[^s]s$/.test(words);
 
 /** The dish they asked for, and what has to be in it: "chicken biryani" and "with nuts". */
 function askedFor({ query, cuisine, with: all = [], with_any: any = [], parts }: Topic): { noun: Noun | null; has: string; from: string[]; size: string } {
   const words = all.map(word => ({ word, m: meaningOf(word) }));
-  const from = words.filter(({ word, m }) => m.is === 'name' && isKitchen(word)).map(({ word }) => word.trim());
+  const from = words.filter(({ word, m }) => m.is === 'name' && isKitchen(word)).map(({ word }) => kitchenName(word));
   const names = [...(query ? [plainWords(query)] : []), ...words.filter(({ word, m }) => m.is === 'name' && !isKitchen(word)).map(({ m }) => m.said)]
     .sort((a, b) => Number(last.has(a)) - Number(last.has(b)));
   const cuisines = [...(cuisine ? [[cuisine]] : []), ...words.flatMap(({ m }) => (m.is === 'cuisine' ? [m.cuisines] : []))].map(kindOfFood);

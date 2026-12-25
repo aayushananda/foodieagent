@@ -4,6 +4,9 @@ import { WebClient } from '../scripts/web-client.ts';
 import type { Answer } from '../src/table/ask.ts';
 import type { Laid } from '../src/table/lay.ts';
 import type { Limits, Plate, Receipt, Standing, Talk, Tray } from '../src/table/shapes.ts';
+import { NONE } from '../web/src/table/lib/limits.ts';
+import { limitsFrom, type TableDish } from '../web/src/twiggy/convert.ts';
+import { foundFrom } from '../web/src/twiggy/state.ts';
 import { harness } from './genie-helpers.ts';
 
 export const evening = Date.parse('2026-12-21T19:30:00+05:30');
@@ -56,6 +59,18 @@ export async function open(t: TestContext, options: Parameters<typeof harness>[0
   const app = page(web);
   await app.start();
   return { ...h, web, app };
+}
+/** A conversation on the page, with the limits and the dishes that it shows after every answer. `cap` is a budget set by hand. */
+export async function talk(t: TestContext, options: Parameters<typeof open>[1] = {}, cap: number | null = null) {
+  const h = await open(t, { ...options, profile: { city: 'Pune', ...options.profile } });
+  let now: Pick<Answer, 'limits' | 'topic' | 'kitchen'> & { dishes: TableDish[] } = { limits: { ...nothing, price: cap }, topic: {}, kitchen: null, dishes: [] };
+  // The server sends a kitchen's whole menu, and the page shows what they asked for.
+  const seen = ({ table, limits, topic }: Answer) => table && foundFrom({ mine: NONE }, table, { limits: limitsFrom(limits), topic, kitchen: table.kitchen }).dishes.slice(0, 6);
+  return { ...h, now: () => now, async say(text: string) {
+    const { answer } = await h.app.ask(text, { limits: now.limits, topic: now.topic, kitchen: now.kitchen, screenDishIds: now.dishes.map(d => d.id) });
+    now = { limits: answer.limits, topic: answer.topic, kitchen: answer.kitchen, dishes: seen(answer) ?? now.dishes };
+    return { ...answer, bill: answer.cart.lines.map(line => `${line.quantity} ${line.dish.name}`) };
+  } };
 }
 export const six = (laid: Laid) => laid.dishes.slice(0, 6);
 export const kinds = (dishes: Plate[]) => new Set(dishes.map(d => d.name.replace(/\s*\([^)]*\)$/, '')));

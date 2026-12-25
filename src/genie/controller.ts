@@ -2,9 +2,10 @@ import { randomUUID } from 'node:crypto';
 import type { Cart, Edit, SearchInput, SearchOutput } from '../contract.ts';
 import { allergen } from '../catalog.ts';
 import { Problem } from '../errors.ts';
-import { kindOf, plainWords } from '../names.ts';
+import { kindOf, onTheMenu, plainWords } from '../names.ts';
+import { listedAllergens } from '../policy.ts';
 import type { Principal } from '../profile.ts';
-import { inside, isKitchen, meaningOf, present, sameKitchen, settled, sortOf, type Sort } from '../wants.ts';
+import { inside, isKitchen, kitchensIn, meaningOf, noMeat, present, sameKitchen, settled, sortOf, UNLISTED, type Sort } from '../wants.ts';
 import { join, nowhere, short, tidy as round } from '../why.ts';
 import { capital, heat, superlative } from '../wording.ts';
 import { actionPolicy, approval, consents, unverified } from './actions.ts';
@@ -12,7 +13,7 @@ import { sets } from './baskets.ts';
 import { asksFor, countsIn, sides, which, type Which } from './change.ts';
 import { anyOfThese, asAsked, backed, doubts, minus, plus } from './check.ts';
 import { Gateway, type Progress, type Hooks } from './client.ts';
-import { certainly, type Certain, type Sure } from './exact.ts';
+import { certainly, noFood, type Certain, type Sure } from './exact.ts';
 import { apartFrom, either, inTheirWords, instead, leftOver, ownPart, realKitchens, titleOf, together, type Asked, type Either } from './finding.ts';
 import { allergiesIn, eats, minutesIn, priceIn, termsIn } from './heard.ts';
 import { binding, cap, current, limits, ofOrder } from './intent.ts';
@@ -25,6 +26,7 @@ import { decide, redact, turnAllowance, type Facts } from './planner.ts';
 import type { Provider } from './provider.ts';
 import { dishWords, tidy } from './read.ts';
 import { screen, type Event } from './screen.ts';
+import { answerTo, topicOf, withTheirName } from './service.ts';
 import { mend } from './spelling.ts';
 import { Conversations, stale, type Choice, type Offer, type Option, type Session, type State, type Pending, type Write, type Result } from './store.ts';
 import { misfits } from './verify.ts';
@@ -124,10 +126,10 @@ export class Controller {
     const { owner } = session;
     const thread = await this.store.read(owner);
     if (thread.version !== event.version) throw stale();
-    const previous = thread.state;
+    const previous = heard(thread.state);
     // What they typed, and the same with its typing mistakes put right. A yes only counts the way it was typed.
     const raw = event.text;
-    const text = mend(raw);
+    const text = withTheirName(mend(raw), theirKitchen(previous, event.openDishId));
     const rules = actionPolicy(raw, previous, text);
     const { provider } = this;
     // Whatever the words leave no doubt about is settled here. Only the rest is for the model.
@@ -250,8 +252,10 @@ export class Controller {
       }
     };
 
+    let searched = false;
     /** Puts a search on the table. Whatever they avoid stays in it. */
     const use = ({ search, parts, kept }: Asked) => {
+      searched = true;
       filters = settled({ ...search, exclude_allergens: [...new Set([...avoid(), ...search.exclude_allergens ?? []])] as SearchInput['exclude_allergens'] });
       // With food on the order, a new price is for the dish they are looking for. What they have set by hand still counts for everything.
       const [price, all = Infinity] = [priceOf(filters), previous.kept?.max_price_inr];
@@ -286,8 +290,14 @@ export class Controller {
       note({ result: 'no_matches' });
       inTheWay = code;
       const price = enough?.max_price_inr;
-      const asked: Asked = { search: filters, parts: next.parts, kept: next.kept ?? {} };
+      let asked: Asked = { search: filters, parts: next.parts, kept: next.kept ?? {} };
       if (unanswered?.length) {
+        next.silent = unanswered;
+        // Biryani with raita is still biryani.
+        if (next.parts) {
+          const [first, ...others] = next.parts.filter(part => !unanswered.includes(part.name));
+          asked = others.length ? { ...asked, parts: [first!, ...others] } : { ...asked, parts: undefined, search: present({ ...filters, ...(first && { with: [...filters.with ?? [], first.name] }), ...(first && first.quantity > 1 && { quantity: first.quantity }) }) };
+        }
         for (const idea of instead(unanswered, asked, [...avoid(), ...user.allergens], hi)) if (await finds(idea.options[0]!)) return message + ' ' + wonder(idea);
         return message + pick(' Nothing else fits your limits either. You can change them above.', ' Aapki limits mein aur kuch bhi nahi hai. Limits upar badal sakte hain.');
       }
@@ -373,6 +383,21 @@ export class Controller {
         return choices.length ? pick("That's everything that fits. Which one would you like?", 'Bas itna hi hai. Kaunsa chahiye?')
           : pick("That's everything. What else would you like to eat?", 'Bas itna hi hai. Aur kya khana hai?');
       }
+      if (guess) {
+        // A word such as "their" or "keep" is no food, whatever a model makes of it.
+        const food = (words?: string[]) => words?.filter(word => !noFood(word));
+        const { with: all = [], with_any: any = [] } = plan.search;
+        if ([...all, ...any].some(noFood)) {
+          plan = { ...plan, search: present({ ...plan.search, with: food(all), with_any: food(any) }) };
+          // Nobody knows how big a dish is.
+          const size = [...all, ...any].some(word => /\b(?:big|small|large)/.test(word)) ? answerTo('size', hi) : '';
+          if (!Object.keys(ownPart(plan.search, next.kept)).length && !plan.parts && !plan.always && !plan.free.length) { next.choices = choices; return size || lost(); }
+          if (size) after += ' ' + size;
+        }
+        // No dish is two dishes at once. "Dal makhani with jeera rice" is a set.
+        const whole = [...new Set((plan.search.with ?? []).map(plainWords))].filter(word => onTheMenu.has(word));
+        if (whole.length > 1 && !plan.parts) plan = { ...plan, search: present({ ...plan.search, with: plan.search.with!.filter(word => !whole.includes(plainWords(word))) }), parts: whole.map(name => ({ name, quantity: 1 })) };
+      }
       let asked = together(plan, avoid(), next.kept);
       let spare: number | undefined;
       if (guess) {
@@ -385,8 +410,8 @@ export class Controller {
         asked = checked;
         spare = number;
       }
-      const lost = await inOneKitchen(asked);
-      if (lost) return lost;
+      const nowhere = await inOneKitchen(asked);
+      if (nowhere) return nowhere;
       const { price, above } = beyondCap(asked.search);
       const says = await show(asked);
       // "Swap it for something under 200" is a search for now. The dish that they pick then takes the place of the one they have.
@@ -523,6 +548,7 @@ export class Controller {
     const whichDish = () => {
       if (!choices.length && previous.choices?.length && !current(previous, cart)) return refusal('STALE_CART', hi)!;
       if (!choices.length && !cart.lines.length) return pick('There are no dishes in front of us yet. What would you like to eat?', 'Abhi saamne koi dish nahi hai. Kya khana hai?');
+      if (choices[0]?.items) return pick('Which set would you like? You can say “the first one”.', 'Kaunsa set chahiye? “Pehla wala” bol sakte hain.');
       return pick('Which dish do you mean? You can say its name, or “the second one”.', 'Kaunsi dish? Naam bolein, ya “doosra wala”.');
     };
     const oneOf = (rows: { dish_id: string; dish_name: string }[]) => {
@@ -657,8 +683,14 @@ export class Controller {
     const change = async (plan: Change, guess: boolean): Promise<string> => {
       next.choices = choices;
       // "Butter chicken hata kar kuch sasta do" takes nothing away without putting something in its place.
-      const what = plan.what === 'remove' && sides(text) ? 'swap' : plan.what;
-      if (guess && what !== 'review' && what !== 'order' && what !== 'allow' && !asksFor(text, what)) throw new Problem('NOT_A_CHANGE', 'They have not asked for this.');
+      // "One more jeera rice" is the first one, when the order is empty.
+      const first = plan.what === 'more' && !cart.lines.length && termsIn(text).some(term => term.meaning?.is === 'name' && term.wants !== false);
+      const what = plan.what === 'remove' && sides(text) ? 'swap' : first ? 'add' : plan.what;
+      // Nothing to change here, and an order that a kitchen has already.
+      if (!cart.lines.length && ['remove', 'set', 'more', 'less', 'empty'].includes(what) && (await placed()).map(publicOrder).some(active)) {
+        return pick("That order is with the kitchen already, so I can't change it. What would you like in a new one?", 'Woh order kitchen ke paas hai, isliye badal nahi sakta. Naye order mein kya chahiye?');
+      }
+      if (guess && !first && what !== 'review' && what !== 'order' && what !== 'allow' && !asksFor(text, what)) throw new Problem('NOT_A_CHANGE', 'They have not asked for this.');
       const said = countsIn(text).filter(n => n > 1);
       // A model can't multiply an order. The number has to be theirs.
       const wrongCount = guess && (said.length > 1 || (plan.count !== undefined && plan.count > 1 && !said.includes(plan.count)));
@@ -774,6 +806,8 @@ export class Controller {
       next.choices = choices;
       if (about === 'thanks') return pick('You’re welcome. Enjoy your food.', 'Khushi hui. Khaane ka mazaa lijiye.');
       if (about === 'no') return declined();
+      const topic = topicOf(text, false);
+      if (topic) return answerTo(topic, hi);
       if (about === 'other') return pick('I can only help with food and your orders. What would you like to eat?', 'Main sirf khaane aur orders mein madad kar sakta hoon. Kya khana hai?');
       return pick('Hi! Tell me what you feel like eating. I can find dishes, read their labels, and order and track them for you.',
         'Namaste! Kya khana hai? Main dishes dhoondta hoon, label padhta hoon, aur order aur track bhi karta hoon.');
@@ -875,6 +909,51 @@ export class Controller {
       const asked = asAsked(text, plan);
       return { ...asked, test: asked.test && anyOfThese(text, asked.test), sort };
     };
+    /** Something cheaper or quicker than the dish they mean, or than all of these. No menu says why a dish costs so much. */
+    const better = async (by: 'total_inr' | 'eta_minutes', why: boolean): Promise<string> => {
+      next.choices = choices;
+      const cheap = by === 'total_inr';
+      const { one } = which(text, choices, near());
+      // When the cheapest are on the table already, only something that costs even less helps.
+      const n = one?.[by] ?? (!why && choices.length && filters.sort_by === by && filters.sort_order !== 'desc' ? Math.min(...choices.map(dish => dish[by])) : undefined);
+      const { parts } = next;
+      const wish: Asked = { ...now(), search: settled({ ...filters, sort_by: by, sort_order: 'asc', ...(n !== undefined && !parts && { ranges: { ...filters.ranges, [by]: { under: n } } }) }) };
+      const says = !why ? '' : cheap ? pick("The menu doesn't say why. ", 'Menu mein iski wajah nahi likhi. ') : pick("That's the time to cook it and bring it to you. ", 'Itna time banane aur pahunchane mein lagta hai. ');
+      if (!await finds(wish)) return says + (cheap ? pick('Nothing else like it costs less.', 'Aisa kuch aur isse sasta nahi hai.') : pick('Nothing else like it is quicker.', 'Aisa kuch aur isse jaldi nahi aata.'));
+      if (!why) return show(wish);
+      return says + wonder({ asks: cheap ? pick('Shall I look for something cheaper?', 'Kuch sasta dhoondun?') : pick('Shall I look for something quicker?', 'Kuch jaldi aane wala dhoondun?'), options: [{ label: cheap ? pick('Yes, cheaper', 'Haan, sasta') : pick('Yes, quicker', 'Haan, jaldi wala'), search: wish.search, ...(parts && { parts }) }] });
+    };
+    /** Why the lid of a dish is closed, one reason after the other. */
+    const whyShut = (): string => {
+      next.choices = choices;
+      const { one } = which(text, choices, near());
+      if (!one) return whichDish();
+      next.focus = one.dish_id;
+      const labels = listedAllergens(one);
+      const all = [...new Set<string>([...user.allergens, ...avoid()])];
+      const has = labels.filter(label => all.includes(label));
+      const { under_inr: under = Infinity } = filters;
+      const less = under <= Math.min(saved, filters.max_price_inr ?? Infinity);
+      const most = less ? under : cap(saved, filters);
+      const jain = user.diet === 'jain' || filters.jain_only, veg = user.diet === 'veg' || filters.veg_only;
+      const [over, late] = [Math.round((one.total_inr - most) * 100) / 100, one.eta_minutes - (filters.max_eta_minutes ?? Infinity)];
+      if (over > 0) api.evidence.add(over);
+      if (late > 0) api.evidence.add(late);
+      const because = [
+        ...(has.length ? [pick(`it has ${join(spoken(has))}, which you avoid`, `ismein ${join(spoken(has), 'aur')} hai, jo aap avoid karte hain`)] : []),
+        ...(all.length && labels.includes(UNLISTED) ? [pick('nobody has filled in its allergens, and you avoid some', 'iske allergens nahi likhe hain, aur aap kuch avoid karte hain')] : []),
+        ...(jain && !one.jain_friendly ? [pick("it isn't Jain", 'yeh Jain nahi hai')] : veg && one.veg_type !== 'veg' ? [pick("it isn't vegetarian", 'yeh vegetarian nahi hai')]
+          : (user.diet === 'eggetarian' || noMeat(filters)) && one.veg_type === 'nonveg' ? [pick('it has meat or fish', 'ismein meat ya fish hai')] : []),
+        ...(over > 0 ? [pick(`it costs ${rupees(over)} more than your limit`, `yeh aapki limit se ${rupees(over)} zyada ka hai`)]
+          : less && over === 0 ? [pick(`it costs exactly ${rupees(under)}, and you want to pay less`, `yeh poore ${rupees(under)} ka hai, aur aapko isse kam chahiye`)] : []),
+        ...(late > 0 ? [pick(`it takes ${late} minutes longer than your limit`, `ismein aapki limit se ${late} minutes zyada lagte hain`)] : []),
+        ...(one.is_open ? [] : [pick(`${one.restaurant_name} is closed right now`, `${one.restaurant_name} abhi band hai`)]),
+      ];
+      const name = short(one.dish_name);
+      if (because.length) return pick(`You can't have ${name} now, because ${because.join(', and ')}.`, `${name} abhi nahi le sakte, kyunki ${because.join(', aur ')}.`);
+      next.pending = { kind: 'add', dish: one.dish_id };
+      return pick(`Nothing is in the way of ${name}. Shall I add it to your order?`, `${name} lene mein koi rukawat nahi hai. Order mein add karun?`);
+    };
     /** Nobody could tell what they meant. A question about what they did say helps more than an apology. */
     const lost = (): string => {
       next.choices = choices;
@@ -889,9 +968,15 @@ export class Controller {
         const name = titleOf(search);
         return wonder({ asks: pick(`Shall I look for ${name}?`, `${name}: yeh dhoondun?`), options: [{ label: pick('Yes, look for that', 'Haan, dhoondo'), search }] });
       }
+      if (pending() && 'quote' in pending()!) return yet();
       return pick('Which dish should I look for? You can also name a price or a time.', 'Kaunsi dish dhoondhun? Daam ya time bhi bata sakte hain.');
     };
 
+    /** Something like a yes to a review, and not a yes. The review is over, so the next one shows the total again. */
+    const yet = () => {
+      next.choices = choices;
+      return pick("I haven't ordered anything yet. When you're ready, say “checkout”, and I'll show you the total again.", 'Abhi kuch order nahi kiya. Jab ready hon, “checkout” bolein, main total phir se dikhaunga.');
+    };
     const { store } = this;
     const pending = () => (current(previous, cart) ? previous.pending : undefined);
     const run = async (): Promise<string> => {
@@ -926,8 +1011,27 @@ export class Controller {
           Object.assign(next, { filters: filters = present({ exclude_allergens: filters.exclude_allergens }), parts: undefined, kept: {}, eggOnly: undefined, turned: 'fresh' });
           return pick("Let's start over, still without what you avoid. What would you like to eat?", 'Shuru se dekhte hain. Kya khana hai? Jo aap avoid karte hain, woh nahi dikhaunga.');
         case 'question': return answer(certain.question);
+        case 'service': next.choices = choices; return answerTo(certain.topic, hi);
+        case 'why': return certain.of === 'lid' ? whyShut() : better(certain.of, true);
+        case 'less': return better(certain.of, false);
+        case 'best': {
+          const best = { sort_by: 'dish_rating', sort_order: 'desc' } as const;
+          const wish: Asked = { ...now(), parts: undefined, search: present({ ...filters, ...best }) };
+          return show(!next.parts && await finds(wish) ? wish : together({ search: best, free: [] }, avoid(), next.kept));
+        }
+        case 'whose': next.choices = choices; return pick('Which kitchen do you mean? You can say its name.', 'Kaunsa kitchen? Uska naam batayein.');
+        case 'sorry': {
+          next.choices = choices;
+          const own = ownPart(filters, next.kept);
+          const looked = next.parts ? join(next.parts.map(part => part.name), and) : Object.keys(own).length ? titleOf(own) : '';
+          // "Under ₹200" may well be a limit of ₹199.
+          api.evidence.learn(looked);
+          return pick('Sorry about that. ', 'Maaf kijiye. ') + (looked ? pick(`I looked for ${looked}. Tell me what to change, or say “more” to see other dishes.`, `Maine yeh dhoonda: ${looked}. Kya badlun? Ya aur dishes ke liye “aur dikhao” bolein.`)
+            : pick('Which dish should I look for? You can also name a price or a time.', 'Kaunsi dish dhoondhun? Daam ya time bhi bata sakte hain.'));
+        }
         case 'sure': return act(certain.sure);
         case 'yes': return agreed();
+        case 'yet': return yet();
         case 'no': return declined();
         case 'allergy': {
           // A dish on the bill has to go first, and the bill has the button for that. So they stay where they are.
@@ -947,6 +1051,8 @@ export class Controller {
           const { asked } = previous;
           if (asked) return pick('I have just checked again. ', 'Abhi dobara check kiya. ') + await answer(asked.question, asked.text, asked);
           if (pending() && 'quote' in pending()!) return pick('Yes, I have just checked. ', 'Haan, abhi check kiya. ') + await review();
+          // Words that no menu answers are asked again as well.
+          if (thread.state.silent) filters = present({ ...thread.state.filters, exclude_allergens: filters.exclude_allergens });
           if (!Object.keys(ownPart(filters, next.kept)).length) return lost();
           const says = await find();
           return pick('Yes, I have just checked again. ', 'Haan, abhi dobara check kiya. ') + says;
@@ -1071,6 +1177,9 @@ export class Controller {
         }
       }
     }
+    // The heading still has the words that no menu answers, until there is another search.
+    const { silent, filters: shown } = thread.state;
+    if (silent && !searched && next.turned !== 'fresh') Object.assign(next, { silent, filters: present({ ...next.filters, with: shown?.with, with_any: shown?.with_any, without: shown?.without }) });
     delete next.approved;
     delete next.saveLabels;
     next.busy = false;
@@ -1083,6 +1192,23 @@ export class Controller {
   }
 }
 const page = 6;
+/** The conversation without words that no menu had an answer for. They have heard that already. */
+function heard(state: State): State {
+  const { silent, ...rest } = state;
+  if (!silent?.length || !rest.filters) return rest;
+  const gone = new Set(silent.map(word => plainWords(word)));
+  const left = (words?: string[]) => words?.filter(word => !gone.has(plainWords(word)));
+  return { ...rest, filters: present({ ...rest.filters, with: left(rest.filters.with), with_any: left(rest.filters.with_any), without: left(rest.filters.without) }) };
+}
+/** The kitchen that "they" are: whose menu is on the table, the only one in Genie's last answer, or the one that makes the dish they talked about. */
+function theirKitchen({ dialogue = [], filters, kitchen, choices = [], focus }: State, open?: string | null): string | undefined {
+  const [named, ...others] = [...new Set(kitchensIn(dialogue.at(-1)?.[1] ?? ''))];
+  const dish = choices.find(({ dish_id }) => dish_id === (open ?? focus))?.restaurant_name;
+  if (open) return dish;
+  if (filters?.restaurant_id && kitchen) return kitchen;
+  if (named && !others.length) return named;
+  return dish ?? (new Set(choices.map(choice => choice.restaurant_name)).size === 1 ? choices[0]!.restaurant_name : undefined);
+}
 /** A price for everything together, and not for one more dish. */
 const forAll = /\b(?:budget|cap|limit|total|altogether|overall|in all|whole order|for everything|everything together|spend|bill|kul|paas|poora|pura|sab mil\w*|keep (?:it|this|that|everything)|stay\w*|(?:my|the|this|mera) order (?:under|below|within|up to|at most|max))\b/i;
 /** They haven't picked a dish yet. */

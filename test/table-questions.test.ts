@@ -134,7 +134,7 @@ test('all questions share the spare attempts that Genie allows itself', async t 
   const { start } = overheard(t, { async propose() { calls++; return { name: 'nonsense', args: {} }; } });
   const { app } = await start();
   // Genie may ask its model three times in two turns. A turn that got no usable answer asks what they mean.
-  for (const [text, most] of [['surprise me', 2], ['surprise me again', 3], ['and again', 5]] as const) {
+  for (const [text, most] of [['sing me a song', 2], ['sing it again', 3], ['and again', 5]] as const) {
     const { says, failure, lead, table } = (await app.ask(text)).answer;
     assert.deepEqual([calls, says, failure, lead, table], [most, 'Which dish should I look for? You can also name a price or a time.', null, null, null]);
   }

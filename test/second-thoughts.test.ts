@@ -1,29 +1,12 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import type { TestContext } from 'node:test';
-import type { Answer } from '../src/table/ask.ts';
 import { countsIn } from '../src/genie/change.ts';
 import { disabled, type Provider } from '../src/genie/provider.ts';
-import { NONE } from '../web/src/table/lib/limits.ts';
-import { limitsFrom, type TableDish } from '../web/src/twiggy/convert.ts';
-import { foundFrom } from '../web/src/twiggy/state.ts';
-import { nothing, open } from './table-helpers.ts';
+import { talk } from './table-helpers.ts';
 
 // People doubt an answer, look around for something cheaper, and then keep what they had. None of that may lead to a strange answer
 // or stand in the way of their order.
 
-/** A conversation on the page, with the limits and the dishes that it shows after every answer. `cap` is a budget set by hand. */
-async function talk(t: TestContext, options: Parameters<typeof open>[1] = {}, cap: number | null = null) {
-  const h = await open(t, { ...options, profile: { city: 'Pune' } });
-  let now: Pick<Answer, 'limits' | 'topic' | 'kitchen'> & { dishes: TableDish[] } = { limits: { ...nothing, price: cap }, topic: {}, kitchen: null, dishes: [] };
-  // The server sends a kitchen's whole menu, and the page shows what they asked for.
-  const seen = ({ table, limits, topic }: Answer) => table && foundFrom({ mine: NONE }, table, { limits: limitsFrom(limits), topic, kitchen: table.kitchen }).dishes.slice(0, 6);
-  return { ...h, now: () => now, async say(text: string) {
-    const { answer } = await h.app.ask(text, { limits: now.limits, topic: now.topic, kitchen: now.kitchen, screenDishIds: now.dishes.map(d => d.id) });
-    now = { limits: answer.limits, topic: answer.topic, kitchen: answer.kitchen, dishes: seen(answer) ?? now.dishes };
-    return { ...answer, bill: answer.cart.lines.map(line => `${line.quantity} ${line.dish.name}`) };
-  } };
-}
 const butter = 'Butter Chicken (Special)';
 
 test('"really?" gets the same answer again, about the same dish', async t => {

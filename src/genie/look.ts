@@ -497,7 +497,13 @@ function answer(q: Inquiry, dishes: Row[], at: Asking, among = dishes): { says: 
     return { says: [first(best, order, q.sort, name, hi), ...more.map(topic => sentence(topic, best, q, hi, true))].join(' '), best };
   }
   const about: About[] = q.about.length ? q.about : ['price', 'minutes', 'spice', 'rating'];
-  if (about.length === 1 && about[0] === 'spice') return { says: pick('Spice levels: ', 'Spice level: ') + dishes.map(row => `${name(row)} ${row.spice_level ?? '?'} of 5`).join(', ') + '.' };
+  if (about.length === 1 && about[0] === 'spice') {
+    // Several kitchens make a Butter Chicken, and one name is enough for all of them.
+    const levels = new Map<string, number[]>();
+    for (const row of dishes) levels.set(name(row), [...levels.get(name(row)) ?? [], ...(row.spice_level === undefined ? [] : [row.spice_level])]);
+    const said = ([dish, all]: [string, number[]]) => { const [low, high] = [Math.min(...all), Math.max(...all)]; return `${dish} ${!all.length ? '?' : low === high ? low : pick(`${low} to ${high}`, `${low} se ${high}`)} of 5`; };
+    return { says: pick('Spice levels: ', 'Spice level: ') + [...levels].map(said).join(', ') + '.' };
+  }
   return { says: each(about) };
 }
 const nameOf = (field: Field) => Object.entries(numbers).find(([, other]) => other === field)![0] as NumberName;

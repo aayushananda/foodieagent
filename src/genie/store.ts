@@ -57,6 +57,8 @@ export type State = {
   turned?: 'fresh' | 'more' | 'orders';
   /** Their last question and what it was about, until the next message. "Really?" asks it again. */
   asked?: { question: Inquiry; text: string; open?: string; focus?: string };
+  /** Words of the last search that no menu had an answer for. They have heard so, and the next search does without them. */
+  silent?: string[];
   /** What they also asked for in their last message, in their own words. It waits as a button. */
   rest?: string;
   dialogue?: [string,string][];

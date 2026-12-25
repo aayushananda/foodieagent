@@ -16,7 +16,7 @@ const table = (rows: string) => new Map(rows.split(',').map(row => { const [word
 const like = table('romantic,fancy,festive,homely,home style,homestyle=home style,home cooked,modern,famous,new,juicy,tangy,sour,khatta=sour,khatti=sour,salty,namkeen=salty,bitter,smoky,smokey=smoky,grilled,warm,seasonal,unusual,unique,exotic,premium,fusion,gourmet,' +
   'boneless,rich,refreshing,nutritious,comforting,satisfying,unhealthy,thick,stuffed,simple,comfort food,junk food,fast food,finger food,diet=diet food,bestseller=bestsellers,bestsellers,best seller=bestsellers,best sellers=bestsellers,best selling=bestsellers,' +
   'starter=starters,starters,appetizer=starters,appetizers=starters,appetiser=starters,appetisers=starters,main course=main courses,main courses,mains=main courses,side dish=side dishes,side dishes,sides=side dishes,' +
-  'family friendly,child friendly,keto friendly,vegan friendly');
+  'family friendly,friendly=family friendly,child friendly,kid friendly=child friendly,kids friendly=child friendly,keto friendly,vegan friendly');
 const occasions = table('breakfast,brunch,nashta=breakfast,kids,kid=kids,children=kids,toddlers,babies,elderly=older people,diabetics,diabetic=diabetics,diabetes=diabetics,weight loss,weight gain,muscle gain,fasting,vrat=fasting,upvas=fasting,navratri,iftar,' +
   'party=a party,parties=a party,date=a date,date night=a date,birthday=a birthday,picnic=a picnic,fever=a fever,hangover=a hangover,office=the office,gym=the gym,movie night=a movie night,rainy day=a rainy day,winter,summer,monsoon');
 /** Food that people ask for by a name for all of it, and that no kitchen here makes. */

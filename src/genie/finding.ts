@@ -40,6 +40,7 @@ export function ownPart(search: SearchInput, kept: Kept = {}): SearchInput {
 
 const simple = (text: string) => text.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
 const there = /\b(?:there|here|this|that|same|their|they|them|it|its|kitchen|restaurant|place|wahi|wahin|wahan|yahi|yahan|us|usi|is|isi|inka|unka|unke)\b/;
+const nameless = /^\s*(?:the )?(?:same|one|single|this|that|any|some|each|every|both|two|another|other|different|which|what|a|an|my|your|their|good|nice|best|better|nearest|closest|cheapest|new|open|whole) (?:kitchen|restaurant|place|house|hotel|point)s?\s*$/i;
 /** Drops every kitchen that a model has made up. Theirs is in their words, in the last search, or in front of them while they say "there". */
 export function realKitchens(search: SearchInput, text: string, around: { last: SearchInput; kitchen?: string; choices: Pick<Choice, 'restaurant_name'>[]; bill?: string | null }): SearchInput {
   const said = ' ' + simple(text) + ' ';
@@ -47,8 +48,9 @@ export function realKitchens(search: SearchInput, text: string, around: { last: 
   const close = [...around.choices.map(choice => choice.restaurant_name), ...(around.bill ? [around.bill] : []), ...before];
   // "From any kitchen" leaves the one they were looking at.
   const stays = !anyKitchen.test(said);
-  const real = (word: string) => !isKitchen(word) || said.includes(' ' + simple(word) + ' ') || said.includes(' ' + simple(word).replace(/ \d+$/, '') + ' ') ||
-    (stays && (before.some(name => sameKitchen(name, word)) || (there.test(said) && close.some(name => sameKitchen(name, word)))));
+  // "The same kitchen" is no name.
+  const real = (word: string) => !isKitchen(word) || (!nameless.test(word) && (said.includes(' ' + simple(word) + ' ') || said.includes(' ' + simple(word).replace(/ \d+$/, '') + ' ') ||
+    (stays && (before.some(name => sameKitchen(name, word)) || (there.test(said) && close.some(name => sameKitchen(name, word)))))));
   return present({ ...search, with: search.with?.filter(real), with_any: search.with_any?.filter(real), without: search.without?.filter(real) });
 }
 

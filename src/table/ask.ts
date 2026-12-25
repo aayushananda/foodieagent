@@ -82,7 +82,7 @@ function onTheTable(state: State, version: number, input: Question, cart: Cart, 
   const sets = same && state.choices?.some(choice => choice.items);
   const next: State = {
     history: state.history, orders: live, bound: binding(cart), busy: false, language: state.language, eggOnly: limits.diet === 'eggetarian', allergic: state.allergic,
-    ...(!fresh && { dialogue: state.dialogue, focus: state.focus, asked: state.asked, each: state.each }), kept: byHand(state.kept ?? {}, before.limits, limits, fresh),
+    ...(!fresh && { dialogue: state.dialogue, focus: state.focus, asked: state.asked, each: state.each, silent: state.silent }), kept: byHand(state.kept ?? {}, before.limits, limits, fresh),
     kitchen: rows.find(({ r }) => r.id === kitchen)?.r.name ?? (kitchen && kitchen === state.filters?.restaurant_id ? state.kitchen : undefined),
     filters: searchArgs({ ...limits, avoid }, topic, kitchen ?? undefined), parts: topic.parts,
     choices: sets ? state.choices : screenDishIds.flatMap(dish => rows.filter(({ d }) => d.id === dish).map(row => facts(row, user, now, topic.quantity))),

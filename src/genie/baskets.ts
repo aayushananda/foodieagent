@@ -1,7 +1,7 @@
 import type { Cart, SearchInput, SearchOutput } from '../contract.ts';
-import { goesBy } from '../names.ts';
 import type { Principal } from '../profile.ts';
 import { toPaise } from '../units.ts';
+import { has, listed, meaningOf } from '../wants.ts';
 import { join, why } from '../why.ts';
 import type { Gateway } from './client.ts';
 import type { Choice, Match, Requirement } from './store.ts';
@@ -19,6 +19,13 @@ export async function kitchensNamed(api: Gateway, cart: Cart, name: string): Pro
   const all = catalog?.kitchens ?? [];
   const exact = all.filter(kitchen => plain(kitchen.restaurant_name) === wanted);
   return exact.length ? exact : all.filter(kitchen => plain(kitchen.restaurant_name).replace(/ \d+$/, '') === wanted);
+}
+
+/** What a part of a set is called. "Something sweet" can be one as well: "biryani and dessert". */
+export function partName(name: string): string {
+  const word = name.replace(/^(?:something|anything|some|an?|kuch|koi) /i, '');
+  const m = listed(word);
+  return m?.is !== 'cuisine' || m.cuisines[0] !== 'Desserts' ? word : /^m(?:ee|i)th/i.test(word) ? 'meetha' : 'dessert';
 }
 
 function summarize(items: Match[]): Choice {
@@ -40,7 +47,7 @@ export function combinations(rows: Match[], parts: Requirement[], budget: number
   const kitchens = Map.groupBy(rows, d => d.restaurant_id);
   const results: Choice[] = [];
   for (const menu of kitchens.values()) {
-    const candidates = parts.map(part => menu.filter(d => goesBy(d.dish_name, part.name)));
+    const candidates = parts.map(part => { const wish = meaningOf(part.name); return menu.filter(d => has(d, wish)); });
     if (candidates.some(group => !group.length)) continue;
     function extend(items: Match[], cost: number) {
       const i = items.length;
@@ -89,7 +96,7 @@ export async function sets(api: Gateway, cart: Cart, args: SearchInput, parts: R
   const absent: string[] = [];
   let nothing: Nothing | undefined;
   for (const { name, quantity } of parts) {
-    const alone = await api.call('search_restaurants', { ...search, query: name, quantity, limit: 1 }, { bound: binding(cart), hi });
+    const alone = await api.call('search_restaurants', { ...search, ...(meaningOf(name).is === 'name' ? { query: name } : { with: [...search.with ?? [], name] }), quantity, limit: 1 }, { bound: binding(cart), hi });
     if (alone.nothing_fits?.code === 'NOT_AVAILABLE') absent.push(name);
     nothing ??= alone.nothing_fits;
   }

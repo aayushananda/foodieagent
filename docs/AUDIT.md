@@ -29,7 +29,7 @@ These are all the fields in the database. A search can use every one of them, in
 - **Kitchen:** name, city, cuisine, place, rating, opening hours, whether it takes orders at all, price band from 1 to 3.
 - **Worked out from these:** the distance, and the minutes until the food arrives.
 
-Nothing else is known. When someone asks for protein, calories, onions, portions in grams or a discount, Genie says that the menu doesn't say.
+Nothing else is known. When someone asks for protein, calories, onions or portions in grams, Genie says that the menu doesn't say. Questions about Twiggy itself, such as paying, an address or a discount, have fixed answers in [service.ts](../src/genie/service.ts).
 
 ## Requests by field
 
@@ -55,7 +55,7 @@ Every box holds three requests: a plain one, a casual one with a typing mistake 
 | The bill | 3 | 3 | 3 | 3 |  |  | 3 | 3 |  | 3 | 3 |
 | Orders |  |  |  |  | 3 |  | 3 |  |  |  | 3 |
 
-Without the model, 86 of the 327 are still answered, because buttons, exact commands and dish names never needed it. For the rest Genie says that it can't chat right now, and guesses nothing.
+Without the model, 105 of the 327 are still answered, because buttons, exact commands and dish names never needed it. For the rest Genie says that it can't chat right now, and guesses nothing.
 
 ## Labels that don't match the name
 
@@ -498,6 +498,41 @@ The dishes were right in all of these, so the tests of the 327 requests had pass
 - **Cause:** every price counted for the whole order.
 - **Fix:** with food on the order already, a price is for the dish they are looking for. A budget is still for everything, and so is a price they set by hand ([intent.ts](../src/genie/intent.ts), `ofOrder`).
 
+### 68. "How will I pay?" got the price of a dish (level 2)
+- **Did:** asked how to pay, whether delivery is free, how to change the address, for a refund, or for the food at 8 pm.
+- **Saw:** "Chole Bhature (Combo) costs ₹409.", the last search again, or "No menu in Pune mentions “refund”."
+- **Should see:** the truth, in one or two sentences. Nobody pays anything, because Twiggy is a demo. The total is only the price of the dishes. The address is in their details. An order can't be planned for later.
+- **Cause:** Genie only knew questions about food. Everything else went to the model, which has no facts about Twiggy.
+- **Fix:** seventeen questions about Twiggy itself have fixed answers in both languages, and each is true of the code ([service.ts](../src/genie/service.ts)). They cost no request to the model. A wish for food is never taken for one of them.
+
+### 69. "Dal makhani with jeera rice" was looked for as one dish (level 2)
+- **Did:** asked for two dishes with "with" between them.
+- **Saw:** "No open kitchen in Bengaluru has dal makhani jeera rice right now."
+- **Should see:** both, from one kitchen.
+- **Cause:** only "and" made a set. No dish can be two dishes at once, and nothing checked that.
+- **Fix:** two whole dishes in one search always make a set, whoever wrote the search ([exact.ts](../src/genie/exact.ts), [controller.ts](../src/genie/controller.ts)).
+
+### 70. "Why is it so expensive?" showed the most expensive dishes (level 2)
+- **Did:** asked why a dish costs so much, or said "too expensive".
+- **Saw:** "Here's what fits, most expensive first."
+- **Should see:** that the menu doesn't say why, and an offer of something cheaper.
+- **Cause:** the word "expensive" alone was read as an order for the dishes.
+- **Fix:** "why" gets an answer and a button, and "too expensive" shows what costs less. When nothing does, Genie says so. The same goes for "why does it take so long?".
+
+### 71. "Why is that one closed?" got the price and the label (level 2)
+- **Did:** looked at a dish with its lid closed, and asked why.
+- **Saw:** "Paneer Tikka Salad costs ₹270 and takes about 19 minutes. It's vegetarian, and its label has dairy."
+- **Should see:** the reason. "You can't have Gulab Jamun now, because it has dairy, which you avoid."
+- **Cause:** Genie answered with everything it knew about the dish, and never held it against their limits.
+- **Fix:** Genie goes through every limit and names all that are in the way. When nothing is, it says that and offers to add the dish.
+
+### 72. "What else do they have?" forgot who "they" were (level 2)
+- **Did:** talked about a dish, and then asked for "their menu", when "they" close, or how far it is.
+- **Saw:** "No menu in Hyderabad mentions “their”.", or "Which dish do you mean?"
+- **Should see:** that kitchen's menu and its opening hours.
+- **Cause:** only a kitchen named in full was understood.
+- **Fix:** such words stand for the kitchen whose menu is on the table, the one in Genie's last answer, or the one that makes the dish they talked about. When none is clear, Genie asks which one. "Do they have nuts?" is still about the dishes.
+
 ### Smaller ones
 
 | Did | Saw | Now | Level |
@@ -581,3 +616,15 @@ The dishes were right in all of these, so the tests of the 327 requests had pass
 | Asked "which of these is the quickest, and what does it cost?" with two equally quick | "… 24 minutes each. It costs ₹272." | What each of them costs. "Add it" then asks which one | 2 |
 | Asked "inme se sabse sasti kaunsi hai aur kitni der lagegi?" | A new search | The cheapest on the table, and its minutes | 2 |
 | Asked about "dosa co 25" | "… isn't from dosa co 25" | "… isn't from Dosa Co 25" | 3 |
+| Asked for something crispy, and then for something under ₹200 | "The menu doesn't say which dishes are crispy", again and again | Said once. The next search does without that word | 2 |
+| "Keep it", "their one", "the biggest" | "No menu in Pune mentions “keep”." | Words that are no food are never looked for | 2 |
+| "Add one more" right after ordering | "Your order is empty." | The kitchen has that order already, so it can't be changed | 2 |
+| "Is the butter chicken spicy?" | A search for spicy butter chicken | How spicy it is, from 1 to 3 of 5 | 2 |
+| "These are all the same", "not what I asked for" | The same dishes again | An apology, what Genie looked for, and what they can say next | 2 |
+| "Surprise me", "what do you recommend?" | "Which dish should I look for?" | The best rated of what they are looking at | 2 |
+| "One more jeera rice" with nothing on the order | "Your order is empty." | Jeera rice, as a first dish | 2 |
+| "Yes, but not now" to a review, without the model | "Genie can't chat right now." | Nothing is ordered, and how to see the total again | 2 |
+| "Biryani and something sweet" | "No open kitchen in Mumbai has sweet biryani right now." | Two dishes. One kitchen makes only one of them, so they pick one to start with | 2 |
+| "Biryani with raita" as a vegetarian | "Nothing else fits your limits either", over six open lids | The menu doesn't say which dishes have raita, and an offer to show biryani anyway | 2 |
+| "That's all", "bas", "kitna hua?" | "Which dish should I look for?", or "No menu in Mumbai mentions “hua”." | The order and its total | 2 |
+| "Actually no" | The last search again | "Okay, nothing has changed." | 2 |

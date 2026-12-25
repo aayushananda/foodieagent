@@ -197,7 +197,10 @@ function firstQuestion(raw: string): Inquiry | null {
   const text = tidy(apartFromKitchens(raw));
   const labels = labelsIn(text);
   const silent = quietIn(raw);
-  const pointsAt = placesIn(text, 6).length > 0 || it.test(text) || those.test(text);
+  // "Is the butter chicken spicy?" is about the dish that it names, and "butter chicken teekha hai kya" as well.
+  const points = placesIn(text, 6).length > 0 || it.test(text) || those.test(text);
+  const named = !points && /^(?:(?:and|so|but|ok|okay|then|aur) )*(?:(?:is|are) (?!there\b|any\b)|kya\b)|\b(?:hai|hain|hota|hoti)(?: kya)?[?.! ]*$/.test(text) && !seeking.test(text) ? dishName(text) : '';
+  const pointsAt = points || !!named;
   const either = orNot.test(text) || vegOrNot.test(text) || hotOrMild.test(text);
   const asking = either || asks.test(text) || nahiToh.test(text);
   const diet = /\bjain\b/.test(text) ? 'jain' : /\bvegan\b/.test(text) ? 'vegan' : /\b(?:veg|vegetarian|veggie|shakahari)\b/.test(text) ? 'veg' : undefined;
@@ -237,7 +240,8 @@ function firstQuestion(raw: string): Inquiry | null {
   const priced = /\b(?:price|cost|rate|daam) (?:of|for)\b|\b(?:ka|ki|ke) (?:price|cost|rate|daam)\b/.test(text) && !!dishWords(text);
   if (!pointsAt && !asking && !priced) return null;
   if (vegOrNot.test(text)) return about(null, { with: ['veg'] });
-  if (asking && /\b(?:non[ -]?veg\w*|meat|chicken|mutton|fish|maa?ns|maas)\b/.test(text) && /\b(?:is|does|has|have|contain\w*|hai|any|which|kaun\w*|mein|me)\b/.test(text) && pointsAt) return about(null, { with: ['nonveg'] });
+  // The chicken in "is the butter chicken spicy?" is only its name.
+  if (asking && /\b(?:non[ -]?veg\w*|meat|chicken|mutton|fish|maa?ns|maas)\b/.test(named.split(' ').reduce((left, word) => left.replace(word, ' '), text)) && /\b(?:is|does|has|have|contain\w*|hai|any|which|kaun\w*|mein|me)\b/.test(text) && pointsAt) return about(null, { with: ['nonveg'] });
   if (asking && diet && (pointsAt || either)) return about(null, { with: [diet] });
   // "Which of these are spicy?" wants to hear which, and "how spicy are these?" wants a number for each.
   const hot = /\b(?:spicy|hot|teekh[aei]|tikh[aei])\b/.test(text);
@@ -249,6 +253,7 @@ function firstQuestion(raw: string): Inquiry | null {
   if (asking && /\b(?:spic(?:y|e|iness)|hot|mild|teekh[aei]|tikh[aei]|mirch\w*)\b/.test(text) && (pointsAt || /\bhow (?:spicy|hot)\b|\bkitn[ai] (?:teekh|tikh|spicy)/.test(text))) return about('spice');
   if (/\b(?:takes? (?:very |too |so )?long|how long|how much time|how many min(?:ute)?s|how soon|how fast|how quickly|delivery time|kitni der|kitna (?:time|samay|waqt)|kitne (?:minute|min))\b/.test(text) && (pointsAt || !/\b(?:order|food|delivery)\b/.test(text))) return about('minutes');
   if (money && !/\b(?:under|below|within|up to|less than|cheaper|any price|change)\b/.test(text)) return about('price', null, quantity ? { count: quantity } : {});
+  if (asking && (pointsAt || /^(?:how far|kitn[aie] door)\b/.test(text)) && /\bhow far\b|\bfar(?: away)?[?.! ]*$|\bkitn[aie] door\b|\bdoor hai\b/.test(text)) return about('km');
   if (asking && pointsAt && facts.some(([topic, words]) => topic === 'kitchen_rating' && words.test(text))) return about('kitchen_rating');
   if (asking && /\b(?:rating|rated|stars?|any good|good(?! (?:for|with)\b)|tasty)\b/.test(text) && pointsAt) return about('rating');
   if (asking && /\b(?:which (?:kitchen|restaurant)|who (?:makes|cooks|sells)|where (?:is|does) (?:it|this|that|the .+) (?:from|come)|kahan se|kis (?:kitchen|restaurant))\b/.test(text)) return about('kitchen');
@@ -338,5 +343,5 @@ export function pointedAt<T extends Named>(raw: string, { choices, lines, open, 
 /** Only the name or the place of a dish, as an answer to "Which dish do you mean?". */
 export const onlyPoints = (raw: string) => {
   const text = tidy(raw).replace(/[.!]+$/, '');
-  return text.split(' ').length <= 6 && !/\b(?:add|order|show|find|remove|delete|cancel|make|set|search|under|within|yes|no|dikhao|hata\w*|checkout|review)\b|\d{2,}/.test(text) && (placesIn(text, 6).length > 0 || !!dishWords(text));
+  return text.split(' ').length <= 6 && !/\b(?:add|order|show|find|remove|delete|cancel|make|set|search|under|within|yes|no|dikhao|hata\w*|checkout|review|(?:de )?do$|dena|dedo|dijiye|lelo|chahiye)\b|\d{2,}/.test(text) && (placesIn(text, 6).length > 0 || !!dishWords(text));
 };

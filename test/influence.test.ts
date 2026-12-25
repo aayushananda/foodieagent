@@ -60,7 +60,9 @@ test('two things in one message: what is on the menu is shown, and the other one
     ['add a gulab jamun and a coke', both('gulab jamun', 'coke'), /^No open kitchen in Bengaluru has coke right now\. Here's what fits\. Which one would you like\?$/],
     ['ek gulab jamun aur ek coke', both('gulab jamun', 'coke'), /^Bengaluru mein abhi kisi khule kitchen mein coke nahi hai\. /],
     ['add a gulab jamun and a coke', change({ do: 'add', dish: 'gulab jamun', count: 1, rest: 'a coke' }), /Which one would you like\? You also said “a coke”\. I haven't done that yet\.$/],
-    ['gulab jamun and a coke', find({ with: ['gulab jamun'], rest: 'a coke' }), /Which one would you like\? You also said “a coke”\. I haven't done that yet\.$/],
+    ['I would love a gulab jamun and a coke', find({ with: ['gulab jamun'], rest: 'a coke' }), /Which one would you like\? You also said “a coke”\. I haven't done that yet\.$/],
+    // Two dishes and not a word more need no model.
+    ['gulab jamun and a coke', change({ do: 'order' }), /^No open kitchen in Bengaluru has coke right now\. Here's what fits\. Which one would you like\?$/],
   ];
   for (const [say, model, words] of cases) {
     await h.web.say('New search');

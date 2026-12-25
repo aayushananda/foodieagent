@@ -1,11 +1,13 @@
 import { inName } from '../close.ts';
-import { plainWords } from '../names.ts';
+import { goesBy, onTheMenu, plainWords } from '../names.ts';
 import { isKitchen, kitchensIn, listed, meaningOf } from '../wants.ts';
+import { partName } from './baskets.ts';
 import { which } from './change.ts';
 import { allergiesIn, anyKitchen, eats, termsIn, type Term } from './heard.ts';
 import type { Inquiry } from './look.ts';
 import type { Change, Find, Plan } from './plan.ts';
 import { dishWords, hasSpareNumber, it, labelsIn, numberIn, onlyPoints, placesIn, questionIn, tidy, count } from './read.ts';
+import { someKitchen, tooMuch, topicOf, unhappy, whyShut, whySo, type Topic } from './service.ts';
 import type { Option, State } from './store.ts';
 
 // What needs no model: buttons, exact commands, the name of a dish or a kitchen, an allergy, and any question about a label.
@@ -86,6 +88,8 @@ export type Certain =
   | { by: 'option'; option: Option }
   /** Yes to an order, a cancellation or an allergy that Genie has asked about. */
   | { by: 'yes' } | { by: 'no' }
+  /** "Yes, but not now" to a review. Only a plain yes places an order. */
+  | { by: 'yet' }
   | { by: 'question'; question: Inquiry }
   | { by: 'sure'; sure: Sure }
   /** An allergy or something else to leave out from now on, and nothing more. */
@@ -100,31 +104,46 @@ export type Certain =
   /** Nothing but "dairy" or "nuts?". Some want it, and some have to stay clear of it. */
   | { by: 'word'; term: Term }
   | { by: 'fresh' }
+  /** Paying, the address, an offer: nothing about food. */
+  | { by: 'service'; topic: Topic }
+  /** "Why is it so expensive?" */
+  | { by: 'why'; of: 'total_inr' | 'eta_minutes' | 'lid' }
+  /** "Too expensive" */
+  | { by: 'less'; of: 'total_inr' | 'eta_minutes' }
+  /** "Surprise me": the best rated of what they are looking at. */
+  | { by: 'best' }
+  /** "What else do they have?", and nobody knows who they are. */
+  | { by: 'whose' }
+  /** "That's not what I asked for." */
+  | { by: 'sorry' }
   /** The order that Genie has asked about, out of several. */
   | { by: 'order'; id: string }
   /** One to three words that nobody here knows. Without a model they can only be the name of a dish, or nothing at all. */
   | { by: 'name'; name: string }
   | { by: 'plan'; plan: Plan };
 
-const wantsNo = /^(?:no|nope|nah|nahi|nahin|dismiss|never ?mind|stop|no thanks?|no thank you|nahi chahiye|rehne do|mat karo)$/;
+const nearlyYes = /^(?:yes|yeah|yep|yup|ya|haan|han|ji|ok|okay|sure|fine|theek|thik|go|great|good|perfect|cool|done|alright)\b/;
+/** Genie may choose. */
+const forMe = /^(?:surprise me|you (?:choose|decide|pick)(?: for me)?|(?:please )?(?:recommend|suggest)(?: me)?(?: (?:something|anything|a dish|some dishes))?(?: (?:good|nice|to eat))?|what (?:do|would|can) you (?:recommend|suggest)|(?:so )?what(?:'s| is|s) good(?: here| today)?|what (?:should|can|do) i (?:eat|have|order|get)(?: today| tonight| now)?|(?:i )?(?:don't|dont|do not) know what to (?:eat|order|have|get)|i can't decide|kuch bhi|(?:tum|aap)(?: hi)? (?:batao|bata do|choose karo)|kya (?:khaun|khaoon|khau|khana chahiye|accha hai|achha hai)|kuch (?:accha|acha|achha)(?: sa)?(?: (?:batao|dikhao|khilao))?)$/;
+const wantsNo = /^(?:(?:(?:oh|um|well|hmm|actually|sorry) )*no(?: no)*(?: (?:actually|sorry))?|nope|nah|nahi|nahin|dismiss|never ?mind|stop|(?:no )?(?:wait|hold on|ruko|ruk jao)(?: (?:a )?(?:minute|second|sec|moment|please))?|no thanks?|no thank you|nahi chahiye|rehne do|mat karo)$/;
 const more = /^(?:(?:please |ok |haan )?(?:show |see |get |give )?(?:me )?(?:some |a few )?(?:more|other ones|others|another one|another|something else|something different|different ones)(?: (?:options|results|dishes|please|like (?:this|that|these)))?|next(?: page| options| ones?)?|(?:kuch |koi )?(?:aur|doosr[aei]|dusr[aei])(?: (?:kuch|koi|dish(?:es)?|options?))?(?: (?:dikhao|dikha do|batao))|what else(?: (?:is there|do you have|have you got))?|anything else|aur kya(?: (?:hai|hain))?)$/;
 const fresh = /^(?:new search|start over|start again|reset(?: filters| everything)?|clear (?:everything|all|filters)|phir se shuru(?: karo)?|shuru se)$/;
-const review = /^(?:(?:can|could|will) (?:you|i) |please )?(?:place|confirm|submit|order) (?:it|this|that)$|^(?:please )?(?:check ?out|(?:pre|re)view|show(?: me)?|see|open)(?: (?:my |the |this )?(?:order|basket|cart|bill|total))$|^(?:please )?(?:check ?out|preview|review)$|^(?:place|confirm|finali[sz]e|complete|submit) (?:my |the |this )?order$|^order (?:now|it|this|that|karo|kar do|place kar(?:o| do)|laga(?:o| do))$|^(?:mera )?order (?:kar|laga|place kar) do$|^(?:i'm |i am )?ready to order$|^(?:proceed|continue)(?: (?:with|to) (?:this |my |the )?(?:order|basket|cart|bill|checkout|payment))?$|^(?:my |the )?total$/;
+const review = /^(?:that(?:'s| is|s) (?:all|it)|nothing else|(?:i'm|im|i am|all) done|no more|bas(?: itna(?: hi)?)?(?: hai)?|aur kuch nahi)$|^(?:(?:can|could|will) (?:you|i) |please )?(?:place|confirm|submit|order) (?:it|this|that)$|^(?:please )?(?:check ?out|(?:pre|re)view|show(?: me)?|see|open)(?: (?:my |the |this )?(?:order|basket|cart|bill|total))$|^(?:please )?(?:check ?out|preview|review)$|^(?:place|confirm|finali[sz]e|complete|submit) (?:my |the |this )?order$|^order (?:now|it|this|that|karo|kar do|place kar(?:o| do)|laga(?:o| do))$|^(?:mera )?order (?:kar|laga|place kar) do$|^(?:i'm |i am )?ready to order$|^(?:proceed|continue)(?: (?:with|to) (?:this |my |the )?(?:order|basket|cart|bill|checkout|payment))?$|^(?:my |the )?total$/;
 const doubtful = /^(?:(?:oh |but |hmm )?(?:really|(?:are )?you sure|is (?:it|that|this) (?:right|correct|true|so)|is that all|sach(?: mein| me)?|pakka|sahi hai kya))$/;
 const track = /^(?:please )?(?:track|list|check|where(?:'s| is| are)|(?:what's |what is |check )?(?:the )?status of|show(?: me)?|see|when (?:will|is|does)) (?:my |the |our |both |all |all my )?(?:orders?|food|deliver(?:y|ies))(?: (?:arrive|come|coming|arriving|get here))?$|^track(?: it| both)?$|^(?:my )?orders?(?: status)?$|^(?:mera |mere |meri |dono |sab |saare |sabhi )*(?:orders?|khana|delivery) (?:(?:kahan?|kidhar|kab)(?: (?:hai|hain|pahuncha|tak aa?ya|aayega|aa raha hai|tak pahunchega|pahunchega))?|(?:ka status )?(?:dikhao|dikha do|batao|bata do|kya hai))$/;
 /** "What's in my cart?" */
-const contents = /^what(?:'s| is|s)? (?:in|on) (?:my |the )?(?:cart|basket|bill|order)$|^(?:how much is|what(?:'s| is|s)|what does) (?:my |the )?(?:whole )?(?:(?:cart|basket|bill|order)(?: (?:total|cost|come to))?|total)$|^(?:mer[ae] )?(?:order|cart|bill|basket|total) (?:kitn[aei](?: ka| ki)?) (?:hai|hua|hoga)$|^(?:mere |mera )?(?:order|cart|bill|basket) (?:mein|me) kya(?: kya)? (?:hai|hain)$/;
+const contents = /^(?:my |the )?(?:order|bill|cart|basket) total$|^what(?:'s| is|s)? (?:in|on) (?:my |the )?(?:cart|basket|bill|order)$|^(?:(?:kul|total) )?kitn[aei] (?:hua|hue|hui|ho gaya|bana|bani)$|^kya(?: kya)? (?:hai|hain) (?:mer[ae] )?(?:order|cart|bill|basket) (?:mein|me)$|^(?:how much is|what(?:'s| is|s)|what does) (?:my |the )?(?:whole )?(?:(?:cart|basket|bill|order)(?: (?:total|cost|come to))?|total)$|^(?:mer[ae] )?(?:order|cart|bill|basket|total) (?:kitn[aei](?: ka| ki)?) (?:hai|hua|hoga)$|^(?:mere |mera )?(?:order|cart|bill|basket) (?:mein|me) kya(?: kya)? (?:hai|hain)$/;
 const cancel = /^cancel(?: (?:my|the|this|last))? order$|^cancel (?:it|that|this|order [\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12})$|^cancel$|^(?:mera )?order (?:cancel|radd) (?:karo|kar do|kardo)$/;
 const units = `(${count.slice(1, -1)})`;
 const set = [new RegExp(`^(?:make|change|set) (?:it|that|them|this)(?: to)? ${units}(?: portions?| plates?)?$`), new RegExp(`^(?:(?:isko|ise|usko) )?${units} (?:kar do|kardo|karo)$`)];
 const short: [RegExp, Pick<Change, 'what' | 'count'>][] = [
-  [/^(?:(?:one|1) more|add (?:one|1) more|(?:ek )?aur ek|ek aur)(?: (?:please|kar do|karo|de do|add karo|chahiye|daal do))?$/, { what: 'more', count: 1 }], [/^(?:(?:one|1) less|ek kam)(?: (?:please|kar do|karo))?$/, { what: 'less', count: 1 }],
+  [/^(?:(?:one|1) more|add (?:one|1) more|(?:ek )?aur ek|ek aur)(?: to (?:it|that|this|my order|the order))?(?: (?:please|kar do|karo|de do|add karo|chahiye|daal do))?$/, { what: 'more', count: 1 }], [/^(?:(?:one|1) less|ek kam)(?: (?:please|kar do|karo))?$/, { what: 'less', count: 1 }],
   [/^(?:remove|delete|drop|take off|take out) (?:it|that|this)$|^take (?:it|that|this) (?:off|out)$|^(?:isko |ise |usko )?hata(?:o| do| dijiye)$/, { what: 'remove' }],
   [/^(?:empty|clear) (?:my |the )?(?:cart|basket|order|bill)$|^(?:remove|delete) (?:everything|all(?: of it)?)$|^sab (?:kuch )?hata(?:o| do)$/, { what: 'empty' }],
 ];
-const greetings = /^(?:(?:hi|hello|hey|hii+|namaste|hola|yo|good (?:morning|evening|afternoon))(?: (?:there|genie|twiggy|ji))?[\s,.!]*)+$/;
+const greetings = /^(?:(?:hi|hello|hey|hii+|namaste|hola|yo|good (?:morning|evening|afternoon)|how are you(?: doing)?(?: today)?|how r u|what'?s up|kaise ho(?: aap)?|kya haal (?:hai|chaal)|aap kaise (?:ho|hain))(?: (?:there|genie|twiggy|ji))?[\s,.!]*)+$/;
 const help = /^(?:help(?: me)?|what can you do|what do you do|how does this work|kya kar sakte ho|madad)$/;
-const thanks = /^(?:ok |great |cool )?(?:thanks?|thank you|thankyou|thx|shukriya|dhanyavaad|dhanyavad)(?: (?:so much|a lot|genie|bhai|ji))*$/;
+const thanks = /^(?:(?:ok|great|cool|good|nice|perfect) )?(?:thanks?|thank you|thankyou|thx|shukriya|dhanyavaad|dhanyavad)(?: (?:so much|a lot|genie|bhai|ji|bye))*$|^(?:ok )?(?:good ?bye|bye|bye bye|see you(?: later)?|good ?night|alvida|phir milenge)(?: (?:genie|bhai|ji))*$/;
 
 const plan = (plan: Plan): Certain => ({ by: 'plan', plan });
 const change = (what: Change['what'], more: Partial<Change> = {}): Certain => plan({ do: 'change', what, words: [], ...more });
@@ -148,7 +167,19 @@ function onlyMenu(raw: string, previous: State): string[] | null {
   const something = /\b(?:something|anything|kuch|koi|dishes|food|options)\b/.test(text);
   const before = previous.filters && Object.keys(previous.filters).some(key => key !== 'exclude_allergens');
   if (!food && !something && (before || previous.parts)) return null;
-  return together(terms);
+  // "Idli with chutney" is no dish called idli chutney.
+  return / (?:with|ke saath) /.test(text) ? terms.map(term => term.said) : together(terms);
+}
+/** Two dishes that go together, one from each side of "with" or "and". */
+function pairIn(text: string): [string, string] | null {
+  const sides = text.replace(/^(?:(?:show|give|get|find|bring|i want|i'd like|i need|can i have|mujhe|some|a|an|me|us) )+/, '').replace(/ please$/, '').split(/ (?:with|along with|ke saath|and|aur|plus) (?:some |a |an )?/);
+  const food = (words: string) => { const terms = termsIn(words); return terms.length > 0 && terms.every(term => term.meaning?.is === 'name' && term.wants !== false && !term.sort) && plainWords(words).split(' ').every(word => inName(word)); };
+  // "Biryani and something sweet"
+  const last = /^(?:(?:something|a|some|kuch) )?(?:sweets?|desserts?|sweet dish|meeth[ae]|mithai)$/.test(sides[1] ?? '') ? sides.pop() : undefined;
+  if (last) return sides.length === 1 && food(sides[0]!) ? [plainWords(sides[0]!), partName(last)] : null;
+  const [one, two, ...more] = sides.map(side => plainWords(side));
+  // Idli with sambar is one dish.
+  return one && two && !more.length && sides.every(food) && ![...onTheMenu].some(name => goesBy(name, one) && goesBy(name, two)) ? [one, two] : null;
 }
 /** "Chicken" and "biryani" next to each other are one dish. */
 function together(terms: Term[]) {
@@ -164,7 +195,7 @@ function together(terms: Term[]) {
 /** A kitchen and nothing else: "Dosa Point 12", "browse Dosa Point 12", "show me the menu of Dosa Point". */
 const kitchenOnly = (text: string) => {
   const [full, ...others] = kitchensIn(text);
-  if (full) return !others.length && plainWords(text.replace(full, ' ').replace(/'s\b/g, ' ')).split(' ').every(word => !word || asksToSee.has(word) || /^(?:menu|browse|open|visit|from|at|of|does|do|what|whats|all|everything|ka|ke|ki|ko|se|par|pe|mein|kya|dekhna|dekho)$/.test(word)) ? full : null;
+  if (full) return !others.length && plainWords(text.replace(full, ' ').replace(/'s\b/g, ' ')).split(' ').every(word => !word || asksToSee.has(word) || /^(?:menu|browse|open|visit|from|at|of|does|do|what|whats|all|everything|else|other|offer|ka|ke|ki|ko|se|par|pe|mein|kya|dekhna|dekho)$/.test(word)) ? full : null;
   const name = text.replace(/^(?:please )?(?:(?:show|find|open|see) (?:me )?)?(?:the menu (?:of|from|at) |menu (?:of|from) |something from |anything from |from |at )?(?:the )?/, '').replace(/(?:'s menu| menu| ka menu| se)$/, '');
   return isKitchen(name) && !termsIn(name.replace(/\b(?:cafe|co|corner|darbar|express|house|hub|junction|kitchen|point|restaurant|dhaba|bhavan)\b.*$/, '')).some(term => term.wants === false || term.sort) &&
     !/^(?:this|that|same|another|any|other|different|which|every|all|first|second|my|a|no|not|kisi|koi) /.test(name) ? name : null;
@@ -200,6 +231,15 @@ export function certainly(raw: string, previous: State, rules: { affirmative: bo
     if (plainWords(text).split(' ').every(word => said.has(word) || picking.has(word))) return { by: 'sure', sure: { does: 'choose' } };
   }
   if (rules.clear) return { by: 'forget' };
+  const topic = topicOf(raw);
+  if (topic) return { by: 'service', topic };
+  const why = whyShut(raw) ? 'lid' : whySo(raw);
+  if (why) return { by: 'why', of: why };
+  const less = tooMuch(raw);
+  if (less) return { by: 'less', of: less };
+  if (unhappy(raw)) return { by: 'sorry' };
+  const total = text.replace(/[?.! ]+$/, '');
+  if (contents.test(total)) return plan({ do: 'look', at: ['bill'], about: ['total'], test: null, sort: null });
   const offer = pending && ['widen', 'instead', 'add', 'switch'].includes(pending.kind);
   const question = questionIn(raw) ?? (pending?.kind === 'about' && onlyPoints(raw) ? pending.question : null);
   // Only a model can tell what "4 or more" is about. Without one, the facts are still an answer, but a test that leaves out the four is a wrong one.
@@ -209,6 +249,7 @@ export function certainly(raw: string, previous: State, rules: { affirmative: bo
   const sure = sureOf(raw, !!offer);
   if (sure) return { by: 'sure', sure };
   if (rules.affirmative || rules.approved || rules.saveLabels) return { by: 'yes' };
+  if (alone && pending && 'quote' in pending && nearlyYes.test(text) && !termsIn(raw).length && !placesIn(text, 6).length && !/\d|\b(?:add|remove|delete|take|make|change|swap|replace|cancel|double|show|find|where|when|how|what|which|hata\w*|dikhao|kitn\w*|kab)\b/.test(text)) return { by: 'yet' };
   if (wantsNo.test(text)) return { by: 'no' };
   const command = text.replace(/\?$/, '').replace(/,/g, '').replace(/^(?:please|pls|ok|okay) |(?: please| pls| now| abhi| again)$/g, '');
   if (fresh.test(command)) return { by: 'fresh' };
@@ -222,7 +263,6 @@ export function certainly(raw: string, previous: State, rules: { affirmative: bo
   if (more.test(command)) return plan({ do: 'find', search: {}, free: [], more: true });
   if (review.test(command)) return change('review');
   if (track.test(command)) return plan({ do: 'look', at: ['orders'], about: ['status'], test: null, sort: null });
-  if (contents.test(command)) return plan({ do: 'look', at: ['bill'], about: ['total'], test: null, sort: null });
   if (cancel.test(command)) return change('cancel');
   for (const pattern of set) { const n = numberIn(pattern.exec(command)?.[1] ?? '-'); if (n > 0) return change('set', { count: n }); }
   if (/^(?:double|triple) (?:it|that|this)$/.test(command)) return change('set', { count: command.startsWith('d') ? -2 : -3 });
@@ -230,10 +270,15 @@ export function certainly(raw: string, previous: State, rules: { affirmative: bo
   const place = /^(?:swap (?:it )?for|replace (?:it )?with|switch kitchen to) (?:the )?(?:first|second|third|fourth|fifth|sixth)(?: (?:one|option|dish))?$/.test(command);
   if (place) return change('swap');
   if (/^remove line \d+$/.test(command)) return change('remove', { line: 'B' + command.match(/\d+/)![0] });
+  // "Dal makhani with jeera rice" is two dishes, and no dish is both.
+  const pair = pairIn(command);
+  if (pair) return plan({ do: 'find', search: {}, parts: pair.map(name => ({ name, quantity: 1 })), free: [] });
+  if (forMe.test(command)) return { by: 'best' };
   if (greetings.test(command)) return plan({ do: 'talk', about: 'hello' });
   if (help.test(command)) return plan({ do: 'talk', about: 'help' });
   if (thanks.test(command)) return plan({ do: 'talk', about: 'thanks' });
 
+  if (someKitchen(raw)) return { by: 'whose' };
   const [first, ...others] = termsIn(raw);
   if (first?.meaning?.is === 'allergen' && !others.length && first.wants === null && plainWords(text) === first.said) {
     return open ? { by: 'question', question: { at: [], about: ['label'], test: { with_any: first.meaning.labels }, sort: null } } : { by: 'word', term: first };
@@ -253,12 +298,15 @@ export function certainly(raw: string, previous: State, rules: { affirmative: bo
   // "Mild and veg" is a wish for the model, and nothing that anybody would call a dish.
   const wish = guess.every(word => ['and', 'or', 'aur', 'ya', 'portion', 'portions'].includes(word) || !['name', 'unsaid'].includes(meaningOf(word).is));
   if (alone && !wish && guess.length && guess.length <= 3 && !/[?\d]/.test(text) && guess.every(word => /^[a-z]{3,}$/.test(word) && !common.has(word) && numberIn(word) < 1) && !termsIn(text).some(term => term.sort || term.wants === false)) {
-    const name = guess.join(' ');
-    return guess.some(inName) ? find({ with: [name] }) : { by: 'name', name };
+    // "Tangy and sweet" is two things about one dish.
+    const both = guess.filter(word => !['and', 'aur'].includes(word));
+    const name = both.join(' ');
+    return both.length < guess.length ? find({ with: both }) : guess.some(inName) ? find({ with: [name] }) : { by: 'name', name };
   }
   return null;
 }
 /** Words that nobody would call a dish. */
+export const noFood = (words: string) => !listed(words) && !isKitchen(words) && plainWords(words).split(' ').every(word => common.has(word) || asksToSee.has(word));
 const common = new Set(('add remove delete swap replace set make put take choose select change double cancel order orders track checkout review preview place confirm bill cart basket total price cost cheap time minutes hour quick fast slow open close closed kitchen kitchens restaurant ' +
   'first second third fourth fifth sixth last one two three four five six this that these those here there what which who when where why how does did are was were will can could should would may might not never none nothing yes sure fine great good bad better best worst ' +
   'surprise idea ideas advice suggest suggestion recommend hungry starving bored happy sad sorry morning evening night weather joke story name address phone money pay payment card cash coupon discount offer delivery deliver driver refund help human agent talk speak call again more less other another else everything ' +
@@ -266,6 +314,7 @@ const common = new Set(('add remove delete swap replace set make put take choose
   'like likes love wants wanted needs lets makes made takes say says said tell told know think feel try use look looks keep nah nope yeah yep instead actually btw watcha maybe perhaps fine okay cool please pls im ill ive its thats whats youre dont cant wont isnt arent doesnt didnt let hey hello hmm wow lol omg ' +
   'sirf bas toh hi abhi aaj kal phir fir ab tab jab agar lekin magar kyunki kyun kaisa kaisi kidhar idhar udhar yahan wahan zyada thoda thodi thode bahut bohot kaafi sab sabhi koi kuch woh yeh isko usko mujhko mujhe hume humko tumhe aapko apna apne apni karo karna karta karti karun hoga hogi mil milega milegi rakho ' +
   'dono wahi wahin yahi yahin dobara accha acha achha pata samajh matlab chalo chal raha rahi rahe gaya gayi gaye wala wale wali se ko ka ke ki ne pe par mein ' +
+  'their theirs them they themselves her him his she he our ours your yours who whom whose go goes ago big bigger biggest small smaller smallest large largest wait waiting right wrong person people someone somebody anyone nobody anybody stuff bro dude buddy sir madam boss ' +
   'thing things stuff kya kaun kab kaise kahan kitna kitne kitni nahi mat haan aur ya bhi bhai yaar accha theek batao bata mera meri mere aap tum main hum').split(' '));
 
 /** The option that somebody picks, by its label, its place or the word that makes the difference. */

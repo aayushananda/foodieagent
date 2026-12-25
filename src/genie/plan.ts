@@ -3,6 +3,7 @@ import type { SearchInput } from '../contract.ts';
 import { Problem } from '../errors.ts';
 import { phrased } from '../phrases.ts';
 import { meaningOf, present, settled, sortOf, spicy, tighter, UNLISTED, type Field, type Range, type Ranges, type Sort } from '../wants.ts';
+import { partName } from './baskets.ts';
 import type { ModelRequest } from './provider.ts';
 import { tidy } from './recover.ts';
 import type { Requirement } from './store.ts';
@@ -143,7 +144,7 @@ function finding(args: FindArgs): Find {
   const { search, free } = searchOf(args);
   const always = args.always?.map(word => ({ word, m: meaningOf(word) })).map(({ word, m }): Eats | null => (m.is === 'mark' ? ({ veg: 'veg', jain: 'jain', vegan: 'vegan', eggetarian: 'eggetarian', nonveg: null, meat: null } as const)[m.mark]
     : /^eggs?$/i.test(word) ? 'eggetarian' : null)).find(Boolean) ?? undefined;
-  const parts = args.together?.map(({ dish, count = 1 }) => ({ name: dish, quantity: count }));
+  const parts = args.together?.map(({ dish, count = 1 }) => ({ name: partName(dish), quantity: count }));
   // One dish by itself is no set. It is a dish they want so many portions of.
   const [only] = parts ?? [];
   if (only && parts!.length === 1) {

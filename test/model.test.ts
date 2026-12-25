@@ -294,7 +294,7 @@ test('a dish they did not name, a price from before or a count they never said c
   const add = change('add', { dish: 'S1' });
   assert.equal((await say('Choose option 2 for my basket if you please', add)).cart.revision, 0);
   assert.equal((await say('Put option 2 in my basket now, will you', add)).cart.revision, 0);
-  const many = await say('Put the first dish in for me', change('add', { dish: 'S1', count: 2 }));
+  const many = await say('Put the first dish in for me and my friend', change('add', { dish: 'S1', count: 2 }));
   assert.equal(many.message, 'How many Palak Bowl would you like?');
   assert.equal(many.cart.revision, 0);
   await db.query("UPDATE dishes SET price_paise=27500 WHERE id='B'");

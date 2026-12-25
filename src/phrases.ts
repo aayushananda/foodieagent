@@ -9,17 +9,20 @@ import { mend } from './genie/spelling.ts';
 import { goesBy, onTheMenu, plainWords } from './names.ts';
 import { countOf, isKitchen, isManner, listed, meaningOf, oneName, present, sortOf, tighter, type Field, type Range, type Ranges, type Sort } from './wants.ts';
 
+/** "Lowest price", "least cost": each of the first words with each of the others. */
+const each = (first: string, then: string) => first.split(',').flatMap(word => then.split(',').map(thing => `${word} ${thing}`)).join(',');
+const [cost, wait, heat] = ['price,cost,rate,daam,keemat', 'time,wait,delivery time,cooking time,cook time,prep time,waiting time,samay,waqt', 'spicy,hot,spice,spiciness,heat,teekha,teekhi,teekhe,tikha,tikhi,tikhe,mirch,mirchi'];
 /** Words for an order: whoever says "cheap" wants the cheapest first. */
 export const orders = new Map(([
-  ['total_inr', false, 'by price,price wise,cheap,cheaper,cheapest,sasta,saste,sasti,affordable,lowest price,low price,lower price,lowest priced,lower priced,least expensive,less expensive,costs less,cost less,costing less,less money,budget friendly,kam daam,kam paise,kam keemat'],
-  ['total_inr', true, 'expensive,costly,costliest,priciest,most expensive,mehnga,mehenga,mehngi,mahanga'],
-  ['eta_minutes', false, 'by time,sabse pehle aa,sabse pehle aaye,sabse pehle aayega,sabse pehle aayegi,sabse pehle pahunche,sabse pehle pahunchega,sabse pehle mile,sabse pehle mil,quick,quicker,quickest,fast,faster,fastest,soonest,sooner,less time,kam time,asap,jaldi,turant,earliest'],
-  ['eta_minutes', true, 'slow,slowest'],
-  ['dish_rating', true, 'rating sabse zyada,rating sabse achhi,rating sabse acchi,rating sabse upar,by rating,by ratings,rating wise,best,highest rating,best rating,top rating,most stars,sabse achhi rating,sabse acchi rating,sabse zyada rating,top rated,best rated,better rated,highest rated,higher rated,well rated,high rated,highly rated,top,sabse accha,sabse achha,sabse acha,sabse acchi,sabse achhi,sabse achi,sabse acche,sabse achhe,sabse ache,sabse badhiya'],
-  ['dish_rating', false, 'worst,worst rated,lowest rated'],
-  ['spice_level', false, 'least spicy,least spice,mildest,milder,less spicy,less spice,kam teekha,kam teekhi,kam teekhe,kam tikha,kam tikhi,kam mirch,kam mirchi,kam spice,kam spicy,sabse kam teekha,sabse kam spicy'],
-  ['spice_level', true, 'spicier,hotter,spiciest,most spicy,most spice,hottest,sabse teekha,sabse tikha,sabse spicy,zyada teekha,zyada spicy'],
-  ['distance_km', false, 'by distance,near,nearest,nearer,nearby,closest,closer,close by,nazdeek,sabse paas,zyada paas,sabse nazdeek,zyada nazdeek'], ['distance_km', true, 'farthest,furthest'],
+  ['total_inr', false, each('lowest,least,smallest,sabse kam', cost) + ',costs the least,cost the least,costs least,cost least,costing the least,costing least,least costly,by price,price wise,cheap,cheaper,cheapest,sasta,saste,sasti,affordable,lowest price,low price,lower price,lowest priced,lower priced,least expensive,less expensive,costs less,cost less,costing less,less money,budget friendly,kam daam,kam paise,kam keemat'],
+  ['total_inr', true, each('highest,most,sabse zyada', cost) + ',costs the most,cost the most,costs most,cost most,costing the most,most costly,expensive,costly,costliest,priciest,most expensive,mehnga,mehenga,mehngi,mahanga'],
+  ['eta_minutes', false, each('least,shortest,lowest,sabse kam', wait) + ',takes the shortest,takes the least,by time,sabse pehle aa,sabse pehle aaye,sabse pehle aayega,sabse pehle aayegi,sabse pehle pahunche,sabse pehle pahunchega,sabse pehle mile,sabse pehle mil,quick,quicker,quickest,fast,faster,fastest,soonest,sooner,less time,kam time,asap,jaldi,turant,earliest'],
+  ['eta_minutes', true, 'slow,slowest,takes the longest,take the longest,takes longest,take longest,longest time,longest wait,most time'],
+  ['dish_rating', true, each('highest,best,top,most,sabse achhi,sabse zyada', 'kitchen rating,restaurant rating,dish rating,food rating,customer rating,star rating') + ',rating sabse zyada,rating sabse achhi,rating sabse acchi,rating sabse upar,by rating,by ratings,rating wise,best,highest rating,best rating,top rating,most rating,most stars,highest stars,best stars,sabse achhi rating,sabse acchi rating,sabse zyada rating,top rated,best rated,better rated,rate highest,rate best,rated highest,rated best,highest rated,higher rated,well rated,high rated,highly rated,top,sabse accha,sabse achha,sabse acha,sabse acchi,sabse achhi,sabse achi,sabse acche,sabse achhe,sabse ache,sabse badhiya'],
+  ['dish_rating', false, 'worst,worst rated,lowest rated,lowest rating,worst rating,least rated'],
+  ['spice_level', false, each('least,lowest,less,kam,sabse kam', heat) + ',mildest,milder'],
+  ['spice_level', true, each('most,highest,sabse,sabse zyada', heat) + ',spicier,hotter,spiciest,hottest,zyada teekha,zyada teekhi,zyada spicy'],
+  ['distance_km', false, each('least,shortest,lowest,sabse kam', 'distance,door,way') + ',by distance,near,nearest,nearer,nearby,closest,closer,close by,nazdeek,sabse paas,zyada paas,sabse nazdeek,zyada nazdeek'], ['distance_km', true, 'farthest,furthest'],
 ] satisfies [Field, boolean, string][]).flatMap(([by, down, words]) => words.split(',').map(word => [word, { by, down }] as const)));
 
 /** More of them, for a phrase that somebody searches for. In a message, "my budget is 500" asks for no order at all. */

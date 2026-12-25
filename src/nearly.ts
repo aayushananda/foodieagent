@@ -2,11 +2,11 @@
 import type { SearchOutput } from './contract.ts';
 import type { Field, Range } from './wants.ts';
 import type { Where, Wish } from './why.ts';
-import { hour } from './wording.ts';
+import { heat, hour } from './wording.ts';
 
 type Match = SearchOutput['matches'][number];
-/** The number in the way, and the dish that comes nearest to it. It fits every limit. */
-export type Short = { field: Field; range: Range; meal: Match };
+/** The number in the way, and the dish that comes nearest to it. It fits every limit. `within` is set when a dish outside of their limits comes nearer. */
+export type Short = { field: Field; range: Range; meal: Match; within?: boolean };
 
 const money = (n: number) => '₹' + n.toLocaleString('en-IN', { maximumFractionDigits: 2 });
 const round = (n: number) => String(Math.round(n * 10) / 10);
@@ -22,6 +22,8 @@ const inUnits = (field: Field, n: number, hi: boolean) => {
 function wanted(field: Field, r: Range, hi: boolean) {
   const say = (n: number) => inUnits(field, n, hi);
   const [low, high] = [r.at_least ?? r.over, r.at_most ?? r.under];
+  const mild = field === 'spice_level' && low === undefined && heat(r);
+  if (mild) return hi ? { 'not spicy at all': 'bilkul bina mirch ka', 'very mild': 'bahut kam mirch wala' }[mild] ?? 'kam mirch wala' : { 'not spicy at all': 'no spice', 'very mild': 'something very mild' }[mild] ?? 'something mild';
   if (low !== undefined && high !== undefined) return low === high ? say(low) : hi ? `${say(low)} se ${say(high)}` : `${say(low)} to ${say(high)}`;
   if (r.over !== undefined) return hi ? say(r.over) + ' se zyada' : 'more than ' + say(r.over);
   if (r.under !== undefined) return hi ? say(r.under) + ' se kam' : 'less than ' + say(r.under);
@@ -29,14 +31,15 @@ function wanted(field: Field, r: Range, hi: boolean) {
   return hi ? say(high!) + ' tak' : say(high!) + ' or less';
 }
 /** `wish` is what they asked for without this number. */
-export function nearly({ field, range, meal }: Short, wish: Wish, hi = false): string {
+export function nearly({ field, range, meal, within }: Short, wish: Wish, hi = false): string {
   const low = range.at_least ?? range.over;
   /** Everything there is stays below what they asked for. */
   const below = low !== undefined && (range.over !== undefined ? meal[field] <= low : meal[field] < low);
   const value = inUnits(field, meal[field], hi);
   const asked = hi ? `, aur aapko ${wanted(field, range, hi)} chahiye.` : `, and you asked for ${wanted(field, range, hi)}.`;
   const food = !['anything', 'kuch'].includes(wish.any);
-  const [one, kitchen] = hi ? [wish.one, 'khula kitchen' + (food ? ` jismein ${wish.any} hai` : '')] : [`${wish.one} that's open now`, 'open kitchen' + (food ? ` that has ${wish.any}` : '')];
+  const [one, kitchen] = hi ? [(within ? 'aapki limits mein ' : '') + wish.one, 'khula kitchen' + (food ? ` jismein ${within ? 'aapki limits mein ' : ''}${wish.any} hai` : '')]
+    : [`${wish.one} ${within ? 'within your limits ' : ''}that's open now`, 'open kitchen' + (food ? ` that has ${wish.any}${within ? ' within your limits' : ''}` : '')];
   const says = ((): string => {
     if (hi) {
       switch (field) {

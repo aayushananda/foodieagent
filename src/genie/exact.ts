@@ -3,11 +3,11 @@ import { goesBy, onTheMenu, plainWords } from '../names.ts';
 import { isKitchen, listed, meaningOf } from '../wants.ts';
 import { partName } from './baskets.ts';
 import { which } from './change.ts';
-import { allergiesIn, anyKitchen, eats, termsIn, type Term } from './heard.ts';
+import { allergiesIn, anyKitchen, eats, kitchenWishes, termsIn, withoutKitchens, type Term } from './heard.ts';
 import { kitchensIn } from './kitchens.ts';
 import type { Inquiry } from './look.ts';
 import type { Change, Find, Plan } from './plan.ts';
-import { dishWords, hasSpareNumber, it, labelsIn, numberIn, ofKitchen, onlyPoints, placesIn, questionIn, tidy, count } from './read.ts';
+import { dishWords, hasSpareNumber, it, labelsIn, numberIn, ofKitchen, onlyPoints, placesIn, questionIn, tidy, withoutHelp, count } from './read.ts';
 import { elsewhere, isQuality } from '../silent.ts';
 import { someKitchen, tooMuch, topicOf, unhappy, whyShut, whySo, withTheirName, type Topic } from './service.ts';
 import type { Option, State } from './store.ts';
@@ -34,37 +34,65 @@ export type Sure =
 
 const willing = /^(?:(?:yes|yeah|yep|yup|ya|ok(?:ay)?|sure|fine|please|haan?|ji|ji haan|haan ji|theek hai|thik hai|chalega|chalegi|done|great|perfect|sounds good|go ahead|why not|bilkul|dikhao|dikha do|show me|do it|do that|kar do|badha do|raise it|raise|increase it|allow it|add it|add that|daal do|yes please|show it|show that)[\s,.!]*)+$/;
 const unwilling = /^(?:(?:no|nope|nah|nahi|nahin|no thanks?|no thank you|nahi chahiye|rehne do|leave it|never ?mind|dismiss|stop|mat karo)[\s,.!]*)+$/;
-/** "I don't mind how spicy it is", "whatever it costs", "mirch se koi farak nahi padta": what somebody says about a thing that doesn't matter to them. */
-const nevermind = (what: string) => `(?:don'?t|do not) (?:really )?(?:mind|care)(?: about| for)?(?: the| any| a| how)* (?:${what})|(?:no matter|whatever|regardless of|irrespective of)(?: how| what| the| it)* (?:${what})|` +
-  `(?:${what})(?: (?:it|is|level|se|ka|ki|ke|mein))* (?:(?:koi )?(?:fara?k|parwah|parvah|chinta|fikar|tension|dikkat)(?: hi)? (?:nahi|nahin)(?: padta| hai| hain)?|kuch bhi)`;
-const anyPrice = new RegExp(String.raw`\b(?:${nevermind(String.raw`price|money|cost(?:s|ing)?|budget|pais[ae]|daam|expensive|mehng[aei]|paying|much (?:it|they|this|that) costs?`)}|any price|(?:price|money|cost|budget) (?:doesn'?t|does not|isn'?t|is not|is no) (?:matter|a problem|an issue|important|bar|problem|issue|object)|(?:forget|ignore|remove|drop|lift|skip|clear|no more|without a|without any) (?:the |my |about |about the |about my |any )*(?:budget|price|cap|price limit|price cap|spending limit)|no (?:budget|price limit|price cap|limit on (?:the )?price)|(?:budget|paise|paiso|price|daam) (?:ki|ka) (?:koi )?(?:chinta|baat|tension|fikar|problem|limit|fark) (?:nahi|nahin|mat)|kitne (?:ka|ke|ki)? ?bhi (?:ho|chalega|chalegi)|koi bhi (?:price|daam|budget)|budget (?:hata|hatao|hata do|bhool jao))\b`);
-const anyTime = new RegExp(String.raw`\b(?:${nevermind(String.raw`time|wait(?:ing)?|long it takes|slow|late|delivery time|der`)}|no (?:hurry|rush)|not in (?:a |any )?(?:hurry|rush)|any ?time (?:is |will be )?(?:fine|ok|okay|works)|(?:time|delivery time) (?:doesn'?t|does not|isn'?t|is not|is no) (?:matter|a problem|an issue|important|problem|issue)|take your time|(?:forget|ignore|remove|drop|lift|skip|clear|no) (?:the |my |about |about the |any )*(?:time limit|delivery time|minutes limit|time)|i can wait|(?:koi )?jaldi nahi(?:n)?|aaram se|kitn[ai] bhi (?:der|time)|time ki koi (?:chinta|baat|limit) nahi)\b`);
-const anyStars = new RegExp(String.raw`\b(?:${nevermind(String.raw`rat(?:ed|ings?)|stars?|reviews?`)}|any ratings?|(?:ratings?|stars?|reviews?) (?:doesn'?t|don'?t|does not|do not|isn'?t|is not|is no) (?:matter|important|an issue|issue)|(?:forget|ignore|remove|drop|lift|skip|clear|no more) (?:the |my |about |about the |any )*(?:ratings?|stars?|reviews?)(?: limit)?)\b`);
-const anySpice = new RegExp(String.raw`\b(?:${nevermind(String.raw`spic(?:e|y|iness)|hot|heat|mirch\w*|teekh[aei]|tikh[aei]`)}|any (?:(?:spice|mirch|spiciness|taste)(?: levels?)?|(?:level|kind) of spice)|(?:spice|spiciness|taste)(?: level)? (?:doesn'?t|does not|isn'?t|is not|is no) (?:matter|a problem|an issue|important|problem|issue)|(?:kitna|jitna|kaisa) bhi (?:teekha|tikha|spicy)|(?:teekha|tikha|spicy|mild) (?:ya|or) (?:mild|spicy|not|teekha|halka)|koi bhi (?:spice|taste))\b`);
+/** "Koi baat nahi", "koi farak nahi padta". */
+const allTheSame = "(?:koi )?(?:fara?k|parwah|parvah|chinta|fikar|tension|dikkat|baat|problem|masla)(?: hi)?(?: ki baat)? (?:nahi|nahin|nai)(?: padta| hai| hain)?";
+const limited = '(?: level)? (?:limit|cap|filter|restriction)';
+/**
+ * What somebody says about a thing that doesn't matter to them, whichever way round: "I don't mind how spicy it is", "price no bar",
+ * "mirch jitni bhi ho". `noun` is the thing itself, and `how` a word for how much of it there is. "Any hot food" is a wish, so only
+ * the thing itself goes with "any". `itself` is what the limit goes by: "drop the price" lifts it. Whoever says "skip the spice" or
+ * "no waiting" wants the opposite. `lots` of it may be welcome: "thoda mehnga bhi chalega", "late is fine".
+ */
+const nevermind = (noun: string, how: string, itself: string, lots = how) => { const what = `(?:${noun}|${how})`; return [
+  `(?:don'?t|do not|doesn'?t|does not) (?:really |much )?(?:mind|care|bother)(?: me| about| for)?(?: the| any| a| how| if| when| it| it's| is| they| are| gets| that| being)* ${what}`,
+  `(?:no matter|whatever|regardless of|irrespective of)(?: how| what| the| it)* ${what}`,
+  `${what}(?: (?:it|they|is|are|level|limit|se|ka|ki|ke|ko|mein|wise|now|at all|really|just|ab|toh))* (?:${allTheSame}|kuch bhi|koi bhi|jo bhi|(?:kitn|jitn|kais|jais)[aei] bhi(?: (?:ho|hua|hui|hogi|hoga|lage|lag jaye|chalega|chalegi|sahi))?|` +
+    `(?:doesn'?t|does not|don'?t|do not|won'?t|isn'?t|is not|aren'?t|are not|is no|no|not)(?: really| even| an?| any)* (?:matter|bother me|important|issue|problem|concern|constraint|factor|bar|object|worry)|can be anything|immaterial|irrelevant)`,
+  `(?:${lots})(?: (?:it|is|hai|ho|hoga|hogi|jaye|jayega|gaya|hua|lage|lagega|se aaye|bhi|toh|also|too))* (?:${allTheSame}|chalega|chalegi|chal jayega|fine|ok|okay|alright)`,
+  // "Without any spice" wants none of it.
+  `(?<!\\b(?:without|not|no|never|avoid|bina|have|has|get|there|don'?t|want|like|hate|eat|take|need) )(?:any|koi bhi) (?:${noun})(?: level| limit)?`, `(?:kitn|jitn|kais|jais)[aei] bhi ${what}`,
+  `(?:forget|ignore|never ?mind)(?: the| my| about| any)* (?:${noun})(?:${limited})?`,
+  `(?:remove|drop|lift|skip|clear)(?: the| my| about| any)* (?:${itself})(?:${limited})?`,
+  `(?:remove|drop|lift|skip|clear|no|no more|without an?|without any)(?: the| my| about| any)* (?:${noun})${limited}`,
+].join('|'); };
+const anyPrice = new RegExp(String.raw`\b(?:${nevermind('prices?|money|costs?|costing|budget|pais[ae]|daam|keemat|spending limit', 'expensive|costly|pricey|mehng[aei]|paying|much (?:it|they|this|that) costs?', 'price|budget|cost|money')}|no (?:budget|(?:price|spending) (?:limit|cap)|limit on (?:the )?price)|kitne (?:ka|ke|ki)? ?bhi (?:ho|chalega|chalegi)|budget (?:hata|hatao|hata do|bhool jao))\b`);
+const anyTime = new RegExp(String.raw`\b(?:${nevermind('time|wait|waiting|delivery times?|der|samay|minutes', 'long it takes|slow|late', 'time|delivery time|minutes', 'slow|late|der')}|no (?:hurry|rush|time limit)|not (?:in (?:a |any )?(?:hurry|rush)|urgent)|(?:don'?t|do not|no need to) (?:rush|hurry)|any ?time (?:is |will be )?(?:fine|ok|okay|works)|take (?:your|all the|as much) time|(?:lots?|plenty|enough|all the)(?: of)? time|(?:bahut|bohot|kaafi|poora) (?:time|samay|waqt)|(?:time|samay|waqt) (?:hi time|bahut|bohot|kaafi)|i can wait|(?:koi )?jaldi nahi(?:n)?|aaram se)\b`);
+const anyStars = new RegExp(String.raw`\b(?:${nevermind('ratings?|stars?|reviews?', 'rated|popular', 'ratings?|stars?|reviews?')})\b`);
+const anySpice = new RegExp(String.raw`\b(?:${nevermind('spice|spiciness|heat|mirch\\w*|teekhapan|taste', 'spicy|hot|mild|teekh[aei]|tikh[aei]', `spice${limited}`, 'spicy|hot|teekh[aei]|tikh[aei]')}|any (?:level|kind) of spice|(?:teekha|tikha|spicy|mild) (?:ya|or) (?:mild|spicy|not|teekha|halka))\b`);
 export const okay = '(?:(?:is|are|r|would be|should be|bhi|also|too) )*(?:ok|okay|fine|allowed|alright|all right|good|no problem|not a problem|chalega|chalegi|chalta hai|chalte hain|theek hai|thik hai|kha (?:leta|leti|sakta|sakti)|khata|khati)';
 const eggWords = "(?:eggs?|and[ae])";
 const eggsFine = new RegExp(`\\b${eggWords} ${okay}\\b|\\bi (?:do |can |also )*(?:eat|have) eggs?\\b|\\b(?:allow|include) eggs?\\b|\\beggetarian\\b|\\bwith eggs? (?:is|are) (?:ok|okay|fine)\\b`);
 const eggsOnly = /\beggetarian\b|\b(?:no|not|but no|without|nahi) (?:meat|chicken|non ?-?veg)\b|\b(?:veg|vegetarian)\w* (?:and|plus|with|aur|\+) (?:eggs?|and[ae])\b/;
 const negative = /\b(?:no|not|never|don'?t|doesn'?t|isn'?t|aren'?t|can'?t|cannot|won'?t|nahi|nahin|mat|na|without|except|but not|avoid)\b/;
 /** Words that are only there to be polite, or to point. */
-const around = "(?:(?:please|pls|ok(?:ay)?|yes|haan|i(?:'ll| will| would| want to|'d like to)?|let'?s|can you|could you|mujhe|mere liye|bas|just|now|abhi) )*";
+const around = "(?:(?:please|pls|ok(?:ay)?|alright|all right|fine|great|cool|perfect|so|yes|haan|(?:i|we)(?:'ll| will| would| want to|'d like to)?|let'?s|let us|can you|could you|(?:can|could|may) (?:i|we)|mujhe|mere liye|bas|just|now|abhi),? )*";
 const place = '(?:first|second|third|fourth|forth|fifth|sixth|last|1st|2nd|3rd|4th|5th|6th|pehl[aei]|pahl[aei]|doosr[aei]|dusr[aei]|teesr[aei]|tisr[aei]|chauth[aei]|paa?nch[vw][aei]n?|chh?at?h[aei]|aa?khri|(?:option|number|no\\.?|dish|item) ?#?[1-6]|#[1-6])';
 const one = '(?: (?:one|dish|meal|option|item|wal[aei]))?';
-const choosing = new RegExp(`^${around}(?:(?:add|take|have|order|get|choose|pick|select|go with|go for|want|give me|put|include|get me|i(?:'ll| will) (?:have|take)) )?(?:${count} (?:x |of |plates? of |portions? of |servings? of |plates? |portions? )?)?(?:the |that |this )?(?:${place}${one}|(?:it|this|that|this one|that one|yeh?|ise|isko|wo|woh|yeh? wal[aei]))(?: (?:in|please|pls|to (?:my |the )?(?:basket|cart|bill|order)|add|add karo|add kar do|daal do|daalo|de do|dedo|do|dena|lena|lelo|le lo|chahiye|jodo|jod do|kar do|mangao))*[.!]*$`);
+const choosing = new RegExp(`^${around}(?:(?:add|take|have|order|get|choose|pick|select|go with|go for|want|give me|put|include|get me|i(?:'ll| will) (?:have|take)) )?(?:${count} (?:x |of |plates? of |portions? of |servings? of |plates? |portions? )?)?(?:the |that |this )?(?:${place}${one}|(?:it|this|that|this one|that one|yeh?|ise|isko|wo|woh|yeh? wal[aei]))(?: (?:in|please|pls|to (?:my |the )?(?:basket|cart|bill|order)|add|add karo|add kar do|daal do|daalo|de do|dedo|do|dena|lena|lelo|le lo|chahiye|jodo|jod do|kar do|mangao|it is|then|for me|thanks|thank you))*[.!]*$`);
 /** "The first or the second one", and nothing else. */
 const oneOfTwo = new RegExp(`^(?:the )?${place}${one}(?:,? (?:or|ya) (?:the )?${place}${one})+$`);
 const liking = /\b(?:i (?:really )?(?:like|love|prefer|fancy)|looks? (?:good|nice|great|tasty|yummy)|sounds? (?:good|nice|great|tasty|yummy)|(?:mujhe )?.*(?:pasand (?:hai|aaya|aayi)|(?:accha|acha|achha|acchi) (?:lag|hai)))\b/;
 
 const aboutEggs = new Set('but and or par lekin egg anda ande eggetarian eggitarian veg vegetarian meat nonveg non chicken fish maas eat have take allow include also only khata khati khate hoon hu hun hai hain chalta'.split(' '));
-const small = new Set('ab abhi fine okay works ok great cool budget price cap limit money matter hurry rush wait chinta tension fikar baat bar problem issue anytime chalega chalegi karo se try guys mate thanks thank after anymore anyway really actually though then now today'.split(' '));
+const small = new Set('ab abhi paas thoda thodi thode bit little fine okay works ok great cool budget price cap limit money matter hurry rush wait chinta tension fikar baat bar problem issue anytime chalega chalegi karo se try guys mate thanks thank after anymore anyway really actually though then now today'.split(' '));
 
 /** Words around the name of a dish that they choose. */
 const picking = new Set('the one ones please pls ok okay yes add take get give me i want would like will have go with for that this it size portion dish wala wali wale waala karo kar do de dena haan'.split(' '));
 
+const takes = /\b(?:add|take|have|order|get|choose|pick|select|go with|go for|want|give me|put|include|daal do|daalo|de do|dedo|dena|lena|lelo|le lo|chahiye|jodo|jod do|mangao)\b/;
+function chose(text: string): Sure {
+  const n = withoutHelp(text).match(new RegExp(`\\b${count} (?:x |of |plates? of |portions? of |servings? of |plates? |portions? )?(?:the |that |this )?(?:${place}|it|this|that)`));
+  return { does: 'choose', ...(n && numberIn(n[1]!) > 0 && { quantity: numberIn(n[1]!) }) };
+}
 /** What they want, if there's no doubt about it. */
 export function sureOf(raw: string, offered: boolean): Sure | null {
-  const text = tidy(raw).replace(/[.!]+$/, '').replace(/^(?:never ?mind|actually)[, ]+(?=\w)/, '');
-  const question = /[?？]/.test(text) || /^(?:is|are|does|do|did|can|could|would|will|what|which|how|if|kya|agar)\b/.test(text) || /\b(?:if|unless|agar|kya)\b/.test(text);
+  const text = tidy(raw).replace(/[.!]+$/, '').replace(/^(?:never ?mind|actually)[, ]+(?=\w)(?!(?:the|about|my)\b)/, '');
+  // "How spicy it is doesn't matter" asks for nothing.
+  const letsGo = [anyPrice, anyTime, anySpice, anyStars].some(pattern => pattern.test(text));
+  // "Can I have the second one?" orders it.
+  const order = text.replace(/\s*[?？]+$/, '');
+  if (/\b(?:can|could|may) (?:i|we) (?:please |just |also )?(?:have|get|take|order|add|do)\b/.test(order) && choosing.test(order)) return chose(order);
+  const question = /[?？]/.test(text) || (!letsGo && (/^(?:is|are|does|do|did|can|could|would|will|what|which|how|if|kya|agar)\b/.test(text) || /\b(?:if|unless|agar|kya)\b/.test(text)));
   if (offered && willing.test(text)) return { does: 'agree' };
   if (offered && unwilling.test(text)) return { does: 'refuse' };
   if (question) return null;
@@ -75,19 +103,21 @@ export function sureOf(raw: string, offered: boolean): Sure | null {
   const rest = dishWords([anyPrice, anyTime, anySpice, anyStars, anyKitchen].reduce((left, says) => left.replace(new RegExp(says, 'g'), ' '), text)).split(' ').filter(word => word && !small.has(word));
   const price = anyPrice.test(text);
   const minutes = anyTime.test(text);
-  if (/\d/.test(text) && !choosing.test(text)) return null;
+  if (/\d/.test(withoutKitchens(text)) && !choosing.test(text)) return null;
   const taste = anySpice.test(text);
   const stars = anyStars.test(text);
   if ((price || minutes || taste || stars) && !labels.length && !rest.length) return { does: 'widen', price, minutes, ...(taste && { taste }), ...(stars && { stars }) };
-  if (anyKitchen.test(text) && !labels.length && !rest.length) return { does: 'anywhere' };
+  // "No Masala Kitchen 17, anywhere else" still leaves one out.
+  if (anyKitchen.test(text) && !kitchenWishes(raw).length && !labels.length && !rest.length) return { does: 'anywhere' };
   // "Gulab jamun, I'm eggetarian" asks for a dish as well.
   if (!wish && eggsFine.test(text) && rest.every(word => aboutEggs.has(word)) && !/\b(?:no|not|without|don'?t|nahi) (?:eat |have |any )*eggs?\b|\b(?:and[ae]|eggs?) (?:is |are )?(?:not|nahi)\b/.test(text)) return { does: 'eggs', only: eggsOnly.test(text) };
-  if (!wish && labels.length && !negative.test(text.replace(/\b(?:not|no longer|never) allergic\b/g, ' ')) && !placesIn(text, 6).length && new RegExp(`\\b(?:allow|i can (?:now )?(?:eat|have)|(?:not|no longer|never) allergic|stop (?:excluding|avoiding|leaving out))\\b|\\b${okay}\\b|\\bhata (?:do|dijiye)\\b`).test(text)) return { does: 'allow', labels };
-  if (choosing.test(text) && !negative.test(text)) {
-    const n = text.match(new RegExp(`\\b${count} (?:x |of |plates? of |portions? of |servings? of |plates? |portions? )?(?:the |that |this )?(?:${place}|it|this|that)`));
-    return { does: 'choose', ...(n && numberIn(n[1]!) > 0 && { quantity: numberIn(n[1]!) }) };
-  }
-  if (liking.test(text) && !negative.test(text) && (placesIn(text, 6).length || it.test(text))) return { does: 'like' };
+  if (!wish && labels.length && !negative.test(text.replace(/\b(?:not|no longer|never) allergic\b/g, ' ')) && !placesIn(text, 6).length && new RegExp(`\\b(?:allow|i can (?:now )?(?:eat|have)|(?:not|no longer|never) allergic|stop (?:excluding|avoiding|leaving out))\\b|\\b${okay}\\b|\\b(?:restrictions?|limits?|filters?|rok|pabandi|ban|parhez) (?:ko )?hata(?:o| do| dijiye)\\b`).test(text)) return { does: 'allow', labels };
+  if (choosing.test(text) && !negative.test(text)) return chose(text);
+  // "The second one sounds great, I'll take it."
+  const parts = text.split(/\s*(?:[,;.!]+|\b(?:so|and|toh?|then|aur)\b)\s*/).filter(Boolean);
+  if (parts.length > 1 && liking.test(text) && !negative.test(text) && parts.some(part => choosing.test(part) && takes.test(part)) && parts.every(part => choosing.test(part) || liking.test(part))) return { does: 'choose' };
+  // "I like it hot" speaks of the taste, and of no dish.
+  if (liking.test(text) && !negative.test(text) && !/\b(?:like|love|prefer) (?:it|them|this|things|(?:my |the )?food) (?:\w+ ){0,2}(?:hot|spicy|mild|sweet|teekh[aei]|crispy|warm|cold|big|large|simple)\b/.test(text) && (placesIn(text, 6).length || it.test(text))) return { does: 'like' };
   return null;
 }
 
@@ -135,16 +165,19 @@ const forMe = /^(?:surprise me|you (?:choose|decide|pick)(?: for me)?|(?:please 
 const wantsNo = /^(?:(?:(?:oh|um|well|hmm|actually|sorry) )*no(?: no)*(?: (?:actually|sorry))?|nope|nah|nahi|nahin|dismiss|never ?mind|stop|(?:no )?(?:wait|hold on|ruko|ruk jao)(?: (?:a )?(?:minute|second|sec|moment|please))?|no thanks?|no thank you|nahi chahiye|rehne do|mat karo)$/;
 const more = /^(?:(?:please |ok |haan )?(?:show |see |get |give )?(?:me )?(?:some |a few )?(?:more|other ones|others|another one|another|something else|something different|different ones)(?: (?:options|results|dishes|please|like (?:this|that|these)))?|next(?: page| options| ones?)?|(?:kuch |koi )?(?:aur|doosr[aei]|dusr[aei])(?: (?:kuch|koi|dish(?:es)?|options?))?(?: (?:dikhao|dikha do|batao))|what else(?: (?:is there|do you have|have you got))?|anything else|aur kya(?: (?:hai|hain))?)$/;
 const fresh = /^(?:new search|start over|start again|reset(?: filters| everything)?|clear (?:everything|all|filters)|phir se shuru(?: karo)?|shuru se)$/;
-const review = /^(?:that(?:'s| is|s) (?:all|it)|nothing else|(?:i'm|im|i am|all) done|no more|bas(?: itna(?: hi)?)?(?: hai)?|aur kuch nahi)$|^(?:(?:can|could|will) (?:you|i) |please )?(?:place|confirm|submit|order) (?:it|this|that)$|^(?:please )?(?:check ?out|(?:pre|re)view|show(?: me)?|see|open)(?: (?:my |the |this )?(?:order|basket|cart|bill|total))$|^(?:please )?(?:check ?out|preview|review)$|^(?:place|confirm|finali[sz]e|complete|submit) (?:my |the |this )?order$|^order (?:now|it|this|that|karo|kar do|place kar(?:o| do)|laga(?:o| do))$|^(?:mera )?order (?:kar|laga|place kar) do$|^(?:i'm |i am )?ready to order$|^(?:proceed|continue)(?: (?:with|to) (?:this |my |the )?(?:order|basket|cart|bill|checkout|payment))?$|^(?:my |the )?total$/;
+const review = /^(?:that(?:'s| is|s) (?:all|it)|nothing else|(?:i'm|im|i am|all) done|no more|bas(?: itna(?: hi)?)?(?: hai)?|aur kuch nahi)$|^(?:(?:can|could|will) (?:you|i) |please )?(?:place|confirm|submit|order) (?:it|this|that)$|^(?:please )?(?:check ?out|(?:pre|re)view)(?: (?:my |the |this )?(?:order|basket|cart|bill|total))$|^(?:please )?(?:show(?: me)?|see) (?:my |the |this )?total$|^(?:please )?(?:check ?out|preview|review)$|^(?:place|confirm|finali[sz]e|complete|submit) (?:my |the |this )?order$|^order (?:now|it|this|that|karo|kar do|place kar(?:o| do)|laga(?:o| do))$|^(?:mera )?order (?:kar|laga|place kar) do$|^(?:i'm |i am )?ready to order$|^(?:proceed|continue)(?: (?:with|to) (?:this |my |the )?(?:order|basket|cart|bill|checkout|payment))?$|^(?:my |the )?total$/;
 const doubtful = /^(?:(?:oh |but |hmm )?(?:really|(?:are )?you sure|is (?:it|that|this) (?:right|correct|true|so)|is that all|sach(?: mein| me)?|pakka|sahi hai kya))$/;
 const track = /^(?:please )?(?:track|list|check|where(?:'s| is| are)|(?:what's |what is |check )?(?:the )?status of|show(?: me)?|see|when (?:will|is|does)) (?:my |the |our |both |all |all my )?(?:orders?|food|deliver(?:y|ies))(?: (?:arrive|come|coming|arriving|get here))?$|^track(?: it| both)?$|^(?:my )?orders?(?: status)?$|^(?:mera |mere |meri |dono |sab |saare |sabhi )*(?:orders?|khana|delivery) (?:(?:kahan?|kidhar|kab)(?: (?:hai|hain|pahuncha|tak aa?ya|aayega|aa raha hai|tak pahunchega|pahunchega))?|(?:ka status )?(?:dikhao|dikha do|batao|bata do|kya hai))$/;
-/** "What's in my cart?" */
-const contents = /^(?:my |the )?(?:order|bill|cart|basket) total$|^what(?:'s| is|s)? (?:in|on) (?:my |the )?(?:cart|basket|bill|order)$|^(?:(?:kul|total) )?kitn[aei] (?:hua|hue|hui|ho gaya|bana|bani)$|^kya(?: kya)? (?:hai|hain) (?:mer[ae] )?(?:order|cart|bill|basket) (?:mein|me)$|^(?:how much is|what(?:'s| is|s)|what does) (?:my |the )?(?:whole )?(?:(?:cart|basket|bill|order)(?: (?:total|cost|come to))?|total)$|^(?:mer[ae] )?(?:order|cart|bill|basket|total) (?:kitn[aei](?: ka| ki)?) (?:hai|hua|hoga)$|^(?:mere |mera )?(?:order|cart|bill|basket) (?:mein|me) kya(?: kya)? (?:hai|hain)$/;
+/** "What's in my cart?", "show my cart" */
+const contents = /^(?:my |the )?(?:order|bill|cart|basket) total$|^(?:please )?(?:show(?: me)?|see|open|view|display|check) (?:my |the |this )?(?:order|basket|cart|bill)(?: please)?$|^(?:mera |mere |apna )?(?:basket|cart|bill) (?:dikhao|dikha do|dikhaiye|kholo|batao)$|^what(?:'s| is|s)? (?:in|on) (?:my |the )?(?:cart|basket|bill|order)$|^(?:(?:kul|total) )?kitn[aei] (?:hua|hue|hui|ho gaya|bana|bani)$|^kya(?: kya)? (?:hai|hain) (?:mer[ae] )?(?:order|cart|bill|basket) (?:mein|me)$|^(?:how much is|what(?:'s| is|s)|what does) (?:my |the )?(?:whole )?(?:(?:cart|basket|bill|order)(?: (?:total|cost|come to))?|total)$|^(?:mer[ae] )?(?:order|cart|bill|basket|total) (?:kitn[aei](?: ka| ki)?) (?:hai|hua|hoga)$|^(?:mere |mera )?(?:order|cart|bill|basket) (?:mein|me) kya(?: kya)? (?:hai|hain)$/;
 const cancel = /^cancel(?: (?:my|the|this|last))? order$|^cancel (?:it|that|this|order [\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12})$|^cancel$|^(?:mera )?order (?:cancel|radd) (?:karo|kar do|kardo)$/;
 const units = `(${count.slice(1, -1)})`;
+/** "+1", "+2 of that" */
+const plusMore = /^\+ ?(\d{1,2})(?: more)?(?: (?:of|for) (?:it|that|this|those|these|them))?$/;
 const set = [new RegExp(`^(?:make|change|set) (?:it|that|them|this)(?: to)? ${units}(?: portions?| plates?)?$`), new RegExp(`^(?:(?:isko|ise|usko) )?${units} (?:kar do|kardo|karo)$`)];
 const short: [RegExp, Pick<Change, 'what' | 'count'>][] = [
   [/^(?:(?:one|1) more|add (?:one|1) more|(?:ek )?aur ek|ek aur)(?: to (?:it|that|this|my order|the order))?(?: (?:please|kar do|karo|de do|add karo|chahiye|daal do))?$/, { what: 'more', count: 1 }], [/^(?:(?:one|1) less|ek kam)(?: (?:please|kar do|karo))?$/, { what: 'less', count: 1 }],
+  [/^(?:one|1) (?:kam|less) kar(?:o| do)$/, { what: 'less', count: 1 }],
   [/^(?:remove|delete|drop|take off|take out) (?:it|that|this)$|^take (?:it|that|this) (?:off|out)$|^(?:isko |ise |usko )?hata(?:o| do| dijiye)$/, { what: 'remove' }],
   [/^(?:empty|clear) (?:my |the )?(?:cart|basket|order|bill)$|^(?:remove|delete) (?:everything|all(?: of it)?)$|^sab (?:kuch )?hata(?:o| do)$/, { what: 'empty' }],
 ];
@@ -160,7 +193,7 @@ const find = (search: Find['search']): Certain => plan({ do: 'find', search, fre
 
 /** Words that only ask to see something. */
 const asksToSee = new Set(('please pls plz hi hey hello genie show find get give bring me us i we want need would like to eat have order some a an any the something anything kuch koi mujhe hume humko chahiye ' +
-  'dikhao dikha do khana khani hai hain mangao mangwa milega milegi de dish dishes food with id ill im looking for craving can you do sell got is there wala wali wale options meal meals let lets try serve se aaj abhi now today tonight dinner lunch ok okay').split(' '));
+  'dikhao dikha do khana khani hai hain mangao mangwa milega milegi de dish dishes food with id ill im looking for craving feel feeling mood fancy mann can you do sell got is there wala wali wale options meal meals let lets try serve se aaj abhi now today tonight dinner lunch ok okay').split(' '));
 /**
  * The words of the menu in a message that has nothing else in it, such as "show me spicy paneer". Null when any other word is
  * left, or a number, a no, or a choice between two. A word about the taste alone could be about the dishes they see already.
@@ -214,7 +247,7 @@ function foodAt(text: string): string | null {
 /** A kitchen and nothing else: "Dosa Point 12", "browse Dosa Point 12", "show me the menu of Dosa Point". */
 const kitchenOnly = (text: string) => {
   const [full, ...others] = kitchensIn(text);
-  if (full) return !others.length && plainWords(text.replace(full, ' ').replace(/'s\b/g, ' ')).split(' ').every(word => !word || asksToSee.has(word) || /^(?:menu|browse|open|visit|from|at|of|does|do|what|whats|all|everything|else|other|offer|ka|ke|ki|ko|se|par|pe|mein|kya|dekhna|dekho)$/.test(word)) ? full : null;
+  if (full) return !others.length && plainWords(text.replace(full, ' ').replace(/'s\b/g, ' ')).split(' ').every(word => !word || asksToSee.has(word) || /^(?:menu|browse|open|visit|from|at|of|on|its|their|sells?|serves?|cooks?|makes?|offers?|has|have|does|do|what|whats|all|everything|else|other|ka|ke|ki|ko|se|par|pe|mein|kya|dekhna|dekho)$/.test(word)) ? full : null;
   const name = text.replace(/^(?:please )?(?:(?:show|find|open|see) (?:me )?)?(?:the menu (?:of|from|at) |menu (?:of|from) |something from |anything from |from |at )?(?:the )?/, '').replace(/(?:'s menu| menu| ka menu| se)$/, '');
   return isKitchen(name) && !termsIn(name.replace(/\b(?:cafe|co|corner|darbar|express|house|hub|junction|kitchen|point|restaurant|dhaba|bhavan)\b.*$/, '')).some(term => term.wants === false || term.sort) &&
     !/^(?:this|that|same|another|any|other|different|which|every|all|first|second|my|a|no|not|kisi|koi) /.test(name) ? name : null;
@@ -269,7 +302,7 @@ export function certainly(raw: string, previous: State, rules: { affirmative: bo
   if (unhappy(raw)) return { by: 'sorry' };
   const total = text.replace(/[?.! ]+$/, '');
   if (contents.test(total)) return plan({ do: 'look', at: ['bill'], about: ['total'], test: null, sort: null });
-  const offer = pending && ['widen', 'instead', 'add', 'switch'].includes(pending.kind);
+  const offer = pending && (['widen', 'instead', 'add', 'switch'].includes(pending.kind) || (pending.kind === 'change' && !!pending.all));
   if (someKitchen(raw)) {
     // Once they say its name, that is enough for an answer.
     const asked = questionIn(withTheirName(raw, 'Dosa Point 1'));
@@ -285,6 +318,8 @@ export function certainly(raw: string, previous: State, rules: { affirmative: bo
   const loose = question && !question.about.includes('label') && hasSpareNumber(raw, question);
   // "What is the cheapest without dairy?" is more than a question about a label. To compare two labels is to read both.
   if (question && (!loose || (alone && !question.test)) && (question.sort || !termsIn(raw).some(term => term.sort)) && !/\b(?:better|than|except)\b/.test(text) && (question.about.includes('label') || !/\b(?:compare|difference|vs|versus|between)\b/.test(text))) return { by: 'question', question };
+  // With an allergy, "can I have the second one?" asks whether it's safe.
+  if ((previous.allergic || previous.filters?.exclude_allergens?.length) && /\b(?:can|could|may) (?:i|we) (?:please |just |also )?have (?:it|this|that|the)\b/.test(text) && sureOf(raw, false)?.does === 'choose') return { by: 'question', question: { at: [], about: ['label'], test: null, sort: null, safe: true } };
   const sure = sureOf(raw, !!offer);
   if (sure) return { by: 'sure', sure };
   if (rules.affirmative || rules.approved || rules.saveLabels) return { by: 'yes' };
@@ -304,6 +339,8 @@ export function certainly(raw: string, previous: State, rules: { affirmative: bo
   if (track.test(command)) return plan({ do: 'look', at: ['orders'], about: ['status'], test: null, sort: null });
   if (cancel.test(command)) return change('cancel');
   for (const pattern of set) { const n = numberIn(pattern.exec(command)?.[1] ?? '-'); if (n > 0) return change('set', { count: n }); }
+  const extra = Number(plusMore.exec(command)?.[1] ?? 0);
+  if (extra > 0) return change('more', { count: extra });
   if (/^(?:double|triple) (?:it|that|this)$/.test(command)) return change('set', { count: command.startsWith('d') ? -2 : -3 });
   for (const [pattern, { what, count }] of short) if (pattern.test(command)) return change(what, count ? { count } : {});
   const place = /^(?:swap (?:it )?for|replace (?:it )?with|switch kitchen to) (?:the )?(?:first|second|third|fourth|fifth|sixth)(?: (?:one|option|dish))?$/.test(command);
@@ -353,7 +390,7 @@ export function onlyWishes(raw: string): boolean {
 }
 /** Words that nobody would call a dish. */
 export const noFood = (words: string) => !listed(words) && !isKitchen(words) && plainWords(words).split(' ').every(word => common.has(word) || asksToSee.has(word));
-const common = new Set(('medium add remove delete swap replace set make put take choose select change double cancel order orders track checkout review preview place confirm bill cart basket total price cost cheap time minutes hour quick fast slow open close closed kitchen kitchens restaurant ' +
+const common = new Set(('midnight noon early late dawn medium add remove delete swap replace set make put take choose select change double cancel order orders track checkout review preview place confirm bill cart basket total price cost cheap time minutes hour quick fast slow open close closed kitchen kitchens restaurant ' +
   'first second third fourth fifth sixth last one two three four five six this that these those here there what which who when where why how does did are was were will can could should would may might not never none nothing yes sure fine great good bad better best worst ' +
   'surprise idea ideas advice suggest suggestion recommend hungry starving bored happy sad sorry morning evening night weather joke story name address phone money pay payment card cash coupon discount offer delivery deliver driver refund help human agent talk speak call again more less other another else everything ' +
   'only just ones too also very really quite pretty bit little lot lots many few both either neither each every same such than then now later soon already still even because since until while after before about around over under up down out off into been being have has had done got gets getting going gone come comes came ' +

@@ -75,6 +75,16 @@ export function requireEligible({ cart, cap, conflicts, says, opens }: Awaited<R
   }
 }
 
+/**
+ * A new line comes after the ones that are there. Lines are kept and read in the order of their IDs, and people count them in the
+ * order they were added: "take the second one off".
+ */
+function nextLineId(lines: Line[]) {
+  const last = Math.max(0, ...lines.map(({ line_id }) => parseInt(line_id.replaceAll('-', '').slice(0, 12), 16)));
+  const place = Math.min(last + 1, 0xffffffffffff).toString(16).padStart(12, '0');
+  return `${place.slice(0, 8)}-${place.slice(8)}-8${randomUUID().slice(15)}`;
+}
+
 function propose(lines: Line[], input: Edit): Line[] {
   const op = input.operation ?? 'add';
   const invalid = () => new Problem('INVALID_EDIT', 'To add a dish, send its dish_id. To set, remove or replace one, send its line_id. A quantity goes from 1 to 99.', 400);
@@ -82,7 +92,7 @@ function propose(lines: Line[], input: Edit): Line[] {
     if (!input.dish_id || input.line_id) throw invalid();
     const match = lines.find(line => line.dish_id === input.dish_id);
     if (match) match.quantity += input.quantity ?? 1;
-    else lines.push({ line_id: randomUUID(), dish_id: input.dish_id, quantity: input.quantity ?? 1 });
+    else lines.push({ line_id: nextLineId(lines), dish_id: input.dish_id, quantity: input.quantity ?? 1 });
   } else {
     if (!input.line_id) throw invalid();
     const line = lines.find(item => item.line_id === input.line_id);

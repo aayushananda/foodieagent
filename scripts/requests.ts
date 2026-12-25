@@ -271,8 +271,46 @@ const fifth = [
   'nvm take it out', 'khana pahunch gaya kya?', 'How much longer until my order arrives?',
   'pls cancel the order i placed',
 ];
+/** A sixth one, asked in the same way later that night: 91 of the 109 were right. */
+const sixth = [
+  'dairy waali cheez khani hai', 'Please find me a dish made without any gluten.', 'anythin here got gluten', 'pehli dish mein doodh hai kya?',
+  'What allergens do the first and second dishes have?', 'want smth w dairy or egg in it', 'aise hi dikhao par dairy na ho',
+  'You can include gluten again.', 'in the mood 4 chinese', 'chinese chhod ke jo bhi ho', 'Which ones here are Chinese food?',
+  '1st one chinese or not', 'south indian ho ya chinese, dono theek', 'Just show me the North Indian dishes from these.',
+  'hmm street food sounds better', 'aaj paneer ka mood hai', "I'll have anything as long as it isn't rice.", 'any paneer in these',
+  'pehli aur doosri dish mein antar batao', "I'd be happy with a dosa or an idli.", 'hmm n dosas?', 'dosa chhodo, idli de do',
+  'What does Masala Kitchen 17 have on its menu?', 'no masala kitchen 17 pls, anywhere else', 'in mein se kaun kaun si Chaat Point 23 se aati hain?',
+  'Does Chaat Point 23 make the first one?', 'masala kitchen 17 or spice express 89 food', 'yahi cheezein, bas Chaat Point 23 wali hata do',
+  'It can come from any restaurant.', 'whats there below 200 bucks', '400 rupaye se mehnga kuch dikhao',
+  'Show me the least expensive dish on the menu.', 'cheapest out of these?', 'doosri wali 150 rupaye se sasti hai kya?',
+  'How much do the first two dishes cost?', 'budget 150-250', 'itna mehnga nahi, kuch sasta dikhao', 'Never mind the price limit.',
+  'smth that gets here in 25 min', '45 minute se pehle nahi chahiye', 'Which dish can you get to me the quickest?', 'which one gets here 1st',
+  'kya pehli dish 35 minute tak aa jayegi?', 'Which would arrive earlier, the first dish or the second?', 'max 30 mins n less than 250',
+  'thoda jaldi aane wala kuch?', 'I have plenty of time now.', 'hit me w smth spicy', 'teekha bilkul nahi chahiye',
+  'The spice level should be no higher than 1.', 'spice 4+ pls', 'sabse zyada mirch wali dish kaunsi hai?',
+  'Which of them has the lowest spice level?', '2nd one very spicy?', 'pehli aur doosri mein se zyada mirch kis mein hai?',
+  "I'd like a vegetarian dish that isn't hot.", 'too spicy, tone it down', 'mirch jitni bhi ho, koi baat nahi',
+  'Only dishes with a rating of 4.5 or above, please.', 'highest rated dish u have', 'in sab mein sabse badhiya rating kiski hai?',
+  'What rating does the first dish have?', '1st n 2nd one ratings?', 'rating kam se kam 4 ho aur daam 200 se kam',
+  'Put the highest rated ones at the top.', 'ratings dont matter', 'aise kitchen ka khana jiski rating 4.5 se upar ho',
+  'I want to eat from the highest rated kitchen.', 'which ones from the top kitchen', 'Masala Kitchen 17 ko kitne star mile hain?',
+  'Does Masala Kitchen 17 have a better rating than Spice Express 89?', 'veg options pls', 'meat wali cheezein mat dikhana',
+  'Are any of these vegetarian?', 'can jains eat the 1st one', '250 ke neeche jain khana chahiye', 'Please keep only the vegetarian dishes.',
+  'meats ok too', 'mai shakahari hu, mere liye kya hai?', 'I want food from a kitchen no more than 3 kilometres away.',
+  'food from the closest place', 'in mein se kaunsi sabse kareeb ke kitchen se hai?',
+  'What is the distance to the kitchen that makes the first one?', 'which is closer 1 or 2', 'sirf price band 1 wale kitchen dikhao',
+  "I'd like something that takes under 15 minutes to prepare.", 'least cooking time out of these?', 'raat ek baje khaane ko kya mil sakta hai?',
+  'Which restaurants are still open at 1 in the morning?', 'masala kitchen 17 open rn?', 'aadhi raat ko biryani kahan milegi?',
+  "I'd like a big portion of something.", 'no combos just sweets', 'in mein bade size wali kaunsi hain?', 'Does the first dish come as a combo?',
+  'either large or special size', 'yahi large mein chahiye', 'I need three portions of dosa.', 'show my cart',
+  'mere order mein koi nuts wali cheez toh nahi hai na?', 'Please reduce it by one.', 'gimme one more', 'jo maine order kiya usme dairy hai kya?',
+  'What would it cost if I had two of them?', 'gimme the 2nd one', 'isko hata do, nahi chahiye', 'Has my food been delivered yet?',
+  "when's my food comin", 'mera order rok do, cancel karna hai',
+];
+/** A sentence that says it a little differently from its box: "kam se kam 4" is 4 or more. */
+const exceptions: Record<string, Plan> = { 'rating kam se kam 4 ho aur daam 200 se kam': find({ limits: ['rating>=4', 'price<200'] }) };
 const worded = (name: string, says: string[], styles: Request['style'][]): Request[] => boxes.map((box, i) => {
   const style = styles[i % 3]!;
-  return { id: `${box.field}, ${box.way}, ${name} ${style}`, box, style, say: says[i]!, plan: Array.isArray(box.plan) ? box.plan[['plain', 'casual', 'hinglish'].indexOf(style)]! : box.plan };
+  return { id: `${box.field}, ${box.way}, ${name} ${style}`, box, style, say: says[i]!, plan: exceptions[says[i]!] ?? (Array.isArray(box.plan) ? box.plan[['plain', 'casual', 'hinglish'].indexOf(style)]! : box.plan) };
 });
-export const others: Request[] = [...worded('new', fourth, ['plain', 'casual', 'hinglish']), ...worded('later', fifth, ['casual', 'hinglish', 'plain'])];
+export const others: Request[] = [...worded('new', fourth, ['plain', 'casual', 'hinglish']), ...worded('later', fifth, ['casual', 'hinglish', 'plain']), ...worded('last', sixth, ['hinglish', 'plain', 'casual'])];

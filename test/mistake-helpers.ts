@@ -50,11 +50,11 @@ const mistakes: Record<string, (plan: { name: string; args: Args }, request: Req
   'all dishes for the first two': ({ name, args }) => (name === 'look' && args.at?.length === 2 && args.at[0] === 'S1' ? { name, args: { ...args, at: ['table'] } } : null),
 };
 
-/** The same mistakes for a half of the requests, so that two files can share them. */
-export function askWithMistakes(half: 0 | 1) {
-  test(`typical mistakes of a model still lead to the right answer, part ${half + 1} of 2`, async t => {
+/** The same mistakes for a quarter of the requests, so that four files can share them. */
+export function askWithMistakes(quarter: 0 | 1 | 2 | 3) {
+  test(`typical mistakes of a model still lead to the right answer, part ${quarter + 1} of 4`, async t => {
     const plain = (args: Args) => JSON.parse(JSON.stringify(args)) as Args;
-    const jobs = [...requests, ...others].filter((_, i) => i % 2 === half).flatMap(request => {
+    const jobs = [...requests, ...others].filter((_, i) => i % 4 === quarter).flatMap(request => {
       const plan = { name: request.plan.name, args: plain(request.plan.args as Args) };
       return Object.entries(mistakes).flatMap(([what, spoil]) => {
         const spoiled = spoil(structuredClone(plan), request);

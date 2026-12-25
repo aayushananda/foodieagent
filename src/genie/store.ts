@@ -23,6 +23,13 @@ export type Pending = { kind: 'approve' | 'extra'; quote: Result<'preview_order'
   | { kind: 'clarify'; replace: boolean; quantity?: number; line?: string; among?: string[] }
   /** Genie has asked which of several orders to cancel. Every order is a button with exactly this label. */
   | { kind: 'which'; orders: { id: string; label: string }[] }
+  /**
+   * Genie has asked which dish on the order a change is about, or how many of it there should be. The answer finishes the change.
+   * It could be any `among` these, or else the number of portions is missing. With `all` only a yes is missing for every one of them.
+   * `wish` has their words for what comes in its place.
+   */
+  | { kind: 'change'; what: 'set' | 'more' | 'less' | 'remove' | 'keep' | 'add' | 'swap'; among?: { line: string; label: string }[]; all?: string[];
+      line?: string; dish?: string; count?: number; times?: number; wish?: string }
   /** Genie has asked which dish a question is about. */
   | { kind: 'about'; question: Inquiry }
   /** A message that could mean two things, or something else to look at. Every option is a button with exactly this label. */

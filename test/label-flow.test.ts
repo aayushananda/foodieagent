@@ -52,6 +52,7 @@ test('language detection covers the frozen 64 and 16 independent messages with s
   for (const [i, text] of messages.entries()) assert.equal(language(text), i % 4 === 3 ? 'hinglish' : 'english', text);
   for (const [i, text] of fresh.entries()) assert.equal(language(text), [4, 8, 11, 14].includes(i + 1) ? 'hinglish' : 'english', text);
   assert.equal(language('कितना है?'), 'hinglish');
+  for (const text of ['dairy dijiye', 'dosa dikhaiye', 'main paneer khaunga', 'idli mangwa do', 'yeh rakho']) assert.equal(language(text), 'hinglish', text);
   assert.equal(language('Idli', 'hinglish'), 'hinglish');
   assert.equal(language('Okay', 'hinglish'), 'hinglish');
   assert.equal(language('Thank you', 'hinglish'), 'english');

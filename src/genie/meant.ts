@@ -1,7 +1,7 @@
 import type { SearchInput } from '../contract.ts';
 import { plainWords } from '../names.ts';
 import { isKitchen, isManner, meaningOf, present, sameKitchen, settled, sortOf, tighter, type Field, type Range, type Ranges, type Sort } from '../wants.ts';
-import { anyOfThese, doubts, inSearch, plus, theirKitchens } from './check.ts';
+import { allOfThese, anyOfThese, asksHours, doubts, inSearch, plus, theirKitchens, asHotAsTheySay } from './check.ts';
 import { countsIn } from './change.ts';
 import { hourIn, kitchenWishes, numbersIn, termsIn, withoutKitchens, type Term } from './heard.ts';
 import { amountsIn, measures, sideOf } from './measure.ts';
@@ -52,6 +52,7 @@ function withTheirNumbers(text: string, search: SearchInput, last: SearchInput, 
     const { at_most, under, at_least, over } = limits[field] ?? {};
     const [low, high] = ['at_least' in range || 'over' in range, 'at_most' in range || 'under' in range];
     limits[field] = present({ ...(!low && { at_least, over }), ...(!high && { at_most, under }), ...range }) as Range;
+    if (!Object.keys(limits[field]).length) delete limits[field];
   }
   // "At most level 1" is no wish for the spiciest dish.
   const { sort_by, sort_order, ...rest } = search;
@@ -181,7 +182,7 @@ const beyond = /\bisse (?:jaldi|sast[aei]|kam|achh?[aei]|teekh[aei]|halk[aei])\b
 /** "The best rated ones, please", "cheaper, please" and "sirf veg dikhao" want to see dishes, and "the best rated one" is a single dish. */
 const wantsToSee = /\b(?:ones|dishes|items|options|wale|show|dikha\w*|want|need|chahiye|only|just|sirf|bas|keval|cheaper|quicker|faster|sooner|milder|spicier|nearer|closer|better|less)\b|\b(?:thod[aei]|aur|zyada|bit|isse) (?:sast[aei]|kam|jaldi|teekh[aei]|tikh[aei]|paas|mild|spicy)\b/;
 /** Words that point at the dishes on the table. */
-const pointing = /\b(?:these|those|them|they|ones?|here|table|inme(?:in)?|in ?mein|in (?:sab|dono|teeno)|yeh?|yahan|wal[aei]|which|kaun ?s[aei]|kis\w*)\b/;
+const pointing = /\b(?:these|those|them|they|ones?|here|in there|table|inme(?:in)?|in ?mein|in (?:sab|dono|teeno)|yeh?|yahan|wal[aei]|which|kaun ?s[aei]|kis\w*)\b/;
 /** What somebody asks who wants to see the food of a kitchen, and not hear about the kitchen. */
 const serves = /\b(?:what (?:all )?(?:can i (?:get|have|order|eat)|do (?:they|you) (?:have|serve|sell|make)|does (?:it|\w+(?: \w+)?) (?:have|serve|sell|make)|is there(?: to eat)?)|kya(?: kya)? (?:mil(?:ta|te|ega|enge|raha|sakta)|hai|kha sakt[ei])(?: hai| hain)?|menu)\b/;
 const whenOpen = /\b(?:when|what time|how (?:early|late|soon)|kab|kitne baje|kis (?:time|waqt))\b/;
@@ -208,13 +209,18 @@ const meatIsFine = new RegExp(`\\b(?:meat|non[ -]?veg\\w*) ${okay}|\\b(?:don'?t|
 function meantBySearch(plan: Find, text: string, { last, dishes }: Around): Find | Look | Change {
   if ((last.veg_only || last.jain_only) && meatIsFine.test(tidy(text))) return { do: 'change', what: 'allow', words: ['meat'], ...(plan.rest && { rest: plan.rest }) };
   let { search } = plan;
+  // "Earliest opening, please" asks for an hour, and for no food.
+  if (asksHours(text) && hourIn(text) === null && !termsIn(text).some(term => !term.sort)) {
+    const named = kitchensIn(text);
+    return { do: 'look', at: named.length ? named : ['kitchens'], about: ['hours'], test: null, sort: null, ...(plan.rest && { rest: plan.rest }) };
+  }
   // A model that sends nothing at all has lost what they said. Then their own words are the search.
   if (!Object.values(search).flat().length && !plan.parts && !plan.always && !plan.free.length) {
     const own = inTheirWords(text);
     if (own) [plan, search] = [{ ...plan, more: false }, own];
   }
-  search = withTheirNumbers(text, inFull(text, withoutTheOld(text, search, last)), last, true);
-  search = withoutTheOther(onTheirScale(text, onTheirSide(text, search), last), last);
+  search = withTheirNumbers(text, inFull(text, withoutTheOld(text, allOfThese(text, search, last), last)), last, true);
+  search = asHotAsTheySay(text, withoutTheOther(onTheirScale(text, onTheirSide(text, search), last), last));
   // "Sweets, but no combos" says again what they are looking at. It got lost, and it isn't in question.
   for (const term of doubts(text, search, plan.parts, plan.free).missing) if (!term.sort && term.wants !== false && inSearch(term, last)) search = plus(search, term);
   // A model looks for food that is there at 1 am, and they have asked who is open.
@@ -309,7 +315,7 @@ function meantByChange(plan: Change, text: string, around: Around): Plan {
 /** Words around a wish that ask for nothing by themselves, and a time to eat that every dish here is right for. */
 const idle = new Set(('same before previous last search as like instead but with without no not only just also too still again now then please fine ok okay good great any every all kind of matter mind really actually ' +
   'is are was be it its this that these those the a an and or to for from in on at by i me my we us you your do does did which what who whose one ones thing things something anything dish dishes food kitchen kitchens restaurant place ' +
-  'when will would can could shall should how much many time times let lets tell say said kab kaise kitna kitne kitni kahan breakfast lunch dinner supper brunch meal meals tonight today evening morning night noon nashta raat subah shaam dopahar hungry bhookh bhookha tasty yummy delicious nice ' +
+  'when will would can could shall should how much many time times let lets tell say said kab kaise kitna kitne kitni kahan portion portions plate plates serving servings size sized breakfast lunch dinner supper brunch meal meals tonight today evening morning night noon nashta raat subah shaam dopahar hungry bhookh bhookha tasty yummy delicious nice ' +
   'show give get find want need look see have has hai hain ho ka ke ki ko se mein me main bhi toh aur ya kya kuch koi wala wali wale chahiye dikhao wahi par pe sirf bas bina nahi nahin alawa keval').split(' '));
 const wordsIn = (text: string) => plainWords(tidy(text)).split(' ').filter(word => word && !idle.has(word));
 /** Whether something that a model has put aside is all that they said. Then there is nothing else that it left out. */

@@ -111,18 +111,22 @@ export const whyShut = (raw: string) => /\bwhy (?:is|are|was)\b.*\b(?:closed|shu
 const anyOf = 'does $K have ';
 const theirs: [RegExp, string][] = [
   [/\b(?:(?:show me|see|open|browse|dikhao) )?(?:their|its|unka|unke|iska|uska|wahan ka) (?:whole |full |entire |other |poora |pura )?(?:menu|dishes|items)(?: (?:dikhao|dikha do|batao))?(?=$|[?.!, ])/, 'show me the menu of $K'],
-  [/\bwhat (?:else|other dishes|all)? ?(?:do|does|can) (?:they|this place|that place) (?:also )?(?:have|sell|serve|make|offer|cook)(?: there)?(?=$|[?.!, ])/, 'show me the menu of $K'],
+  // "What can they have?" is about somebody who eats.
+  [/\bwhat (?:else|other dishes|all)? ?(?:(?:do|does) (?:they|this place|that place) (?:also )?(?:have|sell|serve|make|offer|cook)|can (?:they|this place|that place) (?:also )?(?:sell|serve|make|offer|cook))(?: there)?(?=$|[?.!, ])/, 'show me the menu of $K'],
   [/\b(?:wahan|unke paas|wahan par|wahan pe) (?:aur )?kya(?: kya)? (?:hai|milta hai|milega|milta)(?=$|[?.!, ])|\b(?:aur )?kya(?: kya)? (?:hai|milta hai|milega) (?:wahan|unke paas)(?=$|[?.!, ])/, 'show me the menu of $K'],
   [/\b(?:do|does) (?:they|this place|that place) (?:also )?(?:have|sell|serve|make|offer) (?=(?:something|anything|any other|other|some)\b)/, anyOf],
   [/\bare they (?=(?:still |even )?open\b)/, 'is $K '], [/\b(?:do|will) they (?=(?:open|close|shut)\b)/, 'does $K '],
   [/\bhow far (?:away )?are they\b/, 'how far is $K'],
   [/\bis (?:it|this|that) a (?:good|nice|decent) (?:place|kitchen|restaurant)\b/, 'is $K a good kitchen'],
 ];
+/** "Which kitchen is nearest, and what do they cook?" has said which one. */
+const theOne = /\b(?:kitchens?|restaurants?|places?|outlets?)\b.*\b(?:they|their|its)\b/;
 /** They mean one kitchen, and nobody can tell which. */
-export const someKitchen = (raw: string) => theirs.some(([words, name]) => name !== anyOf && words.test(tidy(raw)));
+export const someKitchen = (raw: string) => !kitchensIn(raw).length && !theOne.test(tidy(raw)) && theirs.some(([words, name]) => name !== anyOf && words.test(tidy(raw)));
 /** "What else do they have?" with the name of the kitchen in it, so that everything else can read it. */
 export function withTheirName(text: string, kitchen: string | undefined): string {
-  if (!kitchen) return text;
+  // "What does Masala Kitchen 17 have on its menu?" has said it already.
+  if (!kitchen || kitchensIn(text).length) return text;
   const plain = text.replace(/[’‘`]/g, "'");
   for (const [words, name] of theirs) if (words.test(plain.toLowerCase())) return plain.replace(new RegExp(words.source, 'i'), name.replace('$K', kitchen));
   return text;

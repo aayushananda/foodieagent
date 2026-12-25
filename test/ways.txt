@@ -1,0 +1,1107 @@
+# no
+no {x}
+no {x} please
+no {x} for me
+without {x}
+without any {x}
+with no {x}
+not {x}
+nothing with {x}
+nothing with {x} in it
+anything but {x}
+anything except {x}
+everything except {x}
+anything other than {x}
+something other than {x}
+something without {x}
+something that isn't {x}
+something that has no {x}
+something that doesn't have {x}
+something that does not contain {x}
+dishes that don't contain {x}
+dishes with no {x} in them
+I don't want {x}
+I don't want any {x}
+I do not want {x} today
+I don't want anything with {x}
+I don't want anything that has {x}
+I don't like {x}
+I don't eat {x}
+I don't feel like {x}
+I'm not in the mood for {x}
+I'm not in the mood for anything {x}
+not in the mood for {x} today
+I hate {x}
+I can't stand {x}
+I can't have {x}
+I can't eat {x}
+I'd rather not have {x}
+I would rather avoid {x}
+I'd prefer not to have {x}
+I'm trying to avoid {x}
+I'm avoiding {x}
+I'm off {x}
+I'm sick of {x}
+I'm tired of {x}
+I'm bored of {x}
+I'm fed up with {x}
+I've had enough {x}
+I've had enough of {x}
+enough of {x}
+enough {x} for now
+no more {x}
+skip the {x}
+skip {x}
+leave out {x}
+leave out the {x}
+leave the {x} out
+leave {x} out
+leave {x} out of it
+keep {x} out of it
+drop the {x}
+minus {x}
+minus the {x}
+hold the {x}
+exclude {x}
+excluding {x}
+remove {x}
+remove the {x}
+hide {x}
+hide the {x}
+hide anything {x}
+hide anything with {x}
+avoid {x}
+please avoid {x}
+stay away from {x}
+I stay away from {x}
+I want to stay away from {x}
+steer clear of {x}
+free from {x}
+free of {x}
+none with {x}
+none of the {x}
+none that have {x}
+show me something, but not {x}
+show me something, just not {x}
+as long as it's not {x}
+as long as it isn't {x}
+as long as there's no {x}
+as long as it has no {x}
+as long as it doesn't have {x}
+provided there is no {x}
+apart from {x}
+aside from {x}
+besides {x}
+instead of {x}
+rather than {x}
+nix the {x}
+ditch the {x}
+lose the {x}
+cut out {x}
+filter out {x}
+take out {x}
+take out the {x}
+take {x} out
+get rid of {x}
+get rid of the {x}
+don't show me {x}
+don't show {x}
+don't show me any {x}
+don't give me {x}
+don't include {x}
+do not include any {x}
+please don't include {x}
+never {x}
+it shouldn't have {x}
+it shouldn't be {x}
+it should not contain {x}
+it should have no {x}
+it must not have {x}
+it mustn't contain {x}
+it can't have {x}
+it cannot be {x}
+there should be no {x} in it
+there shouldn't be any {x} in it
+there must be no {x}
+make sure there's no {x}
+make sure it has no {x}
+make sure it doesn't have {x}
+{x} is not for me
+{x} isn't for me
+{x} is a no
+{x} is out
+{x} is off the table
+not a fan of {x}
+I'm not a fan of {x}
+not a big fan of {x}
+I'm not big on {x}
+I'm not into {x}
+{x} free
+{x}-free
+{x} free please
+bina {x}
+bina {x} ke
+bina {x} wala
+bina {x} wali dish
+{x} ke bina
+{x} ke bagair
+{x} ke alawa
+{x} ke alawa kuch bhi
+{x} ke siwa kuch bhi
+{x} ke siwaye
+{x} nahi
+{x} nahi chahiye
+{x} nahin chahiye
+{x} nhi chahiye
+{x} mat do
+{x} mat dena
+{x} mat dikhao
+{x} mat dikhana
+{x} mat daalna
+{x} mat rakhna
+{x} khana nahi chahiye
+{x} wala khana nahi chahiye
+{x} wala khana mat dikhao
+{x} wala nahi chahiye
+{x} wali nahi
+{x} wali dish nahi chahiye
+{x} wali cheez nahi chahiye
+{x} wali cheezein mat dikhao
+{x} wali cheezein hata do
+{x} wale hata do
+{x} wale mat dikhao
+{x} dishes mat dikhao
+{x} dishes hata do
+{x} cheezein nahi chahiye
+{x} bilkul nahi
+{x} bilkul nahi chahiye
+{x} bilkul mat dena
+{x} hata do
+{x} hatao
+{x} hata dijiye
+{x} nikaal do
+{x} rehne do
+{x} chhod do
+{x} chhodo
+{x} chhod ke
+{x} chhod ke kuch bhi
+{x} chhodkar kuch bhi
+{x} ko chhod ke sab
+{x} ko chhodkar
+{x} se parhez hai
+{x} se door rehna hai
+{x} se bachna hai
+{x} se allergy hai
+{x} khana mana hai
+{x} mana hai
+{x} nahi khata
+{x} nahi khati
+{x} nahi khate
+main {x} nahi khata
+main {x} nahi khati
+hum {x} nahi khate
+mujhe {x} pasand nahi
+mujhe {x} pasand nahi hai
+mujhe {x} nahi pasand
+mujhe {x} achha nahi lagta
+{x} achhi nahi lagti
+{x} nahi khana
+{x} nahi khana hai
+{x} nahi khani
+aaj {x} nahi
+aaj {x} nahi khana
+aaj {x} ka mood nahi hai
+aaj {x} ka mann nahi hai
+{x} ka mood nahi
+{x} khane ka mann nahi
+{x} se bore ho gaya
+{x} se bore ho gaye hain
+{x} kha kha ke bore ho gaya
+{x} bahut ho gaya
+{x} na ho
+{x} na ho to
+jisme {x} na ho
+jisme {x} nahi ho
+jisme {x} nahi hai
+jisme {x} bilkul na ho
+jis mein {x} na ho
+jo {x} na ho
+jo {x} nahi hai
+usme {x} nahi hona chahiye
+{x} nahi hona chahiye
+{x} nahi honi chahiye
+{x} nahi hone chahiye
+khane mein {x} nahi hona chahiye
+khane mein {x} na ho
+kuch bhi par {x} nahi
+kuch bhi do par {x} nahi
+kuch bhi, bas {x} nahi
+kuch bhi, bas {x} na ho
+sab chalega, {x} nahi
+{x} nahi chalega
+{x} nahi chalegi
+I can't do {x}
+don't show me anything with {x}
+jisme {x} nahi hai wo dikhao
+{x} dikhana mat
+do not include {x} please
+please do not add {x}
+don't add any {x} to it
+do not put {x} in it
+do not give me {x}
+do not send me {x}
+don't suggest {x}
+do not recommend anything with {x}
+never put {x} in my food
+does not contain {x}
+doesn't contain any {x} please
+can you leave out {x}?
+could you please leave out the {x}?
+can you not include {x}
+would you skip the {x}
+will you please avoid {x}
+is it possible to avoid {x}?
+would it be possible to leave {x} out?
+are you able to leave out {x}?
+can I ask you to leave {x} out of it?
+can you keep it {x} free?
+keep it {x} free, ok?
+{x} free from now on
+I would like you to leave out {x}
+# yes
+{x}
+{x} please
+{x} pls
+some {x}
+some {x} please
+something {x}
+something with {x}
+anything {x}
+anything with {x}
+anything with {x} in it
+got any {x}
+got {x}?
+I want {x}
+I want some {x}
+I want something with {x}
+I want something {x}
+I'd like {x}
+I'd like some {x}
+I'd love {x}
+I'd love some {x} right now
+I would like something with {x}
+I love {x}
+I really love {x}
+I really like {x}
+I like {x}
+I need {x}
+I need {x} today
+I need some {x}
+I fancy {x}
+I feel like {x}
+I feel like having {x}
+I'm craving {x}
+craving {x}
+craving something {x}
+I'm in the mood for {x}
+in the mood for {x}
+in the mood for something {x}
+I could go for {x}
+I could eat {x}
+I'm hungry for {x}
+I'm dying for {x}
+give me {x}
+give me some {x}
+gimme {x}
+get me {x}
+show me {x}
+show me {x} dishes
+show {x}
+show me anything with {x}
+show me everything with {x}
+find me {x}
+find {x}
+find me something with {x}
+do you have {x}?
+do you have any {x}?
+do you have something with {x}?
+have you got {x}?
+is there any {x}?
+is there anything with {x}?
+what {x} do you have?
+what about {x}?
+how about {x}?
+how about some {x}?
+let's have {x}
+let's have some {x}
+let's go with {x}
+let's do {x}
+let me have {x}
+can I get {x}?
+can I have some {x}?
+could I have something with {x}?
+could you find me some {x}?
+could you show me {x}?
+{x} sounds good
+{x} would be great
+{x} would be nice
+{x} works for me
+{x} works too
+{x} is fine
+{x} is good
+{x} for me
+{x} for dinner
+{x} tonight
+only {x}
+just {x}
+only {x} please
+only {x} dishes
+nothing but {x}
+it should have {x}
+it should be {x}
+it must have {x}
+it must be {x}
+it has to be {x}
+it needs to have {x}
+it has to have {x}
+make sure it has {x}
+as long as it has {x}
+as long as it's {x}
+as long as there's {x}
+with {x}
+with some {x}
+with {x} in it
+with lots of {x}
+with extra {x}
+containing {x}
+that contains {x}
+that has {x}
+that have {x} in them
+dishes with {x}
+dishes that contain {x}
+dishes that have {x}
+dishes containing {x}
+include {x}
+don't forget the {x}
+I can't resist {x}
+I can't live without {x}
+I can't get enough of {x}
+nothing beats {x}
+why not {x}
+why not some {x}?
+not only {x}
+no problem with {x}
+{x} chahiye
+{x} chahiye mujhe
+mujhe {x} chahiye
+mujhe {x} do
+mujhe {x} de do
+mujhe {x} khana hai
+mujhe {x} khani hai
+mujhe {x} pasand hai
+mujhe {x} bahut pasand hai
+mujhe {x} achha lagta hai
+main {x} khaunga
+{x} khana hai
+{x} khani hai
+{x} khane ka mann hai
+{x} ka mann hai
+{x} ka mood hai
+aaj {x} ka mood hai
+aaj {x} khana hai
+aaj {x} khane ka mann hai
+aaj {x} ho jaye
+{x} ho jaye
+{x} dikhao
+{x} dikha do
+{x} dikhaiye
+{x} de do
+{x} do
+{x} dena
+{x} dijiye
+{x} mangwa do
+{x} mangwana hai
+{x} mil jayega?
+{x} mil jayega kya?
+{x} milega?
+{x} milega kya
+{x} milta hai?
+{x} hai kya?
+{x} hai?
+kya {x} hai?
+kya {x} milega?
+koi {x} hai?
+koi {x} dish hai?
+kuch {x} dikhao
+kuch {x} chahiye
+kuch {x} wala
+kuch {x} wala dikhao
+kuch {x} sa
+koi {x} wali dish
+{x} wala
+{x} wali
+{x} wala kuch
+{x} wali dish
+{x} wali dish chahiye
+{x} wali cheez
+{x} wali cheez chahiye
+{x} wala khana
+{x} wala khana chahiye
+{x} khana chahiye
+{x} khana
+sirf {x}
+sirf {x} dikhao
+sirf {x} chahiye
+sirf {x} wala
+sirf {x} wali dish dikhao
+bas {x}
+bas {x} chahiye
+bas {x} dikhao
+bas {x} wala do
+{x} hi chahiye
+{x} hi do
+{x} chalega
+{x} chalegi
+{x} bhi chalega
+{x} theek hai
+{x} theek rahega
+{x} badhiya rahega
+{x} mein kya hai
+{x} mein kya milega
+{x} mein kya kya hai
+{x} mein kuch
+{x} mein kuch dikhao
+jisme {x} ho
+jisme {x} hai
+jisme {x} ho wo dikhao
+jis mein {x} ho
+jo {x} ho
+usme {x} hona chahiye
+{x} hona chahiye
+{x} honi chahiye
+{x} zaroor hona chahiye
+{x} ke saath
+{x} ke saath kuch
+{x} mat hatao
+{x} mat bhoolna
+{x} ke bina maza nahi
+{x} ke bina nahi chalega
+nothing except {x}
+nothing other than {x}
+I don't want anything except {x}
+I won't eat anything but {x}
+don't show me anything except {x}
+take out everything that isn't {x}
+remove everything that is not {x}
+hide all the dishes without {x}
+drop the ones that don't have {x}
+jo {x} nahi hai wo hata do
+{x} ke alawa kuch nahi chahiye
+{x} ke alawa sab hata do
+you don't have to leave out {x}
+no need to avoid {x}
+I can't imagine dinner without {x}
+don't you have {x}?
+don't you have any {x}?
+isn't there any {x}?
+can't I get {x}?
+can't you show me some {x}?
+{x} nahi milega kya?
+kya {x} nahi milta?
+never mind, show me {x}
+nvm {x} please
+# total_inr under
+under 250
+below 250
+less than 250
+cheaper than 250
+costs less than 250
+costing less than 250
+priced below 250
+priced under 250
+lower than 250
+250 se kam
+250 se neeche
+250 ke neeche
+250 se sasta
+250 se saste mein
+250 rupaye se kam
+250 rupaye ke neeche
+250 rupaye se neeche
+250 rs se kam
+anything less than 250 rupees
+not 250 or more
+it has to be less than 250
+it must cost less than 250
+it should be below 250 rupees
+it should come in under 250
+250 se kam ka
+250 se kam mein
+250 se kam daam
+250 se kam ka kuch
+jo 250 se kam ka ho
+jiska daam 250 se kam ho
+jiski keemat 250 se kam ho
+the price should be less than 250
+price below 250
+price less than 250
+# total_inr at_most
+up to 250
+upto 250
+at most 250
+max 250
+maximum 250
+250 max
+250 maximum
+250 tops
+250 at most
+250 at the most
+no more than 250
+not more than 250
+not over 250
+not above 250
+nothing over 250
+nothing above 250
+nothing more than 250
+nothing that costs more than 250
+I don't want to spend more than 250
+I can't spend more than 250
+I cannot pay more than 250
+I won't pay more than 250
+I can spend 250
+I can spend up to 250
+I have 250 rupees
+I only have 250 rupees
+I've got 250 rupees
+I've only got 250 rupees
+my budget is 250
+my budget is around 250
+budget 250
+budget of 250
+budget is 250
+250 budget
+250 is my budget
+within 250
+within 250 rupees
+in 250 rupees
+for 250 rupees
+250 or less
+250 or under
+250 or below
+250 or cheaper
+250 and below
+250 and under
+250 rupees or less
+250 tak
+250 tak ka
+250 rupaye tak
+250 ke andar
+250 rupaye ke andar
+250 rupaye mein
+250 se zyada nahi
+250 se zyada ka nahi
+250 se upar nahi
+250 rupaye se zyada nahi
+zyada se zyada 250
+zyada se zyada 250 rupaye
+250 ya kam
+250 ya usse kam
+limit 250
+limit of 250
+my limit is 250
+cap 250
+cap it at 250
+keep it within 250
+keep it to 250
+it shouldn't cost more than 250
+it can't be more than 250
+it can't cost more than 250
+it must not cost over 250
+mere paas 250 rupaye hain
+mere paas sirf 250 rupaye hain
+sirf 250 rupaye hain mere paas
+250 ka budget hai
+budget 250 hai
+budget 250 ka hai
+mera budget 250 hai
+mera budget 250 tak hai
+250 is my limit
+250 is my max
+the most I can pay is 250
+price up to 250
+price at most 250
+price max 250
+price no more than 250
+price should not be more than 250
+the price must not go over 250
+# total_inr over
+over 250
+above 250
+more than 250
+costs more than 250
+costing over 250
+costlier than 250
+pricier than 250
+more expensive than 250
+dearer than 250
+250 se zyada
+250 se upar
+250 ke upar
+250 se mehnga
+250 rupaye se zyada
+250 rupaye se upar
+250 rs se upar
+greater than 250
+higher than 250
+beyond 250
+exceeding 250
+upwards of 250
+price above 250
+price more than 250
+jo 250 se zyada ka ho
+jiska daam 250 se zyada ho
+250 se zyada ka kuch
+# total_inr at_least
+at least 250
+minimum 250
+min 250
+250 minimum
+250 or more
+250 or above
+250 or higher
+250 and above
+250 and up
+250 upwards
+250 plus
+250+
+from 250
+from 250 up
+starting at 250
+starting from 250
+not less than 250
+no less than 250
+not under 250
+not below 250
+nothing under 250
+nothing below 250
+nothing cheaper than 250
+nothing less than 250
+250 se kam nahi
+250 se kam ka nahi
+250 se neeche nahi
+kam se kam 250
+kam se kam 250 rupaye
+250 ya zyada
+250 ya usse zyada
+250 ya upar
+250 ya usse upar
+250 rupaye ya zyada
+# eta_minutes under
+under 30 minutes
+in under 30 minutes
+in less than 30 minutes
+less than 30 minutes
+before 30 minutes
+30 minute se kam
+30 minute se kam mein
+30 minute se pehle
+30 min se pehle
+sooner than 30 minutes
+faster than 30 minutes
+quicker than 30 minutes
+it should take less than 30 minutes
+# eta_minutes at_most
+in 30 minutes
+within 30 minutes
+within 30 mins
+in 30 min
+by 30 minutes
+30 minutes max
+max 30 minutes
+maximum 30 minutes
+at most 30 minutes
+up to 30 minutes
+no more than 30 minutes
+not more than 30 minutes
+no longer than 30 minutes
+no later than 30 minutes
+not later than 30 minutes
+30 minutes or less
+30 minutes or sooner
+30 minutes or faster
+30 minutes tops
+in 30 minutes or less
+I can't wait more than 30 minutes
+I can't wait longer than 30 minutes
+I don't want to wait more than 30 minutes
+I don't want to wait longer than 30 minutes
+I can wait 30 minutes
+I can wait up to 30 minutes
+I can only wait 30 minutes
+I have 30 minutes
+I only have 30 minutes
+I've got 30 minutes
+I need it in 30 minutes
+I need it within 30 minutes
+get it here in 30 minutes
+it should be here in 30 minutes
+it should arrive in 30 minutes
+it has to arrive within 30 minutes
+it shouldn't take more than 30 minutes
+it can't take longer than 30 minutes
+30 minute mein
+30 minute ke andar
+30 minute tak
+30 min mein
+30 min ke andar
+30 minute mein aa jaye
+30 minute mein chahiye
+30 minute ke andar chahiye
+30 minute ke andar pahunch jaye
+30 minute se zyada nahi
+30 minute se zyada na lage
+30 minute se zyada wait nahi kar sakta
+zyada se zyada 30 minute
+mere paas 30 minute hain
+mere paas sirf 30 minute hain
+sirf 30 minute hain
+# eta_minutes over
+more than 30 minutes
+over 30 minutes
+after 30 minutes
+later than 30 minutes
+longer than 30 minutes
+30 minute se zyada
+30 minute se baad
+# eta_minutes at_least
+at least 30 minutes
+in 30 minutes or more
+in 30 minutes or later
+30 minutes or later
+30 minutes or more
+30 minutes or longer
+30 minutes minimum
+minimum 30 minutes
+not before 30 minutes
+not in less than 30 minutes
+no sooner than 30 minutes
+no earlier than 30 minutes
+not earlier than 30 minutes
+not under 30 minutes
+it shouldn't come before 30 minutes
+it shouldn't arrive before 30 minutes
+don't bring it before 30 minutes
+30 minute se pehle nahi
+30 minute se pehle mat lana
+30 minute se kam nahi
+kam se kam 30 minute
+kam se kam 30 minute baad
+30 minute ya zyada
+30 minute ya usse zyada
+30 minute ya baad mein
+# dish_rating at_least
+at least 4 stars
+4 stars or more
+4 stars or better
+4 stars or higher
+4 stars or above
+4 stars and up
+4 stars and above
+4 stars minimum
+4+ stars
+4 plus rating
+4+ rating
+4 star or more
+minimum 4 stars
+rated 4 or more
+rated 4 or higher
+rated 4 or above
+rated 4 or better
+rated 4 and above
+rated 4+
+rated at least 4
+rated 4 at least
+rating 4 or more
+rating 4 and above
+rating 4+
+rating of 4 or more
+rating of at least 4
+a rating of 4 or higher
+a rating of at least 4
+a minimum rating of 4
+the rating should be at least 4
+the rating should be 4 or more
+no less than 4 stars
+not less than 4 stars
+nothing below 4 stars
+nothing under 4 stars
+nothing rated below 4
+rating kam se kam 4
+rating kam se kam 4 ho
+kam se kam 4 rating
+kam se kam 4 star
+4 ya zyada rating
+4 ya usse zyada rating
+4 ya upar rating wali
+4 star ya zyada
+4 star ya usse upar
+rating 4 ya zyada
+rating 4 ya usse zyada ho
+4 se kam rating nahi
+rating 4 se kam nahi
+rating 4 se kam na ho
+# dish_rating over
+more than 4 stars
+over 4 stars
+above 4 stars
+rated above 4
+rated over 4
+rated more than 4
+rated higher than 4
+rated better than 4
+rating above 4
+rating over 4
+rating more than 4
+rating higher than 4
+a rating above 4
+a rating of more than 4
+4 se zyada rating
+4 se upar rating
+4 star se zyada
+4 star se upar
+4 star ke upar
+rating 4 se zyada
+rating 4 se upar
+rating 4 ke upar
+rating 4 se zyada ho
+jinki rating 4 se upar ho
+jiski rating 4 se zyada hai
+# spice_level at_most
+spice level 3 at most
+spice level at most 3
+spice level up to 3
+spice level max 3
+spice max 3
+max spice level 3
+max spice 3
+a spice level of at most 3
+a spice level of 3 or less
+spice level 3 or less
+spice level 3 or lower
+spice level 3 or below
+spice level 3 and below
+no more than spice level 3
+not more than spice level 3
+no higher than spice level 3
+nothing above spice level 3
+nothing over spice level 3
+spice level no higher than 3
+spice level no more than 3
+spice level not more than 3
+spice level not above 3
+the spice level should be at most 3
+the spice level should be no higher than 3
+the spice level should be no more than 3
+the spice level shouldn't be higher than 3
+the spice level shouldn't be more than 3
+the spice level must not be above 3
+the spice level can't be more than 3
+the spice should not go above 3
+spice level 3 tak
+spice level 3 se zyada nahi
+spice level 3 se zyada na ho
+spice 3 se zyada nahi
+spice 3 se upar nahi
+mirch 3 se zyada nahi
+mirch zyada se zyada 3
+zyada se zyada 3 level mirch
+zyada se zyada 3 level ki mirch
+zyada se zyada spice level 3
+zyada se zyada 3 spice level
+spice level 3 ya kam
+spice level 3 ya usse kam
+# spice_level at_least
+spice level at least 3
+at least spice level 3
+a spice level of at least 3
+a spice level of 3 or more
+spice level 3 or more
+spice level 3 or higher
+spice level 3 or above
+spice level 3 and above
+spice level 3 and up
+spice level 3+
+spice 3+
+spice 3 or more
+minimum spice level 3
+min spice level 3
+spice level minimum 3
+no less than spice level 3
+not below spice level 3
+nothing below spice level 3
+nothing under spice level 3
+the spice level should be at least 3
+the spice level should be 3 or more
+the spice level must be 3 or higher
+the spice level shouldn't be below 3
+spice level kam se kam 3
+kam se kam spice level 3
+kam se kam 3 spice level
+kam se kam 3 level ki mirch
+spice level 3 ya zyada
+spice level 3 ya usse zyada
+3 ya usse zyada spice level
+3 ya zyada mirch
+spice level 3 se kam nahi
+spice level 3 se kam na ho
+# spice_level over
+spice level above 3
+spice level over 3
+spice level more than 3
+spice level higher than 3
+more than spice level 3
+above spice level 3
+a spice level above 3
+spice above 3
+spicier than 3
+hotter than 3
+spice level 3 se zyada
+spice level 3 se upar
+spice 3 se zyada
+3 se zyada mirch
+3 se zyada teekha
+3 se zyada spicy
+# distance_km at_most
+within 3 km
+within 3 kilometres
+within 3 kilometers
+up to 3 km
+at most 3 km
+max 3 km
+3 km max
+3 km or less
+3 km or closer
+3 km or nearer
+no more than 3 km
+not more than 3 km
+no further than 3 km
+no farther than 3 km
+not farther than 3 km
+not further than 3 km away
+nothing further than 3 km
+nothing farther than 3 km away
+no more than 3 km away
+in a 3 km radius
+in 3 km
+within a 3 km radius
+3 km ke andar
+3 km tak
+3 km mein
+3 km ke daayre mein
+3 km se zyada door nahi
+3 km se zyada door na ho
+3 km se door nahi
+3 km se zyada nahi
+zyada se zyada 3 km
+zyada se zyada 3 km door
+# distance_km under
+less than 3 km
+less than 3 km away
+under 3 km
+closer than 3 km
+nearer than 3 km
+3 km se kam
+3 km se kam door
+3 km se paas
+# or not
+under | not too spicy, under 200
+under | not too spicy under 200
+under | I don't want to spend much, under 200
+under | I don't want to spend too much maybe under 200
+under | can't you find something under 200
+under | why not something under 200
+under | don't you have anything under 200?
+under | isn't there anything under 200
+under | I can't find anything under 200
+over | I don't eat meat, show me something over 200
+over | no rice, over 200
+over | not rice, more than 200
+any | I don't mind paying more than 200
+any | I don't mind if it costs more than 200
+any | it doesn't matter if it's over 200
+any | it doesn't have to be under 200
+any | you don't have to stay under 200
+any | no need to stay under 200
+any | more than 200 is fine
+any | over 200 is okay too
+any | even more than 200 is okay
+any | 200 se zyada bhi chalega
+any | 200 se zyada ho to bhi koi problem nahi
+any | 200 se upar bhi theek hai
+under | paneer nahi, 200 se kam
+under | 200 se kam teekha nahi
+under | 200 se kam ka, par chinese nahi
+over | 200 se zyada, chinese nahi
+at_most | 200 se zyada kharch nahi karna
+at_most | 200 se zyada nahi de sakta
+at_most | 200 se zyada nahi kharch karunga
+at_most | mat dikhao 200 se upar wale
+at_most | 200 se upar wale mat dikhao
+at_most | 200 se mehnga kuch nahi chahiye
+at_most | nothing spicy, nothing over 200
+at_most | nothing spicy and nothing over 200
+at_most | I won't eat anything that costs more than 200
+at_most | please don't show me dishes that are more expensive than 200
+at_most | I don't want it to go over 200
+at_most | it shouldn't go above 200
+at_most | without going over 200
+at_most | not a rupee more than 200
+at_most | I'm not paying over 200
+at_most | I am not going to pay more than 200
+at_most | I'd rather not spend more than 200
+at_most | I would never pay more than 200 for lunch
+at_most | I can't afford more than 200
+at_most | we can't afford anything over 200
+at_most | don't let it go over 200
+at_most | I don't have more than 200 rupees
+at_most | there's no way I'm paying more than 200
+under | under 200 is fine
+under | under 200 please, not over
+nothing | forget the 200 limit
+nothing | forget about the 200 limit
+nothing | 200 ki limit hata do
+nothing | 200 wali limit hata do
+nothing | remove the 200 limit
+nothing | no 200 limit
+nothing | the 200 limit is gone
+over | does the second one cost more than 200
+over | doesn't the second one cost more than 200?
+over | isn't it more than 200
+nothing | 200 is too much
+nothing | wait, 200 is too much
+nothing | 200 is too expensive
+nothing | 200 zyada hai
+nothing | 200 bahut zyada hai
+at_most | I have 200 rupees, what can I get
+at_most | what can I get for 200
+at_most | what do I get for 200 rupees
+at_most | dinner for 200 rupees
+nothing | dinner for 200 people
+at_most | I've got only 200 on me
+at_most | mere paas bas 200 hain
+at_most | 200 hi hain mere paas
+at_most | 200 rupaye mein kya milega
+at_most | 200 mein kya aayega
+at_most | kuch 200 tak ka
+at_least | not cheaper than 200
+at_least | nothing cheaper than 200 please
+at_least | it should cost at least 200
+at_least | 200 se kam ka mat dikhao
+at_least | 200 se kam wala nahi chahiye
+at_least | nothing that costs less than 200
+at_least | don't show anything below 200
+at_most | not a single dish over 200
+at_most | I don't like paying more than 200
+at_most | no dish over 200
+at_most | no dishes above 200
+at_most | no meals over 200

@@ -61,7 +61,7 @@ export type Person = ReturnType<typeof person>;
 
 type Terms = Cart & { cart_id: string };
 type Extras = { cuisine: string; since: Map<string, number> };
-// The basket is stored in no particular order. People expect the dish they added last to stay last.
+// People expect the dish they added last to stay last. An older basket may still be stored in no particular order.
 export async function addedAt(db: PoolClient, carts: string[]) {
   const { rows } = await db.query<{ line: string; since: number }>(`
     SELECT line->>'line_id' AS line, min(e.revision) AS since FROM cart_edits e, jsonb_array_elements(e.result->'lines') line
@@ -70,7 +70,7 @@ export async function addedAt(db: PoolClient, carts: string[]) {
 }
 function lines(cart: Terms, { cuisine, since }: Extras) {
   const when = (id: string) => since.get(id) ?? Infinity;
-  return [...cart.lines].sort((a, b) => when(a.line_id) - when(b.line_id) || a.dish_id.localeCompare(b.dish_id, 'en'))
+  return [...cart.lines].sort((a, b) => when(a.line_id) - when(b.line_id) || a.line_id.localeCompare(b.line_id, 'en'))
     .map(line => ({
       quantity: line.quantity,
       dish: plate({ ...line, restaurant_id: cart.restaurant_id!, restaurant_name: cart.restaurant_name!, cuisine }),

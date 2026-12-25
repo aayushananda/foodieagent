@@ -7,7 +7,7 @@ type Match = SearchOutput['matches'][number];
 const families = [
   'biryani pulao pulav rice khichdi risotto tehri', 'noodles pasta ramen maggi spaghetti macaroni hakka udon', 'fish prawn crab seafood sushi sashimi lobster squid tuna salmon',
   'pav roll paratha bhature burger pizza sandwich wrap naan roti kulcha chapati frankie shawarma taco tacos burrito bread toast fries hotdog kathi quesadilla',
-  'dosa idli vada upma uttapam appam pongal sambar', 'puri chaat bhel samosa samosas kachori dabeli pakora pakode bhaji nachos',
+  'dosa idli vada upma uttapam appam pongal sambar', 'puri chaat bhel samosa samosas kachori dabeli pakora pakoda pakode bhajiya bhaji nachos',
   'sweet dessert desserts jamun rasmalai custard brownie chikki cake cakes ice cream kulfi jalebi kheer halwa ladoo laddu barfi pastry donut donuts cookie cookies chocolate waffle waffles pancake mithai',
   'manchurian schezwan kung pao momo momos dumpling dumplings chinese hakka chilli noodles', 'salad quinoa sprouts soup bowl oats healthy smoothie',
   'dal chole makhani rajma chana curry sabzi kadhi sambar', 'paneer tofu cheese', 'chicken mutton lamb kebab kebabs kabab tikka tandoori wings keema butter rogan josh korma meat',

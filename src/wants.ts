@@ -61,7 +61,7 @@ const tastes = table<Range>([
   [{ at_least: spicy }, 'spicy,spice,hot,teekha,teekhi,teekhe,tikha,tikhi,tikhe,masaledar,chatpata,chatpati,mirch,mirchi'], [{ at_least: spicy + 1 }, 'very spicy,extra spicy,fiery'],
   [{ under: spicy }, 'mild,not spicy,less spicy,light spice,kam teekha,kam teekhi,kam teekhe,kam mirch'], [{ at_most: 0 }, 'no spice,unspicy,bland'],
 ]);
-const sizes = table([['Large', 'large,big,bada,badi'], ['Combo', 'combo,combos'], ['Special', 'special'], ['Regular', 'regular,normal,small']]);
+const sizes = table([['Large', 'large,big,bada,badi,bade'], ['Combo', 'combo,combos'], ['Special', 'special'], ['Regular', 'regular,normal,small']]);
 /** Words for several kinds of dishes, and other names for one. What everybody knows, and no name says. */
 const known = table<string[]>([
   [['rice', 'biryani'], 'rice,chawal'], [['pav', 'paratha', 'bhature', 'roll', 'dabeli'], 'bread'], [['chaat', 'bhel puri', 'pani puri', 'dabeli'], 'chaat'],
@@ -210,6 +210,9 @@ export function settled(input: SearchInput): SearchInput {
 
 /** "No meat" is how they eat, like "no dairy". It rules a dish out, and says nothing about what they asked for. */
 export const noMeat = ({ without }: Pick<SearchInput, 'without'>) => !!without?.some(word => plainWords(word) === 'meat');
+/** What still holds when somebody takes another dish than the one they asked for. */
+export const limitsOf = ({ exclude_allergens, veg_only, jain_only, under_inr, max_price_inr, max_eta_minutes, open_at, without }: SearchInput): SearchInput =>
+  ({ exclude_allergens, veg_only, jain_only, under_inr, max_price_inr, max_eta_minutes, open_at, ...(noMeat({ without }) && { without: ['meat'] }) });
 /** Whether a dish is what they asked for. Limits such as a price, a diet or an allergy are for others to check. */
 export function wanted(search: Pick<SearchInput, 'cuisine' | 'with' | 'with_any' | 'without' | 'ranges'>): (d: Facts) => boolean {
   const { cuisine, with: all = [], with_any: any = [], without: none = [], ranges = {} } = search;

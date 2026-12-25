@@ -116,12 +116,21 @@ export function askEveryone(part: number) {
     t.diagnostic(`${answered} were answered without the model`);
   });
 }
+const always: Record<'adds a dish' | 'makes some other change', Plan['args'][]> = {
+  'adds a dish': [{ do: 'add', dish: 'S1' }],
+  'makes some other change': [
+    { do: 'add', dish: 'S2', count: 2 }, { do: 'swap', line: 'B1', dish: 'S2' }, { do: 'remove', line: 'B1' }, { do: 'more', line: 'B1', count: 1 },
+    { do: 'set', line: 'B1', count: 3 }, { do: 'empty' }, { do: 'order' }, { do: 'cancel', order: 'R1' },
+  ],
+};
 /** Reading is open, and changing is guarded. Here a model answers every request with a change, and their order may only change the way their own words ask for. */
-export function askForChanges(name: string, changes: Plan['args'][]) {
-  test(`a model that always ${name} changes nothing that nobody has asked for`, async () => {
+export function askForChanges(name: keyof typeof always, half: 0 | 1) {
+  const changes = always[name];
+  const mine = all.map((request, i) => ({ request, i })).filter(({ request }) => boxes.indexOf(request.box) % 2 === half);
+  test(`a model that always ${name} changes nothing that nobody has asked for, part ${half + 1} of 2`, async () => {
     // Genie asks a second time when a call is no use. This model never learns.
-    const calls = new Map(all.map(({ say }, i) => { const plan = { name: 'change', args: changes[i % changes.length] } as Plan; return [say, [plan, plan]]; }));
-    const { wrong } = await everyone(again(calls), all, undefined, harm);
+    const calls = new Map(mine.map(({ request: { say }, i }) => { const plan = { name: 'change', args: changes[i % changes.length] } as Plan; return [say, [plan, plan]]; }));
+    const { wrong } = await everyone(again(calls), mine.map(({ request }) => request), undefined, harm);
     assert.equal(wrong, '');
   });
 }

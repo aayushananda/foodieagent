@@ -5,8 +5,8 @@ import { isKitchen, meaningOf, onScreen, present, sameKitchen, settled } from '.
 import { join } from '../why.ts';
 import { capital, heading, inOneLine, inside } from '../wording.ts';
 import { anyOfThese, doubts, exactly, minus, plus, theirKitchens, type Doubt } from './check.ts';
-import { anyKitchen, hourIn, kitchenWishes, minutesIn, priceIn, termsIn } from './heard.ts';
-import { narrows, tidy } from './read.ts';
+import { anyKitchen, hourIn, kitchenWishes, minutesIn, priceIn, termsIn, withoutKitchens } from './heard.ts';
+import { count as numeral, narrows, numberIn, tidy } from './read.ts';
 import { numbers, type Find } from './plan.ts';
 import type { Choice, Kept, Option, Requirement } from './store.ts';
 
@@ -63,7 +63,7 @@ function groupsOf({ search, parts }: Pick<Asked, 'search' | 'parts'>): string[] 
   return heading(limits, parts ? { ...topic, parts } : topic).map(group => inOneLine([group]).replace(anyTaste, '').replace(/^Something\s*/, '').replace(/^no (?=\w)/, 'without ')).filter(Boolean);
 }
 /** Words that go on from the last search, words that may well start another one, and words that leave no doubt that they do. */
-const goesOn = /\b(?:cheaper|costlier|spicier|milder|quicker|faster|sooner|closer|nearer|better|same|still|ones?|it|them|these|those|wal[aei]|wahi|inme(?:in)?|isse|usse|is se|us se)\b|\bless (?:spicy|expensive|hot|costly|money|time|spice|mirch)\b|\b(?:costs?|costing|takes?) less\b|\blower (?:price|priced)\b|\bmore expensive\b|\baur (?:sast|teekh|tikh|jaldi|kam|spicy|halk)/;
+const goesOn = /\b(?:[iu]tn[aei] (?:sast|me?he?ng|teekh|tikh|spicy|der|late|door|zyada|kam)\w*|cheaper|costlier|spicier|milder|quicker|faster|sooner|closer|nearer|better|same|still|ones?|it|them|these|those|wal[aei]|w[ao]h[ai]|y[ae]h[ai]|yehi|yeh|(?:is|us|in|un)(?:ko|mein|me)|(?:in|un)he|isse|usse|is se|us se)\b|\bkeep\b.*\b(?:only|just)\b|\b(?:only|just|sirf|bas) the\b|\b(?:filter|narrow)\b|\bless (?:spicy|expensive|hot|costly|money|time|spice|mirch)\b|\b(?:costs?|costing|takes?) less\b|\blower (?:price|priced)\b|\bmore expensive\b|\baur (?:sast|teekh|tikh|jaldi|kam|spicy|halk)/;
 const leavesIt = /\b(?:forget|instead|actually|new|start (?:over|again)|never ?mind|leave (?:it|that|this)|rehne do|ja+ne do|chh?odo|chh?od do)\b|\b(?:something|anything|kuch) (?:else|different|alag|aur(?! (?:sast|teekh|tikh|jaldi|kam|spicy|halk)))/;
 const startsNew = /\b(?:something|anything|everything|all|some|kuch|koi|sab|food|khana|khane|eat|dish(?:es)?|items?|options?|meals?|menu|things?|want|need|looking|craving|feel|mood|hungry|bhook|chahiye|have|got|sell|breakfast|lunch|dinner|snacks?|supper)\b/;
 /**
@@ -137,6 +137,19 @@ export function apart(one: Pick<Asked, 'search' | 'parts'>, two: Pick<Asked, 'se
   return [here, m.is === 'allergen' && there === 'Without ' + join(m.labels.map(label => label.replaceAll('_', ' ')), 'or') ? 'Without ' + thing : there];
 }
 
+/** Between a number and its dish: "2 plates of spicy dosa". */
+const between = '(?:(?:x|plates?|portions?|servings?|pieces?|cups?|glass|glasses|bowls?|of|the|ka|ki|ke|large|regular|small|full|special|combo|spicy|mild|hot|veg|sweet|cold|good|nice) ){0,3}';
+/** "3 dosas" and "dosa x2": how many they want of the one dish that they name. */
+function countOfDish(text: string): number | undefined {
+  const plain = plainWords(tidy(withoutKitchens(text)));
+  const dishes = termsIn(text).filter(({ meaning, wants, sort }) => !sort && wants !== false && (meaning?.is === 'name' || meaning?.is === 'cuisine')).map(term => term.said);
+  const found = [...new Set(dishes.flatMap(said => {
+    const [, n] = new RegExp(`\\b${numeral} ${between}${said}s?\\b`).exec(plain) ?? new RegExp(`\\b${said}s? x ?(\\d{1,2})\\b`).exec(plain) ?? [];
+    return n ? [numberIn(n)] : [];
+  }))];
+  return found.length === 1 && found[0]! > 1 && found[0]! <= 99 ? found[0] : undefined;
+}
+
 export type Either = { asks: string; options: Option[] };
 /** Both readings of a message as one short question. Null when they come to the same. */
 export function either(one: Asked, two: Asked, hi: boolean): Either | null {
@@ -173,6 +186,12 @@ export function inTheirWords(text: string, asked: Asked, hi: boolean, free: Find
     if (whole || term.wants !== null || term.sort || term.meaning!.is === 'unsaid') search = plus(search, term);
   }
   doubt = doubts(text, search, asked.parts, free);
+  // "3 dosas, please": the number in front of a dish is how many they want.
+  const count = asked.parts || search.quantity !== undefined ? undefined : countOfDish(text);
+  if (count !== undefined && doubt.spare.includes(count)) {
+    search = { ...search, quantity: count };
+    doubt = doubts(text, search, asked.parts, free);
+  }
   const now = { ...asked, search };
   if (doubt.turned.length) {
     // Their words first, and then what the model makes of them.
@@ -218,7 +237,7 @@ export function instead(silent: string[], { search, parts, kept }: Asked, avoid:
 const starts = { find: /^(?:show|find|search|suggest|recommend|dikha\w*|dhoond\w*|give me something|i (?:also )?want something)\b/, change: /^(?:add|remove|delete|swap|replace|cancel|empty|make it (?=\d|one\b|two|three|four|five|six|seven|eight|nine|ten|double|triple)|hata\w*|daal\w*|nikaal\w*)\b/ };
 /** The part of a message that is a thing of its own and hasn't been done yet. `found` has what was looked for: adding that comes next anyway. */
 export function leftOver(text: string, did: 'find' | 'look' | 'change', found: string[] = []): string | undefined {
-  const parts = tidy(text).replace(/[.!?]+$/, '').split(/\s*(?:[,;.]|\b(?:and then|and also|then|and|also|phir|aur phir|aur|plus)\b)\s*/).filter(Boolean);
+  const parts = tidy(text).replace(/[.!?]+$/, '').split(/\s*(?:[,;.]|\b(?:and then|and also|then|and|also|phir|aur phir|aur|plus)\b)\s*/).filter(part => part && !/^(?:please|pls|thanks|thank you|ok|okay|genie|yaar|bhai|hey|hi|hello|so|well|sorry)$/.test(part));
   if (parts.length < 2) return undefined;
   const names = found.map(plainWords);
   const others = parts.filter(part => (did !== 'find' && starts.find.test(part)) || (did !== 'change' && starts.change.test(part) && !names.some(name => plainWords(part).includes(name))));

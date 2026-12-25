@@ -11,7 +11,7 @@ import { isOpen, kitchenFacts, listedAllergens, mealFacts, nextOpening, openAt, 
 import { normalizeAllergens, resolveCity, type Principal } from './profile.ts';
 import { normalize } from './units.ts';
 import { elsewhere, isQuality, nobodySays, unsaid } from './silent.ts';
-import { inOrder, isKitchen, listed, meaningOf, noMeat, onScreen, present, sameKitchen, settled, sortOf, wanted, type Field, type Range } from './wants.ts';
+import { inOrder, isKitchen, limitsOf, listed, meaningOf, noMeat, onScreen, present, sameKitchen, settled, sortOf, wanted, type Field, type Range } from './wants.ts';
 import { heat, understood, wishOf } from './wording.ts';
 import { join, nearer, nowhere, shut, why, type Case, type Kind, type Why, type Within } from './why.ts';
 
@@ -147,13 +147,13 @@ export type Nothing = {
 /** The one number that no dish reaches, such as a kitchen rated 4.9. */
 function shortOf(rows: Row[], user: Principal, search: SearchInput, now: Date, asked: Asked): Short | null {
   for (const [field, range] of Object.entries(search.ranges ?? {}) as [Field, Range][]) {
-    // "Mild" is a word like any other. Nobody asked for a number.
-    if (field === 'spice_level' && heat(range)) continue;
+    // "Spicy" is a word like any other. Nobody asked for a number. Whoever wants it mild should hear how hot the mildest one is.
+    if (field === 'spice_level' && heat(range) && (range.at_least ?? range.over) !== undefined) continue;
     const { [field]: _gone, ...ranges } = search.ranges!;
-    const fits = sift(rows, user, { ...search, ranges }, now, asked).found.filter(({ issues }) => !issues.length).map(({ meal }) => meal);
+    const { found } = sift(rows, user, { ...search, ranges }, now, asked);
     const off = (d: Match) => Math.max((range.at_least ?? range.over ?? -Infinity) - d[field], d[field] - (range.at_most ?? range.under ?? Infinity));
-    const [meal] = fits.sort((a, b) => off(a) - off(b) || quickest(a, b));
-    if (meal) return { field, range, meal };
+    const [meal] = found.filter(({ issues }) => !issues.length).map(({ meal }) => meal).sort((a, b) => off(a) - off(b) || quickest(a, b));
+    if (meal) return { field, range, meal, within: found.some(({ meal: other }) => off(other) < off(meal)) };
   }
   return null;
 }
@@ -197,11 +197,12 @@ export function nothingFits(rows: Row[], user: Principal, input: SearchInput, no
     return { ...nothing, code: 'RESTAURANT_CLOSED', opens, vain: !!then, says: shut(place, opens && timeOf(opens), hi, then?.says) };
   }
   const { limits: { taste }, topic } = onScreen(search);
-  const wish = wishOf(topic, taste, hi);
+  const { open_at, ...anyTime } = topic;
+  // When nobody has it at any hour, the hour isn't the reason.
+  const wish = wishOf(found.length ? topic : anyTime, taste, hi);
   if (hi) for (const way of ['one', 'any'] as const) wish[way] = wish[way].replace(/ or /g, ' ya ');
   if (!found.length) {
     const opens = nextOpening(closed, now);
-    const { open_at, ...anyTime } = topic;
     if (open_at && sift(rows, user, { ...search, open_at: undefined }, now, asked).found.length) {
       return { ...nothing, code: opens ? 'RESTAURANT_CLOSED' : 'NOT_AVAILABLE', opens, short: 'open_at', says: notThen(open_at, wishOf(anyTime, taste, hi), place, opens && timeOf(opens), hi) };
     }
@@ -209,7 +210,7 @@ export function nothingFits(rows: Row[], user: Principal, input: SearchInput, no
     if (short) {
       const { [short.field]: _gone, ...ranges } = topic.ranges!;
       return { ...nothing, code: 'NOT_AVAILABLE', instead: short.meal, short: short.field,
-        says: nearly(short, wishOf({ ...topic, ranges }, taste, hi), hi) + (hi ? ` ${kindOfDish(short.meal.dish_name)} chalega?` : ` Would you like ${kindOfDish(short.meal.dish_name)}?`) };
+        says: nearly(short, wishOf({ ...topic, ranges }, short.field === 'spice_level' ? null : taste, hi), hi) + (hi ? ` ${kindOfDish(short.meal.dish_name)} chalega?` : ` Would you like ${kindOfDish(short.meal.dish_name)}?`) };
     }
     const { query = '', cuisine = '', with: all = [], with_any: any = [], quantity } = search;
     const others = sift(rows, user, { ...limitsOf(search), restaurant_id: input.restaurant_id, quantity }, now).found.filter(({ meal, issues }) => !issues.length && !asked.besides?.includes(meal.dish_id));
@@ -223,8 +224,6 @@ export function nothingFits(rows: Row[], user: Principal, input: SearchInput, no
   const reason = why(found.map(({ about }) => about), within(user, search), wish, place, hi)!;
   return { ...nothing, why: reason, says: reason.says, code: reason.because.length > 1 ? 'SEVERAL_LIMITS' : reason.because[0] === 'avoid' && !reason.labels.length ? 'MISSING_ALLERGEN_EVIDENCE' : Object.keys(kindOf).find(code => kindOf[code] === reason.because[0])! };
 }
-const limitsOf = ({ exclude_allergens, veg_only, jain_only, under_inr, max_price_inr, max_eta_minutes, without }: SearchInput): SearchInput =>
-  ({ exclude_allergens, veg_only, jain_only, under_inr, max_price_inr, max_eta_minutes, ...(noMeat({ without }) && { without: ['meat'] }) });
 /** The nearest dish first. Dishes that are as near as each other come quickest first. */
 export function nearest(found: Found[], user: Principal, input: SearchInput) {
   const near = nearer(within(user, settled(input)));

@@ -4,6 +4,7 @@ import { alsoBy } from '../phrases.ts';
 import { isKitchen, meaningOf, present, sameKitchen, settled, type Field, type Meaning, type Range, type Ranges } from '../wants.ts';
 import { countsIn } from './change.ts';
 import { above, eats, hotOrNot, hourIn, kitchenWishes, minutesIn, numbersIn, opens, priceIn, termsIn, withoutKitchens, type Term } from './heard.ts';
+import { amountsIn } from './measure.ts';
 import { numbers as fieldOf, type About, type Find, type Look } from './plan.ts';
 import type { Requirement } from './store.ts';
 
@@ -81,7 +82,9 @@ export type Doubt = {
   spare: number[];
 };
 /** What is left when a search is held against the words it was made from. */
-const isFirst = (said: string, text: string) => /^(?:most|least|best|top|worst|highest|lowest)\b|est$|^sabse /.test(said) || new RegExp(`\\bsabse (?:zyada |kam |jyada )?${said}\\b`, 'i').test(text);
+const isFirst = (said: string, text: string) => /^(?:most|least|best|top|worst|highest|lowest|shortest|smallest)\b|est$|^sabse /.test(said) || new RegExp(`\\bsabse (?:zyada |kam |jyada )?${said}\\b`, 'i').test(text);
+/** "Drop the 250 limit", "250 wali limit hata do" */
+export const liftedLimit = /\b(?:forget|ignore|drop|remove|lift|scrap|clear|cancel|never ?mind|no more|without|not) (?:about )?(?:the |my |that |any |this )*(?:₹|rs\.? ?|inr ?)?(\d[\d,]*)(?: ?(?:rupees?|rs|min(?:ute)?s?|stars?|km))? (?:limit|cap|budget|filter|rule|restriction)\b|(?<!\S)(?:₹|rs\.? ?)?(\d[\d,]*)(?: ?(?:rupees?|rupaye|rs|min(?:ute)?s?))? (?:(?:ki|ka|ke|wal[aei]) )*(?:limit|cap|budget)(?: (?:ko|ab))? (?:hata|bhool|nikaa?l|rehne)/gi;
 const inOrderOf = (by: Field, sort: SearchInput['sort_by']) => sort === by || (by === 'total_inr' && sort === 'price_band') || (by === 'dish_rating' && sort === 'rating');
 export function doubts(text: string, search: SearchInput, parts?: Requirement[], free: Find['free'] = []): Doubt {
   const missing: Term[] = [];
@@ -99,7 +102,10 @@ export function doubts(text: string, search: SearchInput, parts?: Requirement[],
   const numbers = new Set([search.max_price_inr, search.under_inr, search.max_eta_minutes, search.quantity, ...Object.values(ranges).flatMap(range => Object.values(range)), ...(parts ?? []).map(part => part.quantity),
     ...[...search.with ?? [], ...search.with_any ?? [], ...search.without ?? []].flatMap(numbersIn), ...(search.open_at ? [Number(search.open_at.slice(0, 2)), Number(search.open_at.slice(0, 2)) % 12 || 12, Number(search.open_at.slice(3))] : [])].filter(n => n !== undefined));
   // "Under 30 min" is up to 29, an hour is 60 minutes, and 2k is 2,000.
-  const used = (n: number) => [n, n - 1, n * 60, n * 1000].some(same => numbers.has(same)) || (n === 0 && search.open_at?.endsWith(':00'));
+  // The 20 in "within 20-30 minutes" sets no limit.
+  // "Forget about the 250 limit" lifts it, and sets none.
+  const idle = [...amountsIn(text).filter(({ range }) => !Object.keys(range).length).map(({ n }) => n), ...(free.length ? [...text.matchAll(liftedLimit)].map(([, n, other]) => Number((n ?? other)!.replaceAll(',', ''))) : [])];
+  const used = (n: number) => [n, n - 1, n * 60, n * 1000].some(same => numbers.has(same)) || (n === 0 && search.open_at?.endsWith(':00')) || idle.includes(n);
   const plain = withoutKitchens(text);
   // "Two desserts" is a number as well. "Two hundred" is one that only a model can read.
   const counts = spelled.test(plain) || /\b(?:both|dono)\b/i.test(plain) ? [] : countsIn(plain).filter(n => n > 1);
@@ -140,8 +146,10 @@ const topics: [About, RegExp][] = [
   ['minutes', /\bhow (?:long|soon|quickly|many minutes)\b(?!.*\bopen\b)|\bdelivery time\b|\bkitn[aei] (?:der|time|samay|waqt|minute|min)\b|\bkab (?:tak )?(?:aa|mil|pahun)\w*/],
   ['price', /\b(?:price(?! bands?)|cost|costs|daam)\b|\bhow much\b(?! (?:time|longer|spic))|\bkitne (?:ka|ki|ke|rupaye|paise)\b/],
   ['rating', /\b(?:ratings?|rated|stars?)\b/], ['spice', /\bhow (?:spicy|hot)\b|\bspice level\b|\bkitn[aei] (?:teekh|tikh|spicy|mirch)\w*/],
-  ['hours', /\bopening (?:hours|times?)\b|\b(?:earliest|first|next) (?:opening|to open)\b|\bhow (?:long|late) .*\b(?:open|order)\b|\b(?:when|what time) (?:do|does|will|is|are|can) .*\b(?:open\w*|clos\w*|serv\w*|start\w*|begin\w*)\b|\b(?:kab|kitne baje)(?: tak)? (?:\w+ )?(?:khul|band|shuru)\w*/],
+  ['hours', /\bopening (?:hours|times?)\b|\b(?:earliest|first|next) (?:opening|to open)\b|\bhow (?:long|late)\b.*\b(?:open|(?:i|we|you) (?:still |also )?(?:order|deliver))\b|\b(?:when|what time) (?:do|does|will|is|are|can) .*\b(?:open\w*|clos\w*|serv\w*|start\w*|begin\w*)\b|\b(?:kab|kitne baje)(?: tak)? (?:\w+ )?(?:khul|band|shuru)\w*/],
 ];
+/** "Earliest opening, please" and "kitchens kab khulte hain?" */
+export const asksHours = (text: string) => topics.some(([topic, says]) => topic === 'hours' && says.test(text.toLowerCase()));
 /** A question the way they asked it. A model may have heard a price in "kitna door hai?", or have left out the hour. */
 export function asAsked(text: string, plan: Look): Look {
   const plain = text.toLowerCase();
@@ -165,18 +173,33 @@ export function exactly(text: string, search: SearchInput): SearchInput {
   return { ...rest, ...(price.strict ? { under_inr: price.inr } : { max_price_inr: price.inr }) };
 }
 
+/** "No spice at all" is less than mild, and "very spicy" is more than spicy, whatever a model makes of it. */
+export function asHotAsTheySay(text: string, search: SearchInput): SearchInput {
+  const { spice_level: has } = search.ranges ?? {};
+  const said = termsIn(text).filter(({ sort, meaning, wants }) => !sort && meaning?.is === 'taste' && wants !== false).map(term => (term.meaning as Extract<Meaning, { is: 'taste' }>).range);
+  if (!has || said.length !== 1 || amountsIn(text).some(({ field }) => field === 'spice_level')) return search;
+  const [asks] = said as [Range];
+  const [low, high] = [(r: Range) => r.at_least ?? (r.over ?? -1) + 1, (r: Range) => r.at_most ?? (r.under ?? 9) - 1];
+  const stricter = hotOrNot(asks) === 'mild' ? high(asks) < high(has) : low(asks) > low(has);
+  return hotOrNot(asks) === hotOrNot(has) && stricter ? { ...search, ranges: { ...search.ranges, spice_level: asks } } : search;
+}
+
 /** These leave a choice, and with these somebody may speak about two dishes. */
 const choice = /\b(?:or|ya|either|whichever|any (?:one )?of|else|otherwise|warna|(?:nahi|if not) toh?|mein se)\b|\//i;
 const added = /\b(?:and|n|aur|plus|also|bhi|with|along)\b|&/i;
 /** "Spicy north indian" is one dish that is both. A model may have asked for either. */
-function allOfThese(text: string, search: SearchInput): SearchInput {
+export function allOfThese(text: string, search: SearchInput, last: SearchInput = {}): SearchInput {
   const { with_any: any = [], ...rest } = search;
   if (any.length < 2 || choice.test(text)) return search;
-  const terms = termsIn(text).filter(term => term.wants !== false);
+  // "Isn't hot" asks for something mild, and so does "too spicy".
+  const cool = (term: Term): Term => (term.wants === false && term.meaning?.is === 'taste' && hotOrNot(term.meaning.range) === 'hot' ? { ...term, meaning: meaningOf('mild'), wants: true } : term);
+  const terms = termsIn(text).map(cool).filter(term => term.wants !== false);
   // "Less spicy" is an order as well as a taste.
   const goes = (word: string, m: Meaning) => ({ said, meaning, sort }: Term) => said === plainWords(word) || (!!meaning && meets(meaning, m)) ||
     (m.is === 'taste' && (meaning?.is === 'taste' ? hotOrNot(m.range) === hotOrNot(meaning.range) : sort?.by === 'spice_level' && hotOrNot(m.range) === (sort.down ? 'hot' : 'mild')));
-  const kinds = any.map(word => { const m = meaningOf(word); return terms.some(goes(word, m)) ? m.is : undefined; });
+  // "Too spicy, tone it down" after "paneer" keeps the paneer.
+  const old = (word: string) => [...last.with ?? [], ...last.with_any ?? []].some(other => plainWords(other) === plainWords(word));
+  const kinds = any.map(word => { const m = meaningOf(word); return terms.some(goes(word, m)) || old(word) ? m.is : undefined; });
   // No dish is two dishes, so "idli dosa" can only be one or the other. "Paneer and something sweet" may be two.
   const foods = kinds.filter(kind => kind === 'name' || kind === 'cuisine').length;
   return kinds.includes(undefined) || new Set(kinds).size < kinds.length || (foods > 1 && added.test(text)) ? search : settled({ ...rest, with: [...rest.with ?? [], ...any] });

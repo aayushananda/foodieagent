@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { asksFor } from '../src/genie/change.ts';
 import { askForChanges } from './request-helpers.ts';
 
-askForChanges('adds a dish', [{ do: 'add', dish: 'S1' }]);
+askForChanges('adds a dish', 0);
 
 test('"only the North Indian ones" picks from the table, and "add only the paneer one" adds it', () => {
   for (const say of ['only want the north indian ones from these', 'I just want the veg ones', 'give me only the spicy ones', 'bas veg wale chahiye', 'get me the cheap ones']) {

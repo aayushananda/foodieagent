@@ -11,9 +11,10 @@ import { real } from './real-words.ts';
 /** What people write in a chat instead of the whole word. */
 const chat = new Map(`u you|ur your|r are|n and|pls please|plz please|plss please|plzz please|thx thanks|ty thanks|tnx thanks|thnx thanks|diary dairy|pnut peanut|restraunt restaurant|restaraunt restaurant|tommorow tomorrow|wat what|wut what|wht what|wats whats|smth something|sth something|smthin something|smthing something|sumthing something|
   nething anything|anythin anything|wid with|wth with|widout without|w/o without|btw|rn right now|tmrw tomorrow|tmr tomorrow|gimme give me|fud food|lemme let me|wanna want to|gonna going to|gud good|gd good|b4 before|abt about|bcoz because|coz because|
-  nvm never mind|idc i dont care|dnt dont|dun dont|cnt cant|hav have|hv have|atleast at least|atmost at most|midnite midnight|tonite tonight|lite light|vegie veggie|insted instead|yday yesterday|mins minutes|lvl level|lvls levels|hw how|eggless egg free|dese these|dis this|dat that|dem them|southindian south indian|northindian north indian|streetfood street food|chawal rice|chaawal rice|machli fish|machhli fish|
+  nvm never mind|idc i dont care|dnt dont|dun dont|cnt cant|hav have|hv have|atleast at least|atmost at most|midnite midnight|tonite tonight|lite light|vegie veggie|insted instead|yday yesterday|mins minutes|lvl level|lvls levels|hw how|eggless egg free|firse phir se|kadhai kadai|kadhaai kadai|karahi kadai|mutter matar|mithi meethi|dese these|dis this|dat that|dem them|southindian south indian|northindian north indian|streetfood street food|chawal rice|chaawal rice|meats meat|machli fish|machhli fish|
   chaiye chahiye|chahie chahiye|chahye chahiye|chaheye chahiye|chiye chahiye|chaie chahiye|chahiy chahiye|chaahiye chahiye|dikao dikhao|dikhaao dikhao|dikhado dikha do|nhi nahi|nhin nahi|nahee nahi|naa na|kch kuch|kuchbhi kuch bhi|mje mujhe|mjhe mujhe|muje mujhe|
-  btao batao|bta bata|btado bata do|kro karo|krdo kar do|krna karna|konsa kaunsa|konsi kaunsi|sbse sabse|sabsey sabse|jldi jaldi|jaldii jaldi|phle pehle|phla pehla|phli pehli|pehela pehla|dusraa doosra|zada zyada|jada zyada`
+  btao batao|bta bata|btado bata do|kro karo|krdo kar do|krna karna|konsa kaunsa|konsi kaunsi|sbse sabse|sabsey sabse|jldi jaldi|jaldii jaldi|phle pehle|phla pehla|phli pehli|pehela pehla|dusraa doosra|zada zyada|jada zyada|del delete|rmv remove|wbt what about|hbt how about|xtra extra|tht that|ths this|shd should|shud should|cud could|wud would|nd and|frm from|fr for|lil little|sumn something|plis please|thru through|ppl people|qty quantity|nxt next|cn can|
+  h hai|hn hain|kr kar|krke kar ke|krdijiye kar dijiye|tk tak|wla wala|wli wali|wle wale|sb sab|bht bahut|bhot bahut|phr phir|agr agar|kyu kyun|kux kuch|kuj kuch|mko mujhe|mjko mujhe|apka aapka|dalo daalo`
   .split('|').map(line => { const [from, ...to] = line.trim().split(' '); return [from!, to.join(' ')] as const; }));
 
 /** The words that decide what happens to a message. A slip in one of these is put right. */
@@ -43,6 +44,8 @@ function slips(a: string, b: string, most: number): number {
 /** "Whch" and "undr": every letter but the first is there, except for the vowels. */
 const bones = (word: string) => word.slice(0, 1) + word.slice(1).replace(/[aeiou]/g, '');
 const boned = Map.groupBy(words, bones);
+/** Whether nothing but letters are missing. */
+const shortened = (word: string, other: string) => { let at = 0; for (const letter of other) if (letter === word[at]) at++; return at === word.length; };
 function meant(word: string): string {
   const own = chat.get(word);
   if (own !== undefined) return own;
@@ -50,7 +53,8 @@ function meant(word: string): string {
   // "Spicyyy"
   const long = /(.)\1\1/.test(word) && [word.replace(/(.)\1{2,}/g, '$1$1'), word.replace(/(.)\1{2,}/g, '$1')].find(known);
   if (long) return long;
-  const short = word === bones(word) ? boned.get(word) ?? [] : [];
+  // "Portns" still has one of its vowels.
+  const short = (boned.get(bones(word)) ?? []).filter(other => word === bones(word) || (word.length > 4 && shortened(word, other)));
   if (short.length === 1) return short[0]!;
   // A short word is only put right when it has lost a letter, such as "larg". Too many short words are one letter apart.
   if (word.length < 4) return word;
@@ -87,5 +91,11 @@ const eggetarian = new RegExp(`(?<![\\p{L}])(?:${eggsToo}${but} ${noMeat}|${noMe
 /** "Mirch kam ho" says the same as "kam mirch". "Mirch kam se kam 3" is about a number. */
 const less = /(?<![\p{L}])(mirch|mirchi|teekh[aei]|tikh[aei]|spice|spicy|daam|paise|keemat) (kam)(?![\p{L}])(?! se\b)/giu;
 
+/** "Idli/dosa" is one or the other, and "dosa w/ chutney" has both. */
+const slashes = (text: string) => text.replace(/(?<![\p{L}\p{N}])w\/\s*(?=\p{L}{2})/giu, 'with ').replace(/\band\/or\b/gi, 'or').replace(/(?<=\p{L}{3})\s*\/\s*(?=\p{L}{3})/gu, ' or ');
+
+/** "Ek aur daal do" puts another one in, and orders no dal. "200 k andar" is "200 ke andar". */
+const spoken = (text: string) => text.replace(/(?<=\S[ ,]+)(?:daal|dal) (?:do|dijiye|dena|dijiyega)(?![\p{L}])(?! (?:plates?|portions?|servings?|bowls?|katori))/giu, 'add karo')
+  .replace(/(?<![\p{L}\p{N}])k (?=(?:andar|under|baad|saath|sath|liye|bina|alawa|neeche|niche|aas|paas|kareeb)(?![\p{L}]))/giu, 'ke ');
 /** A message with its typing mistakes put right, and with one word for how somebody eats. */
-export const mend = (raw: string) => spelled(raw).replace(eggetarian, "I'm eggetarian").replace(less, '$2 $1');
+export const mend = (raw: string) => spoken(slashes(spelled(raw))).replace(eggetarian, "I'm eggetarian").replace(less, '$2 $1');

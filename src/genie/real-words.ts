@@ -24,11 +24,13 @@ export const real = new Set(`abode abortions abutter acorn afghan afghans airy a
   spake speak specially specials specialty spic spiciness spics spiffiest spikier spikiest spiky spinier spiniest spiny spiry splatter splatters spouts sprout squad squib squids stacks stake starers starkers starter stead steaks
   steal steam stickiest stoup stoups streak streets suggested suggester suggests sunder sups sweat sweats sweep sweeps swept swine swings tacks takes tali tango tanks taros tater tatter teak thanes thank thicken thinks thirds thole
   actuality booked booking books choked choking cloned close closer cloyed cocks cooing cooker cooled cooling cools coop cooped coops corked corking corks crook crooked crooks factually hooked hooking hooks joust looked looking looks nooks omens
-  opener openings opines opining ovens pens reopening rooks
+  opener openings opines opining ovens pens reopening rooks brown bryan cokes frank pants smooth smooths trams
   thunks tickle tings toasts toasty toffee tofus tomorrows towelette tread tried tries trilled troll tunas turkeys turnkey tweet tweets twine udder unhealthy utter vastest vegetarians vegetation venerable veritable wader wafer
   waffled wager waiter wakes wanna washrooms waster waters watery waver wealthy whine whips whole wigs wilder wildest wince winds wined wing winks winos wins worth wraps wrings yogurts youth zings
   acha atar badhi banaa banane banani banao banata banawa banna banwana bata bataa batado batae batai batalo batana bhai bheji chaar chaha chahaye chahega chahiyega chahna chala chale chalegi chaliye chaliyega chalna chalwa char
   itna itne jitna jitne keemat
+  aadhi aadhe banaya bajana bajao bandana bandna bhagi chaah chahati chalati chand changa chhana chhat chode chote dhake ghole hawa janana janun jaun jalun jeeta kabse kaddu kadak kahana katao kati katna katne katni katti kehana
+  khali kisne ladao lambi laoge likhao maar manao mang mangi manlo mano masale mujhse padhi pakad pakade patta patni peela pichle rakhani rulao sabke sabki salah shadi sikhao sukhi sulao thaki tujhe tutna
   chuna dikha dikhaa dikhado dikhae dikhai dikhalo dikhdo dikhlo dikho dikhwao dont hatao hatwa jaldo jalegi jali jalni jalti jalwa kahna kahti khaa khaana khake khane khani khata khawa khaya khole lage lamba maango magar makhan
   manga mangao mangdo mange manglo milai minute mouth paani padni padta pakka pakni pakta pata rahta rokti sabhi sahi sake sakta saste sasti shami shani teesri teri
   chile chloe fred haldi hindi hyderabad india joshi kathy khanna korea leon logan malay qatar raja rama rita salman sasha thai`.split(/\s+/));

@@ -160,7 +160,7 @@ node scripts/audit-answers.ts        # about 34,000 answers in two to three minu
 node scripts/labels.ts               # dishes whose label doesn't match their name
 node scripts/live-requests.ts        # the 327 requests of the audit with the stand-in for the model
 node scripts/live-requests.ts groq   # the same with the real model, until the day's limit
-node scripts/live-requests.ts groq fresh   # 218 more, worded in two other ways
+node scripts/live-requests.ts groq fresh   # 327 more, worded in three other ways
 node scripts/model-eval.ts --groq    # 64 older messages, and 16 more with --fresh
 ```
 

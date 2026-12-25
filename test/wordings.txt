@@ -1,0 +1,1155 @@
+# Allergens, with
+p | I'd like something that contains dairy.
+c | gimme something with milk in it
+h | doodh wali koi cheez dikhao
+c | dairy dishes pls
+p | My kids need some dairy today, what is there?
+c | smthing cheesy or milky idc just dairy
+h | jisme doodh ho aisa kuch
+p | Which dishes contain dairy?
+p | Okay so I really love milk based dishes, what have you got?
+h | dairy items mein kya kya hai aapke paas
+# Allergens, without
+p | I need dishes that don't contain gluten.
+c | no gluten pls
+p | What can you offer that's gluten-free?
+p | My wife can't have gluten, so please show dishes that have none.
+c | gluten free food plz
+h | bina gluten wala khana dikhana
+p | Leave out everything with gluten.
+p | The doctor told me to stay away from gluten, so what can I eat?
+c | need food thats free from gluten
+# Allergens, which of these
+p | Do any of these contain gluten?
+c | whch ones got gluten in em
+h | in mein gluten kis kis mein hai?
+p | Tell me which of those dishes include gluten.
+p | Is there gluten in any of those?
+c | gluten in these?
+h | inme se kis kis mein gluten hai
+p | Which of them would a person avoiding gluten have to skip? | {"name":"look","args":{"at":["table"],"about":["label"],"with":["gluten"]}}
+p | Do any of those have gluten in them?
+h | gluten kis kis mein hai batao
+# Allergens, does this
+p | Is there any milk in the first dish?
+c | 1st one has dairy?
+h | pehle wale mein dairy hai ya nahi?
+p | Does number one contain dairy products?
+p | Would the first dish contain dairy?
+c | dairy in 1st?
+h | pehla wala doodh se bana hai kya?
+p | I was wondering whether the first one has milk in it.
+p | Hmm, the first one, does that have any dairy?
+c | is there milk in the first dish
+# Allergens, compare
+p | What's the difference in allergens between the first and the second?
+c | allergens of 1 n 2?
+h | pehle aur doosre ke allergens batao
+p | List the allergens for dishes one and two.
+p | Tell me the allergens in the first one and in the second one.
+c | allergens 1st vs 2nd
+h | pehle do mein kaun se allergens hain?
+p | How do the first two differ when it comes to allergens?
+p | What allergens are in dish one and what allergens are in dish two?
+h | pehli aur doosri dish ke allergens compare karo
+# Allergens, and/or
+p | Show me anything that has either milk or eggs.
+c | smth w egg or dairy
+h | anda ya dairy wala kuch bhi dikhao
+p | I'd like a dish containing egg or dairy.
+p | I need something with eggs or with dairy, whichever.
+c | egg or milk smth
+h | doodh ya ande wali dish
+p | Anything made with dairy or with egg, please.
+p | Either eggs or dairy should be in it.
+c | dairy/egg stuff
+# Allergens, a follow-up
+p | Can I see those again without dairy?
+c | same thing no dairy
+h | yahi, lekin bina dairy ke
+p | Take out the ones with dairy.
+p | Same thing but skip the dairy, please.
+c | w/o dairy tho
+h | inme se bina doodh wale dikhao
+p | Could you remove everything that has dairy in it?
+p | These look good but I can't do dairy, what else?
+h | yahi sab par dairy ke bina
+# Allergens, changing their mind
+p | Gluten is okay after all.
+c | gluten is ok now
+p | I can eat gluten again.
+p | You don't have to leave out gluten any more.
+c | allow gluten
+h | gluten se koi dikkat nahi ab
+p | Never mind the gluten, I can have it.
+p | Actually I'm fine with gluten now.
+c | gluten restriction off
+# Cuisine, with
+p | What Chinese dishes do you have?
+c | feeling like chinese
+p | Could you find me a Chinese dish?
+p | We're in the mood for Chinese tonight.
+c | chinese food near me
+h | chinese khana hai aaj
+p | Have you got any Chinese dishes?
+p | Let's do Chinese tonight, what's there?
+h | kuch chinese mil jayega kya
+# Cuisine, without
+p | I'll eat anything but Chinese food.
+c | no chinese pls, anything else
+h | chinese nahi, kuch aur
+p | Please leave out Chinese dishes.
+p | We had Chinese yesterday, so show us something else.
+c | everything but chinese
+h | chinese ke alawa kya hai?
+p | I don't feel like Chinese food at all.
+p | Whatever you have, as long as it isn't Chinese.
+c | not feeling chinese
+# Cuisine, which of these
+p | Which of those dishes are from Chinese cuisine?
+c | any chinese in there?
+h | inme se chinese kaun kaun se hain?
+p | Point out the Chinese ones.
+p | How many of these are Chinese?
+c | which 1s r chinese
+h | in mein se chinese kaunsi hain
+p | Are there any Chinese dishes among them?
+p | Which one of these would you call Chinese?
+h | chinese wali kaun kaun si hain yahan
+# Cuisine, does this
+p | Would you call the first one Chinese?
+c | is no. 1 chinese
+h | pehli wali chinese hai kya?
+p | Is dish number one Chinese food?
+p | The first one, is that Chinese?
+c | first one = chinese?
+h | pehli dish chinese hai?
+p | Does the first dish count as Chinese?
+p | Would you say the first one is a Chinese dish?
+h | yeh pehli wali chinese hai ya nahi?
+# Cuisine, and/or
+p | Either Chinese or South Indian would be great.
+c | chinese/south indian
+h | south indian ya chinese kuch dikhao
+p | I fancy Chinese or maybe South Indian.
+p | We can't decide between Chinese and South Indian, so show us both.
+c | chinese or south indian whatever
+h | chinese chahiye ya south indian, dono chalega
+p | Something Chinese, or else South Indian.
+p | It has to be either Chinese or South Indian tonight.
+h | south indian ya chinese mein kuch dikha do
+# Cuisine, a follow-up
+p | Narrow it down to North Indian.
+c | north indian ones only
+h | inme se north indian wale hi dikhao
+p | Show just the North Indian dishes.
+p | From these, I'm only interested in the North Indian dishes.
+c | jst north indian
+h | sirf north indian rakho
+p | Filter that to North Indian, please.
+p | Now show me only the ones that are North Indian.
+h | inme se bas north indian wali
+# Cuisine, changing their mind
+p | On second thought, street food please.
+c | nah make it street food
+h | chhodo, street food dikhao
+p | Let's have street food instead.
+p | I changed my mind, I want street food.
+c | scrap that, street food
+h | mann badal gaya, street food dikhao
+p | Actually, how about some street food?
+p | Forget that, let's have street food instead.
+c | nvm gimme street food
+# Dish name, with
+c | paneer pls
+h | paneer ka kuch dikhao
+p | I'm craving paneer.
+p | My daughter wants paneer.
+c | smth with paneer
+h | paneer khana hai mujhe
+p | Find me paneer dishes, please.
+p | I'm craving paneer so badly right now.
+h | paneer ki koi bhi dish
+# Dish name, without
+p | Please don't show me rice dishes.
+c | no rice
+p | I want a meal without rice.
+p | I've had enough rice this week, so no rice please.
+c | anythin but rice
+h | rice nahi chahiye, baaki kuch bhi
+p | Could you leave the rice dishes out?
+p | Give me anything, just no rice dishes.
+# Dish name, which of these
+c | which ones r paneer
+h | in mein paneer wali dish kaunsi hai?
+p | Which ones are made with paneer?
+p | Is there paneer in any of them?
+c | these with paneer?
+h | kaunsi wali mein paneer hai inme se?
+p | Which dishes on the table are paneer dishes?
+p | Which of these have paneer in them?
+c | r any of these paneer
+# Dish name, compare
+p | How does the first one compare with the second?
+c | 1 vs 2?
+h | pehle aur doosre ka farak batao
+p | What's the difference between these first two dishes?
+p | I can't choose between the first and the second, how do they differ?
+c | diff between 1 n 2
+h | pehli aur doosri mein kya fark hai?
+p | Put the first and the second side by side for me.
+p | Tell me how the first one is different from the second one.
+h | pehle aur doosre ko compare karo
+# Dish name, and/or
+p | I'd take either dosa or idli.
+c | idli/dosa
+h | dosa ya idli mein se kuch bhi
+p | Do you have dosa or idli?
+p | My son would like dosa, or idli if there is none.
+c | dosa or idli?
+h | idli mil jaye ya phir dosa
+p | One of these two, please: dosa or idli.
+p | A dosa would be great, but an idli works too.
+c | idli or dosa pls
+# Dish name, a follow-up
+p | Do you have any dosa?
+c | dosa?
+h | dosa ka kya scene hai?
+p | And dosas, do you have those?
+p | What do you have in the way of dosa?
+c | wbt dosa
+h | aur dosa hai kya?
+p | How about a dosa then?
+p | Alright, and do you have dosa too? | {"name":"find","args":{"with":["dosa"]}}
+h | dosa bhi dikhao | {"name":"find","args":{"with":["dosa"]}}
+# Dish name, changing their mind
+p | Forget the dosa, I'd rather have idli.
+c | actually idli not dosa
+p | Could I see idli instead of dosa?
+p | I said dosa, but I meant idli.
+c | idli instead pls
+h | dosa rehne do, idli de do
+p | Change that to idli, please.
+p | No wait, make that idli, not dosa.
+h | dosa nahi, idli chahiye
+# Kitchen, with
+p | What can I get from Masala Kitchen 17?
+c | masala kitchen 17 menu
+h | Masala Kitchen 17 ka khana dikhao
+p | I'd like to order from Masala Kitchen 17.
+p | I'd love to eat from Masala Kitchen 17 today.
+c | show masala kitchen 17
+p | Let me see the dishes of Masala Kitchen 17.
+p | I always order from Masala Kitchen 17, what do they have today?
+c | menu masala kitchen 17
+# Kitchen, without
+p | I don't want food from Masala Kitchen 17.
+c | anything except masala kitchen 17
+h | Masala Kitchen 17 chhod kar kahin se bhi
+p | Please skip Masala Kitchen 17.
+p | My last order from Masala Kitchen 17 was bad, so show me other kitchens.
+c | not masala kitchen 17
+h | Masala Kitchen 17 ka khana nahi chahiye
+p | Any kitchen is fine except Masala Kitchen 17.
+p | I'm tired of Masala Kitchen 17, what do the other kitchens have?
+h | Masala Kitchen 17 chhod ke koi bhi kitchen
+# Kitchen, which of these
+p | Which ones does Chaat Point 23 make?
+c | which r from chaat point 23
+h | inme se Chaat Point 23 ki kaunsi hain?
+p | Are any of them from Chaat Point 23?
+p | Who among these is cooked by Chaat Point 23?
+c | chaat point 23 ones here?
+h | in mein se Chaat Point 23 wali kaunsi hain?
+p | How many of them does Chaat Point 23 make?
+p | Of the ones here, which does Chaat Point 23 make?
+h | Chaat Point 23 ki kaunsi dishes hain in mein?
+# Kitchen, does this
+p | Does the first dish come from Chaat Point 23?
+c | 1st one from chaat point 23?
+p | Is Chaat Point 23 the one making the first dish?
+p | Am I right that the first one is from Chaat Point 23?
+c | is #1 from chaat point 23
+h | pehli dish Chaat Point 23 ki hai na?
+p | The first dish, is it made by Chaat Point 23?
+p | The first one, who makes it, is it Chaat Point 23?
+c | 1st from chaat point 23 right?
+# Kitchen, and/or
+p | Food from either Masala Kitchen 17 or Spice Express 89.
+c | masala kitchen 17 / spice express 89
+h | Masala Kitchen 17 ya Spice Express 89 mein se kahin se bhi
+p | Show me what Masala Kitchen 17 and Spice Express 89 have.
+p | I like both Masala Kitchen 17 and Spice Express 89, show me either.
+c | masala kitchen 17 or spice express 89 both fine
+h | Spice Express 89 ya Masala Kitchen 17 se kuch
+p | Dishes from Spice Express 89 or from Masala Kitchen 17, please.
+c | spice express 89 / masala kitchen 17
+# Kitchen, a follow-up
+p | Show me the same from other kitchens than Chaat Point 23.
+c | same but skip chaat point 23
+h | yahi sab, Chaat Point 23 ke alawa
+p | Remove the Chaat Point 23 dishes, please.
+p | These look nice, but I'd rather not order from Chaat Point 23.
+c | same list minus chaat point 23
+h | Chaat Point 23 wale hata ke dikhao
+p | Do you have the same from someone other than Chaat Point 23?
+p | The same please, but leave Chaat Point 23 out of it.
+c | no chaat point 23 pls
+# Kitchen, changing their mind
+p | It doesn't have to be from Masala Kitchen 17.
+c | any kitchen works
+p | Look in all the kitchens.
+p | Actually, the kitchen doesn't matter.
+c | from anywhere is fine
+h | kahin se bhi ho, chalega
+p | Let's look at other kitchens as well.
+p | You can show me food from all kitchens.
+c | any restaurant is ok
+# Price, less than
+p | My meal should cost less than 200 rupees.
+c | food below rs 200
+h | 200 rupaye ke neeche kuch batao
+p | What do you have for less than ₹200?
+p | I've only got a bit less than 200 rupees, what can I have? | {"name":"find","args":{"limits":["price<200"]}}
+c | sub 200 food
+h | 200 se sasta kuch dikhao
+p | Everything should be below 200 rupees.
+p | What could I eat for less than two hundred, say under 200?
+h | 200 rupaye ke neeche kya mil sakta hai
+# Price, more than
+p | Show me dishes that cost more than 400 rupees.
+c | above 400
+h | 400 se upar wali dishes
+p | I'm looking for something priced above ₹400.
+p | It's a special day, show me dishes over 400 rupees.
+c | 400+ dishes
+h | 400 rupaye se zyada wala kuch
+p | I'd like something that costs above 400.
+p | Money is no issue today, only dishes above 400 please.
+c | smth more than 400
+# Price, the most or least
+p | What is the lowest priced dish?
+c | whats ur most expensive dish
+h | sabse kam daam wali dish batao
+c | priciest thing on the menu
+p | I'm broke, what's the cheapest dish?
+c | costliest dish u got
+h | sabse sasta khana kya hai?
+c | show the most expensive food
+p | Which dish costs the least of all?
+h | sabse kam daam wala khana dikhao
+# Price, which of these
+p | Which one costs the least?
+c | cheapest one here?
+h | in mein sabse sasti kaunsi hai?
+p | What's the least expensive of these?
+p | If I want to save money, which of these should I take?
+c | cheapest here?
+h | inme sabse kam daam kiska hai?
+p | Among those, which one has the lowest price?
+p | Out of those, which would be the cheapest for me?
+c | whats cheapest out of these
+# Price, does this
+p | Is the second one under 150 rupees?
+c | 2nd one below 150?
+h | kya doosri wali 150 se kam ki hai?
+p | Can I get the second one for less than 150?
+p | Does the second dish stay below 150 rupees?
+c | is 2 under 150
+h | doosra wala 150 ke andar hai kya?
+p | Would I pay less than 150 for the second one?
+p | If I only have 150 rupees, can I afford the second one?
+h | doosri dish 150 se kam ki hai?
+# Price, compare
+p | What do the first and second dishes cost?
+c | price of 1 n 2
+h | pehla aur doosra kitne ka hai?
+p | How do the first two compare on price?
+p | How much is the first one, and how much is the second one?
+c | 1st n 2nd how much
+h | pehle aur doosre ka daam kya hai?
+p | Compare what the first two cost, please.
+p | The first one and the second one, what do they cost?
+c | price 1st dish, price 2nd dish
+# Price, and/or
+p | Something in the 150 to 250 range.
+c | 150-250 rs
+h | 150 aur 250 ke beech kuch
+p | My budget is from 150 to 250 rupees.
+p | Anywhere from 150 up to 250 rupees is fine.
+c | btw 150 n 250
+h | 150 se 250 rupaye tak ka kuch
+p | I'd like to spend at least 150 and at most 250.
+p | My budget is somewhere between 150 and 250.
+h | budget 150 se 250 ke beech hai
+# Price, a follow-up
+p | Do you have anything less expensive?
+c | cheaper pls
+h | isse sasta kuch hai?
+p | That's a bit much, show me cheaper ones.
+p | Those are too dear, is there something cheaper?
+c | any cheaper ones
+h | thode saste dikhao na
+p | Could you show me lower prices?
+p | That's a bit much, can you find cheaper ones?
+h | kuch aur sasta hai kya
+# Price, changing their mind
+p | Money is no object.
+h | paise ki tension nahi hai
+p | You can ignore the price limit now.
+p | I got my salary today, so any price is fine.
+c | price dosent matter anymore
+h | daam ki chinta mat karo ab
+p | Forget about the 250 limit. | {"name":"find","args":{"with":["paneer"],"limits":["any price"]}}
+p | I don't care about the price any more.
+c | no price limit
+# Time, less than
+p | I need food within 25 minutes.
+c | 25 mins max
+h | 25 minute ke andar khana chahiye
+p | What can be here in 25 minutes?
+p | My train leaves soon, so it has to be here in 25 minutes.
+c | <= 25 min
+h | 25 minute mein kya aa sakta hai?
+p | Please show what arrives within 25 minutes.
+p | I have to leave soon, what can be here in 25 minutes or less?
+h | 25 minute ke andar deliver ho jaye aisa kuch
+# Time, more than
+p | I'd like it to arrive in 45 minutes or later.
+c | not before 45 min
+h | kam se kam 45 minute baad aana chahiye
+p | Nothing that arrives in less than 45 minutes.
+p | I'm still on my way home, so nothing sooner than 45 minutes, please.
+c | 45+ min delivery
+h | 45 minute ke baad hi aana chahiye
+p | It should take 45 minutes or more.
+p | We eat late today, so anything that takes 45 minutes or longer is good.
+c | not before 45 mins
+# Time, the most or least
+p | What is the quickest thing you can deliver?
+c | fastest food pls
+h | sabse jaldi kya aa sakta hai?
+p | I'm starving, what can I get the soonest?
+p | I'm in a big hurry, which dish is the fastest?
+c | quickest delivery?
+h | jaldi se jaldi kya mil sakta hai
+p | Which food can reach me soonest?
+p | What would be here the fastest?
+h | sabse pehle kya aa sakta hai
+# Time, which of these
+p | Which one would get here first?
+c | fastest of these
+h | inme se sabse pehle kaunsi aayegi?
+p | Of these, which arrives the soonest?
+p | If I'm in a hurry, which of these is best? | {"name":"look","args":{"at":["table"],"sort":"least minutes"}}
+c | which ones quickest
+h | inme se kaunsa sabse jaldi milega?
+p | Who gets here first among these?
+p | Which of them is delivered first?
+c | fastest one here?
+# Time, does this
+p | Could the first one get here within 35 minutes?
+c | 1st one in 35 mins?
+p | Is 35 minutes enough for the first one to arrive?
+p | My break is 35 minutes, will the first one make it?
+c | can 1 be here in 35 min
+h | 35 minute mein pehli wali pahunch jayegi kya?
+p | Would the first one arrive in 35 minutes or less?
+p | Will I get the first one within 35 minutes?
+h | pehli dish 35 minute se pehle aa jayegi?
+# Time, compare
+p | Between the first and the second, which comes sooner?
+c | 1 or 2 whats faster
+p | Does the first one get here before the second?
+p | I need whichever is faster, the first or the second.
+c | 1st or 2nd which one quicker
+h | pehli jaldi aayegi ya doosri?
+p | Tell me whether the first or the second arrives earlier.
+p | The first or the second, what comes sooner?
+h | pehle aur doosre mein se kaun jaldi aayega
+# Time, and/or
+p | It must cost less than 250 and arrive within 30 minutes.
+c | <250 rs n within 30 min
+h | 250 se kam mein, aadhe ghante mein
+p | Something below ₹250 that's here in half an hour.
+p | Something quick, in 30 minutes at most, and cheaper than 250.
+c | under 250, 30 mins tops
+h | 30 minute mein aur 250 se kam ka kuch
+p | I have 30 minutes and want to pay less than 250 rupees.
+p | It should cost less than 250 and be here in half an hour, 30 minutes.
+h | 250 se kam ka, aur 30 minute ke andar
+# Time, a follow-up
+p | Do you have something that arrives sooner?
+c | quicker pls
+h | isse jaldi wala hai?
+p | Is there one that takes less time?
+p | These take too long, is anything faster?
+c | faster ones?
+h | thoda jaldi wala dikhao
+p | I'd like the same but sooner.
+p | Can you find something that arrives faster than these?
+c | smth quicker
+# Time, changing their mind
+p | Actually, I'm not in a rush.
+c | time doesnt matter now
+h | ab koi jaldi nahi
+p | Take as long as you need.
+p | The meeting got cancelled, so take your time.
+c | im not in a hurry anymore
+h | aaram se aane do, koi jaldi nahi
+p | You can drop the time limit.
+p | We have all evening, so don't worry about the time.
+h | time ki koi tension nahi hai ab
+# Spice, with
+c | spicy stuff pls
+h | kuch teekha sa dikhao
+p | Give me your hot and spicy dishes.
+p | Make me sweat, I want something really spicy.
+c | hot n spicy pls
+h | aaj kuch teekha khane ka mann hai
+p | What have you got that's spicy?
+p | I like it hot, so bring on the spice.
+h | zyada mirch wala kuch chahiye
+# Spice, without
+p | I can't handle spicy food.
+c | nothing spicy pls
+h | mirch wala nahi chahiye
+p | Show me dishes without any spice.
+p | It's for my grandmother, so please nothing spicy.
+c | no spicy food
+h | teekha mat dikhana
+p | My stomach is upset, I need something that isn't spicy.
+p | Please keep it mild, I don't handle spice well.
+c | nothing hot pls
+# Spice, less than
+p | At most spice level 1, please.
+p | Nothing above spice level 1.
+p | Keep the spice level at 1 or lower.
+c | spice <=1
+h | mirch ek se zyada na ho | {"name":"find","args":{"limits":["spice<=1"]}}
+p | The spice should be level 1 at most.
+p | I can only handle spice level 1, nothing above that.
+c | spice max 1
+# Spice, more than
+c | min spice 4
+h | mirch level kam se kam 4 ho
+p | Dishes with spice 4 and above.
+p | Spice level four or higher, please.
+c | spice 4 or 5
+h | spice level 4 ya zyada
+p | I'm looking for a spice level of 4 upwards.
+p | Bring me something with a spice level of at least 4.
+h | spice level kam se kam 4 ho
+# Spice, the most or least
+p | What's the hottest dish on the menu?
+c | least spicy thing u have
+h | sabse teekhi dish kaunsi hai tumhare paas?
+c | mildest dish?
+p | Give me the spiciest dish you've got.
+c | whats the mildest dish
+h | sabse tikha kya milega?
+c | the least hot dish pls
+h | sabse teekhi dish kaunsi hai?
+# Spice, which of these
+p | Which one is the least spicy?
+c | mildest one here
+h | inme sabse kam teekhi kaunsi hai?
+p | Of those, which has the least heat?
+p | My kid can't take spice, which of these is the mildest?
+c | least spicy here?
+h | in sab mein kam mirch kis mein hai?
+p | Which one of those has the lowest spice level?
+p | Which one here is the least spicy?
+h | in mein se sabse kam teekhi kaunsi hai
+# Spice, does this
+p | How hot is the second one?
+c | is 2 spicy
+h | doosri wali kitni teekhi hai?
+p | Is the second dish going to be spicy?
+p | Will the second one burn my mouth, or is it mild? | {"name":"look","args":{"at":["S2"],"about":["spice"]}}
+c | 2nd one hot?
+h | doosri dish mein mirch kitni hai?
+p | What is the spice level of the second dish?
+p | How hot would you say the second one is?
+c | is no 2 spicy
+# Spice, compare
+c | whats spicier 1 or 2
+p | Of the first two, which has more spice?
+p | I want the spicier one, is that the first or the second?
+c | 1st or 2nd more spicy?
+h | pehle aur doosre mein se zyada teekha kaunsa hai?
+p | Compare how spicy the first two are.
+p | Between the first and the second, which has more spice?
+h | pehli zyada teekhi hai ya doosri
+# Spice, and/or
+p | A vegetarian dish that's mild, please.
+c | mild n veg
+h | kam mirch wala veg khana
+p | Something veg that isn't spicy.
+p | My parents are vegetarian and don't like spice, what can they have? | {"name":"find","args":{"with":["mild","veg"]}}
+c | veg but not spicy
+h | veg ho aur teekha na ho
+p | I want a mild dish without any meat, vegetarian please.
+p | No meat for me, and please nothing spicy either.
+h | veg chahiye, par zyada teekha nahi
+# Spice, a follow-up
+p | Could you make it milder?
+c | less hot pls
+h | thoda kam teekha dikhao
+p | That's too hot for me, anything milder?
+p | Those are too hot for me, tone it down a little.
+c | not so spicy pls
+p | The same, but milder.
+p | These sound too hot, is there a milder version?
+h | isse kam teekha dikhao
+# Spice, changing their mind
+p | I don't mind how spicy it is.
+c | spice level whatever
+h | mirch se koi problem nahi
+p | The spice level can be anything.
+p | Spice is no problem for me after all.
+c | any spice lvl is ok
+h | teekha ho ya na ho, farak nahi padta
+p | Forget what I said about spicy. | {"name":"find","args":{"with":["paneer"],"limits":["any spice"]}}
+p | It can be as spicy as you like.
+h | mirch ki koi problem nahi hai ab
+# Dish rating, more than
+p | I only want dishes with at least 4.5 stars.
+c | 4.5+ rating
+h | 4.5 ya usse upar rating wali dish
+p | Show me dishes rated 4.5 and above.
+p | Only show me food with four and a half stars or more. | {"name":"find","args":{"limits":["rating>=4.5"]}}
+c | rating 4.5 n up
+h | kam se kam 4.5 rating wala khana
+p | Nothing rated below 4.5, please.
+p | I only trust dishes rated four and a half or better, so 4.5 and up.
+h | 4.5 ya usse zyada rating wali dish
+# Dish rating, the most or least
+p | Which dish has the best rating?
+c | top rated dish
+p | What is your highest rated food?
+p | What's the best dish in town, going by the ratings?
+c | best food by rating
+h | sabse badhiya rating kis dish ki hai?
+p | Show me the dish with the highest rating.
+p | What do people like the most here?
+c | highest rated dish?
+# Dish rating, which of these
+p | Which one has the most stars?
+c | best rated of these
+h | in mein se sabse achhi rating wali kaunsi hai?
+p | Which of them do people rate highest?
+p | Which of these do your customers like best? | {"name":"look","args":{"at":["table"],"sort":"most rating"}}
+c | whch has best rating
+h | inme se best kaunsa hai?
+p | Among these, which one is rated the highest?
+p | Which of these has the most stars?
+h | in sab mein sabse achhi rating kiski hai
+# Dish rating, does this
+p | What's the first dish rated?
+c | rating of 1st?
+p | How many stars does the first one have?
+p | Is the first one any good?
+c | 1st dish rating pls
+h | pehli wali kaisi hai, rating kitni hai?
+p | What rating did the first dish get?
+p | What do people think of the first dish, how is it rated?
+c | 1st one any good? rating?
+# Dish rating, compare
+p | What are the ratings of the first two?
+c | 1 vs 2 ratings
+p | Is the first one rated higher than the second?
+p | Which rating does the first one have, and which the second?
+c | ratings for 1 and 2
+h | pehle aur doosre ki rating kya hai?
+p | How do the first two compare in their ratings?
+p | Tell me the ratings of the first dish and of the second dish.
+h | pehle aur doosre ki rating batao
+# Dish rating, and/or
+p | Four stars or more, for less than 200 rupees.
+c | 4+ stars under 200
+h | rating 4 se upar aur price 200 se kam
+p | Something with a rating of at least 4 that costs below 200.
+p | I'd like a dish with 4 stars or more and it can't cost 200 or more.
+c | min 4 stars n less than 200
+h | 4 se zyada rating, 200 se kam daam
+p | At least 4 stars and under ₹200.
+p | Four stars at least, that is 4, and not more than 200 rupees. | {"name":"find","args":{"limits":["rating>=4","price<=200"]}}
+c | 4+ stars, under 200
+# Dish rating, a follow-up
+p | Show me the top rated ones.
+c | best rated ones pls
+p | Sort them by rating.
+p | Which of the paneer dishes are rated best? | {"name":"find","args":{"with":["paneer"],"sort":"most rating"}}
+c | top rated paneer
+h | sabse achhe wale dikhao, rating ke hisaab se
+p | Put the best rated first.
+p | Of all the paneer dishes, show the best rated ones first.
+c | sort by rating pls
+# Dish rating, changing their mind
+p | I don't care about the rating.
+c | any rating is fine
+h | rating se koi matlab nahi
+p | Ignore the rating.
+p | Low ratings are fine too.
+c | rating isnt important
+h | rating kuch bhi chalegi
+p | You can forget about the stars.
+p | I don't mind a low rating.
+h | rating ki parwah nahi
+# Kitchen rating, more than
+p | I want to order from kitchens with more than 4.5 stars.
+c | kitchens above 4.5 only
+h | jis kitchen ki rating 4.5 se zyada ho, wahan se kuch
+p | Food from restaurants that are rated higher than 4.5.
+p | The kitchen should have more than 4.5 stars.
+c | kitchen rating over 4.5
+h | 4.5 se upar wale kitchens ka khana
+p | Only show food from kitchens with a rating higher than 4.5.
+p | I want the kitchen itself to be rated above 4.5.
+c | kitchens w/ over 4.5 stars
+# Kitchen rating, the most or least
+p | Which food comes from your highest rated restaurant?
+c | food from the top kitchen
+h | sabse achhe kitchen ka khana dikhao
+p | Get me something from the best restaurant.
+p | I want to eat from the best restaurant you have.
+c | best kitchens food
+h | jis kitchen ki rating sabse achhi ho uska khana
+p | Which dishes come from the kitchen with the highest rating?
+p | What does the best rated kitchen in town cook?
+h | sabse best rating wale kitchen se kuch
+# Kitchen rating, which of these
+p | Which of these has the best rated kitchen?
+c | which ones from the best kitchen
+h | inme se kiska kitchen sabse achha hai?
+p | Whose kitchen has the highest rating among these?
+p | Which of them is made by the best kitchen?
+c | best kitchen out of these?
+h | in mein se sabse achhe kitchen ka kaunsa hai?
+p | Among these, whose kitchen is rated best?
+p | Which of these dishes comes from the best kitchen?
+# Kitchen rating, does this
+p | What's the rating of Masala Kitchen 17?
+c | masala kitchen 17 any good?
+h | Masala Kitchen 17 ki rating kitni hai?
+p | Do people like Masala Kitchen 17?
+p | Is Masala Kitchen 17 well rated?
+c | rating of masala kitchen 17?
+h | Masala Kitchen 17 kaisa hai?
+p | How many stars does Masala Kitchen 17 have?
+p | I've never tried Masala Kitchen 17, is it any good?
+# Kitchen rating, compare
+p | Is Spice Express 89 rated higher than Masala Kitchen 17?
+h | Masala Kitchen 17 achha hai ya Spice Express 89?
+p | Which of the two has the better rating, Masala Kitchen 17 or Spice Express 89?
+p | Would you say Masala Kitchen 17 is better than Spice Express 89?
+c | better: masala kitchen 17 or spice express 89
+h | dono mein se kaunsa behtar hai, Masala Kitchen 17 ya Spice Express 89?
+p | Compare the ratings of Masala Kitchen 17 and Spice Express 89.
+p | Which one has the better rating, Masala Kitchen 17 or Spice Express 89?
+h | Masala Kitchen 17 aur Spice Express 89 mein se kaun achha hai?
+# Diet, with
+p | Show me your vegetarian dishes.
+c | veg food
+h | veg khana dikhao
+p | Is there anything vegetarian?
+p | My friend is vegetarian, what could they eat? | {"name":"find","args":{"with":["veg"]}}
+c | smth veg
+h | shakahari khana dikhao
+p | I'd like a vegetarian meal, please.
+p | What would you serve a vegetarian?
+# Diet, without
+p | I don't want any meat in it.
+c | no meat
+h | bina meat ke kuch dikhao
+p | Please leave out anything with meat.
+p | I'm cooking no meat and want none delivered either. | {"name":"find","args":{"without":["meat"]}}
+c | w/o meat pls
+h | meat nahi chahiye
+p | Everything except meat, please.
+c | meatless pls
+# Diet, which of these
+p | Which ones can a vegetarian eat?
+c | whats veg here
+h | inme veg kaun si hain?
+p | Do these include any vegetarian dishes?
+p | My sister is vegetarian, which of those are for them? | {"name":"look","args":{"at":["table"],"with":["veg"]}}
+c | any veg ones? | {"name":"look","args":{"at":["table"],"with":["veg"]}}
+h | in mein se veg kaunsi kaunsi hain?
+p | Tell me which of these have no meat, fish or egg. | {"name":"look","args":{"at":["table"],"with":["veg"]}}
+p | Which of the ones on the table are vegetarian?
+c | veg ones here?
+# Diet, does this
+p | Could a Jain have the first one?
+c | 1st one jain?
+p | Is the first dish okay for Jains?
+p | My mother is Jain, can they eat the first one?
+c | is #1 jain friendly
+h | pehli wali jain log kha sakte hain?
+p | Is that first dish suitable for a Jain?
+p | I'm asking for a Jain friend: is the first one okay?
+# Diet, and/or
+p | Jain dishes for less than 250 rupees.
+c | jain below 250
+h | 250 se kam ka jain khana dikhao
+p | What Jain food do you have under 250?
+p | I need a Jain meal that costs less than 250.
+c | jain food <250
+h | jain khana 250 ke andar
+p | Jain, please, and it must be below 250 rupees.
+p | Something Jain that doesn't cost more than 250, so under 250. | {"name":"find","args":{"with":["jain"],"limits":["price<=250"]}}
+c | jain n below 250
+# Diet, a follow-up
+p | Can I see just the vegetarian dishes?
+c | only veg
+h | inme se sirf veg dikhao
+p | Leave out the non-vegetarian ones.
+p | My guest is vegetarian, so just keep the vegetarian ones.
+c | veg only pls
+h | non veg hata do, sirf veg
+p | From those, I only want what's vegetarian.
+p | Take out everything that isn't vegetarian.
+h | inme se sirf veg wali rakho
+# Diet, changing their mind
+p | I'm okay with meat as well.
+h | meat bhi chalega
+p | It doesn't have to be vegetarian.
+p | It can have meat too.
+c | doesnt have to be veg
+h | non veg bhi dikha do
+p | Meat is no problem.
+p | I eat meat too, so don't leave it out.
+# Diet, more than
+p | I don't eat meat, what do you recommend?
+c | im veg, what can i have
+h | main veg hoon, kuch dikhao
+p | As a vegetarian, what can I order?
+p | I've been a vegetarian for years, so what can I get here?
+c | vegetarian here, options?
+h | main shakahari hoon, mujhe kya milega?
+p | I am a vegetarian, please show me what I can eat.
+p | We don't eat meat in our family, what do you have for us?
+h | hum log veg khate hain, kya milega?
+# Distance, less than
+p | Only kitchens within 3 kilometres.
+c | 3km max
+h | 3 km tak ke kitchen se
+p | Nothing further than 3 km away.
+p | I'd rather support kitchens around me, up to 3 km away.
+c | <3 km
+h | 3 kilometre se zyada door nahi
+p | It should come from no more than 3 km away.
+p | I want it from close by, at most 3 km.
+h | 3 km ke daayre mein
+# Distance, the most or least
+p | What can I get from the closest kitchen?
+c | smth from nearby, closest one
+h | sabse paas wale kitchen ka khana
+p | Order from whichever kitchen is nearest to me.
+p | Which kitchen is nearest, and what do they cook? | {"name":"find","args":{"sort":"least km"}}
+c | nearest kitchen food
+h | jo kitchen sabse kareeb ho uska khana dikhao
+p | Show me food from the closest restaurant.
+p | From which kitchen near me can I order, the nearest one?
+h | sabse nazdeek wala kitchen
+# Distance, which of these
+p | Which one is made closest to me?
+c | nearest one of these
+p | Which of these is from the nearest place?
+p | Which one has the shortest way to me? | {"name":"look","args":{"at":["table"],"sort":"least km"}}
+c | closest of these
+h | in mein se sabse nazdeek wali kaunsi hai?
+p | Of these, which kitchen is the closest?
+p | Which of those kitchens is nearest to me?
+h | inme se sabse paas kaunsi hai
+# Distance, does this
+p | How far does the first one have to travel?
+c | 1st one how far
+h | pehla wala kitne km door hai?
+p | What's the distance for the first dish?
+p | Where is the first one made, and how far is that? | {"name":"look","args":{"at":["S1"],"about":["kitchen","km"]}}
+c | km for the 1st one?
+h | pehli wali kitni door se aayegi?
+p | How many kilometres is it to the first one's kitchen?
+p | How far does the first dish have to travel?
+c | how far away is #1
+# Distance, compare
+p | Is the first or the second one closer to me?
+c | closer: 1 or 2?
+h | pehla paas hai ya doosra?
+p | Which of the first two is made nearer to my place?
+p | If I go by distance, is the first better than the second? | {"name":"look","args":{"at":["S1","S2"],"sort":"least km"}}
+c | 1st or 2nd closer?
+h | pehli aur doosri mein se paas kaunsi hai?
+p | Which one comes from nearby, the first or the second?
+p | Is the first one nearer than the second one?
+h | pehli ya doosri, kaunsi kareeb hai
+# Price band, less than
+p | Kitchens in price band 1, please.
+c | price band 1
+h | price band 1 ke kitchen ka khana
+p | I'd like food from a price band 1 restaurant.
+p | I'm looking for the cheapest kind of kitchen, price band 1.
+c | band 1 kitchens only
+h | price band 1 wala khana chahiye
+p | Show me what the kitchens in price band 1 offer.
+p | Price band 1 kitchens, what do they have?
+c | price band 1 pls
+# Cooking time, less than
+p | A dish that can be prepared in less than 15 minutes.
+c | cook time under 15 min
+p | What takes less than 15 minutes to cook?
+p | It must not cook for longer than a quarter of an hour, under 15 minutes.
+c | ready to cook in <15 min
+h | 15 minute se kam mein pakne wala kuch
+p | I'd like a dish with a cooking time below 15 minutes.
+p | Is there a dish that is cooked in under 15 minutes?
+# Cooking time, which of these
+p | Which one is the quickest to prepare?
+c | which cooks fastest
+h | inme se sabse jaldi kaunsi banti hai?
+p | Which of them needs the least cooking time?
+p | Which of those spends the least time on the stove? | {"name":"look","args":{"at":["table"],"sort":"least cooking"}}
+c | least cooking time?
+h | in mein se kis ko banane mein sabse kam time lagta hai?
+p | Which one is cooked the fastest?
+p | For which of these does the kitchen need the least time to cook?
+h | inme se sabse jaldi kaunsi pakti hai
+# Opening hours, with
+p | I'll be hungry at 1 am, what is available then?
+c | food at 1am
+h | raat 1 baje kya order kar sakte hain?
+p | What's available at one in the morning?
+p | I work late, what can I still order at one in the morning?
+c | 1 am food?
+h | raat ko 1 baje kya milega?
+p | What could I order at 1 am?
+p | We'll be up late, so what's available at 1 am?
+h | raat 1 baje khane ko kya milega
+# Opening hours, which of these
+p | Who delivers at 1 am?
+c | kitchens open at 1am?
+h | raat 1 baje kaun kaun se kitchen khule rehte hain?
+p | Which restaurants can I order from at 1 am?
+p | Which places are open at one in the morning?
+c | who is open at 1am
+h | 1 baje raat ko kaunse kitchen khule honge?
+p | List the kitchens that are open at 1 am.
+p | Can you tell me which kitchens still work at 1 am?
+h | raat 1 baje kaun se restaurant khule hote hain
+# Opening hours, does this
+p | Can I order from Masala Kitchen 17 right now?
+c | is masala kitchen 17 open
+h | Masala Kitchen 17 abhi khula hai?
+p | Is Masala Kitchen 17 taking orders at the moment?
+p | Has Masala Kitchen 17 closed for today? | {"name":"look","args":{"at":["Masala Kitchen 17"],"about":["hours"]}}
+c | masala kitchen 17 open now or closed
+h | kya Masala Kitchen 17 abhi open hai?
+p | Do you know if Masala Kitchen 17 is open at this hour?
+p | Can I still order from Masala Kitchen 17, or are they closed?
+h | Masala Kitchen 17 band hai kya abhi?
+# Opening hours, and/or
+p | Can I get biryani at midnight?
+c | biryani at 12am
+h | raat 12 baje biryani milegi?
+p | Biryani, but it has to be available at midnight.
+p | We're having a party at midnight, who could bring biryani then? | {"name":"find","args":{"with":["biryani"],"open_at":"00:00"}}
+c | midnight biryani
+h | raat ke 12 baje biryani chahiye
+p | I'd like biryani from a place that's open at midnight.
+p | Biryani at midnight, who makes that?
+h | aadhi raat ko biryani milegi?
+# Portion size, with
+p | Show me large portions.
+c | large size
+h | bada portion chahiye
+p | What comes in a large portion?
+p | I'm really hungry, so a large portion please.
+c | big portions
+h | bade size mein kuch dikhao
+p | Anything that comes in large.
+p | We want it big, so large portions only.
+h | large size wala khana dikhao
+# Portion size, without
+p | Please leave out the combos.
+c | without combos
+h | combo mat dikhao
+p | I don't want a combo.
+p | I'd rather not have the combos.
+c | minus the combos
+h | combo wale hata do
+p | The same without any combo, please.
+p | The combos don't interest me, leave them out.
+h | combo nahi chahiye mujhe
+# Portion size, which of these
+p | Which ones come in a large size?
+c | any large ones here
+p | Are any of these large portions?
+p | Do any of these come in large?
+c | whch r large
+h | in mein bada size kis kis ka hai?
+p | Which of those are the large ones?
+p | Which of them can I get in large?
+c | any larges?
+# Portion size, does this
+p | Is the first dish part of a combo?
+c | is 1 a combo
+h | pehla wala combo hai kya?
+p | Do I get a combo with the first one?
+p | Does the first one come as a combo?
+c | first one combo?
+h | pehli wali combo mein hai?
+p | I'd like to know if the first is a combo.
+p | Is a combo what I'd get with the first one?
+c | #1 is a combo?
+# Portion size, and/or
+p | Show me special or large portions.
+c | large/special
+h | large ya special size mein kuch
+p | I'd like a large portion or a special one.
+p | I want a big one, large or special.
+c | special or large
+h | special ho ya large, dono theek hai
+p | Give me something in large or in special size.
+p | Large would be nice, special is fine too.
+h | ya toh large ya special
+# Portion size, a follow-up
+p | Do you have it in large?
+c | large size pls
+h | large mein hai kya?
+p | I'd prefer a large portion.
+p | Is there a large one too?
+c | bigger portion?
+h | bade portion mein milega?
+p | Could I have that in a large size? | {"name":"find","args":{"with":["paneer","large"]}}
+p | Do you do that in a bigger size, like large?
+c | same but large
+# Portion size, more than
+p | We are three, and everyone wants a dosa.
+c | 3 dosas
+h | teen log hain, sabko dosa chahiye
+p | Three dosas, please.
+p | There are three of us and we'd each like a dosa.
+c | dosa x3
+h | 3 dosa chahiye
+p | I need dosa for three.
+p | I'd like dosa, three portions of it.
+h | teen dosa mangwane hain
+# The bill, with
+p | What have I ordered so far?
+c | whats in my order
+h | mere cart mein kya hai?
+p | Can you show me my basket?
+p | Remind me what I have in my basket.
+c | my cart?
+h | abhi tak mere order mein kya kya hai?
+p | Which dishes are on my order?
+p | Let me see my order before I go on.
+h | mere order mein kya hai dikhao
+# The bill, without
+p | Are there any nuts in my order?
+c | my order nut free?
+p | Does anything I've added contain nuts?
+p | My son is allergic to nuts, does my order have any?
+c | nuts in my cart?
+h | mere order mein koi nut toh nahi?
+p | Is my basket safe for someone who avoids nuts? | {"name":"look","args":{"at":["bill"],"about":["label"],"with":["nuts"]}}
+p | Could anything on my order contain nuts?
+h | order mein nuts hai kya
+# The bill, less than
+p | I want one fewer.
+c | 1 less
+p | Please take one away.
+p | That's one too many, please take one off.
+c | minus one
+h | ek kam kar do
+p | Reduce the number by one, please.
+p | One is enough after all, take the other one off.
+h | ek nikaal do
+# The bill, more than
+p | I'd like one more of that.
+c | 1 more
+h | ek aur chahiye
+p | Can I have another one?
+p | We have one more guest, so add another of the same.
+c | +1 of that
+h | ek aur daal do
+p | I'd like to have one extra.
+p | I'll need one more of those, please.
+c | make it 1 more
+# The bill, does this
+p | Is there any dairy in what I ordered?
+c | dairy in my order?
+h | mere order mein doodh wali koi cheez hai?
+p | Does my basket contain dairy?
+p | My guest can't have milk, does my order contain any?
+c | any milk in my order
+h | mere cart mein dairy wala kuch hai kya?
+p | Please check my order for dairy.
+p | I can't digest milk, is there any in my order?
+c | dairy in order?
+# The bill, compare
+p | What would two of them cost?
+c | price if i take 2
+h | do loon toh kitna hoga?
+p | How much would it come to if I ordered twice as much?
+p | And if I took two of those, what would I pay?
+c | total for 2?
+h | agar main do lun toh kitne ka hoga?
+p | What's the total if I double it?
+p | How much would it come to with two of them?
+h | do ka total kitna hoga
+# The bill, a follow-up
+p | I'll go for the second one.
+c | add 2nd
+h | doosra wala add kar do
+p | Please put the second dish on my order.
+p | The second one sounds great, I'll take it.
+c | 2nd one pls
+h | mujhe doosra wala de do
+p | I've decided on the second dish, please add it.
+p | Alright, the second one it is.
+h | doosri wali order mein daalo
+# The bill, changing their mind
+p | Actually, I don't want it any more.
+c | remove it
+h | yeh hata do
+p | Please remove that from my order.
+p | I changed my mind, please take it out.
+c | del it
+h | rehne do, isko hata do
+p | Drop it from my order, please.
+p | I don't need that one any more.
+h | nahi chahiye ab, nikaal do
+# Orders, does this
+p | Is my order here yet?
+c | order here yet?
+h | mera khana aa gaya kya?
+p | Did my food arrive?
+p | I'm still waiting, has it been delivered?
+c | food here?
+h | mera order pahunch gaya?
+p | Has the food that I ordered arrived yet?
+p | Is my food already here?
+h | khana aa gaya kya?
+# Orders, the most or least
+p | How long until my food gets here?
+c | eta on my order?
+p | What time will my delivery arrive?
+p | I'm getting hungry, when does my order come?
+c | how long for my order
+h | khana kab tak aa jayega?
+p | How many more minutes until my order is here?
+p | When can I expect my food?
+h | mera khana kitni der mein pahunchega
+# Orders, changing their mind
+p | I want to cancel my order, please.
+c | cancel it
+p | Please call off my order.
+p | Something came up, please cancel what I ordered.
+c | cancel order pls
+h | order cancel karna hai mujhe
+p | I no longer need my order, please cancel it.
+p | I made a mistake, please cancel that order.
+h | mera order cancel kar dijiye

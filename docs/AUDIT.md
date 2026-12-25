@@ -21,7 +21,7 @@ This is the log of the audit that began on 24 December 2026. It lists every bug 
 
 "Before" is the version of 24 December, before the audit (`2fd37a7`).
 
-The log below has 223 bugs: 12 of level 1, 187 of level 2 and 24 of level 3. All of them are fixed. Entries 80 to 118 come from the runs with the real model, from tests with a model that makes mistakes, and from typing every part of every dish's name.
+The log below has 256 bugs: 25 of level 1, 205 of level 2 and 26 of level 3. All of them are fixed. Entries 80 to 145 come from the runs with the real model, from tests with a model that makes mistakes, and from typing every part of every dish's name. Entry 119 is a bug that the work of 25 December brought in itself.
 
 ### What is left
 
@@ -864,15 +864,210 @@ The dishes were right in all of these, so the tests of the 327 requests had pass
 - **Cause:** only "kam mirch" was known, and not the other way round.
 - **Fix:** both say the same, unless a number follows, as in "mirch kam se kam 3" ([spelling.ts](../src/genie/spelling.ts), `less`).
 
+### 119. "I can't spend more than 250 rupees" showed only dishes above ₹250 (level 1)
+- **Did:** asked for that, for "paneer, but I won't pay more than 250", or said "I can't wait more than 30 minutes".
+- **Saw:** Idli Sambar for ₹286 and Chilli Paneer for ₹341, although the model had understood it. Whoever couldn't wait got dishes that take longer.
+- **Should see:** dishes up to ₹250, and dishes that are here within 30 minutes.
+- **Cause:** the words are held against the model's search since 25 December. "More than" was read, and the "can't" before it wasn't.
+- **Fix:** a no turns a comparison around when it belongs to it, and only then: "no spice under 200" still wants to stay below ₹200 ([measure.ts](../src/genie/measure.ts), `turned`). 488 ways to name a limit and 91 sentences with a no are in the tests ([ways.txt](../test/ways.txt)).
+
+### 120. "Remove one of them" took all three portions off (level 1)
+- **Did:** had three portions on the order and said "remove one of them", "ek hata do" or "remove two".
+- **Saw:** "I've taken Gulab Jamun off your order. It's empty now."
+- **Should see:** "That's 2 Gulab Jamun now."
+- **Cause:** taking off meant the whole line, whatever number they said.
+- **Fix:** a number smaller than what is there leaves the rest. "Remove both" takes two dishes, and "take one off" asks which one when there are two ([controller.ts](../src/genie/controller.ts), `change`).
+
+### 121. "Spicy wala nahi chahiye" took the other dish off (level 1)
+- **Did:** had Kadai Paneer and Jeera Rice on the order, and said this.
+- **Saw:** the Jeera Rice was gone, and the spicy one was still there. In English, Genie asked which one.
+- **Should see:** the Kadai Paneer goes.
+- **Cause:** the "nahi" was read as a no to the spice, so Genie looked for the dish that isn't spicy.
+- **Fix:** the words for taking off are set aside before Genie looks for the dish ([change.ts](../src/genie/change.ts), `which`). When none of the dishes is like that, Genie says so and takes nothing off.
+
+### 122. "I do not want you to take it off" could take it off (level 1)
+- **Did:** said this, "I don't want to remove it" or "you shouldn't remove it", with a model that took it for a wish to remove.
+- **Saw:** the dish was gone. No real model has done this yet.
+- **Should see:** the dish stays.
+- **Cause:** "I don't want" counts as a wish to take off, and nobody looked at what they don't want.
+- **Fix:** what is left of the sentence decides ([change.ts](../src/genie/change.ts), `asksFor`).
+
+### 123. The words of a limit could change an order (level 1)
+- **Did:** had two portions on the order and asked for "4 or more stars", or said "I'd like the same but sooner" or "remove the spicy ones from the list", with a model that took it for a change.
+- **Saw:** six portions, another dish on the order, or an empty order. No real model has done this yet.
+- **Should see:** a search, or a question.
+- **Cause:** "more", "less", "kam", "zyada", "aur", "want", "like" and "get" counted as words for a change, whatever they belonged to. Of 1,607 sentences that ask for no change, 306 readings would have let a wrong model make one.
+- **Fix:** these words count only when no limit, taste, order or kitchen claims them ([change.ts](../src/genie/change.ts), `described` and `takesOne`). 53 readings are left, such as "3 dosa chahiye", which can mean both. A test keeps it there, and another one checks that 231 real wishes for a change still get through ([asked-for.test.ts](../test/asked-for.test.ts)).
+
+### 124. "How much do these cost?" doubled every price (level 1)
+- **Did:** asked for the prices of the dishes on the table.
+- **Saw:** "Gulab Jamun: ₹302." It costs ₹151.
+- **Should see:** the price of one portion.
+- **Cause:** "do" is two in Hindi.
+- **Fix:** "do" is a number only in a Hinglish sentence, and never behind "how much" or "what" ([change.ts](../src/genie/change.ts), `countsIn`).
+
+### 125. "Which of these have no rice and no dairy?" said that none has dairy (level 1)
+- **Did:** asked this about a table with dairy dishes on it.
+- **Saw:** "None of these has dairy on its label."
+- **Should see:** "Veg Manchurian isn't a rice dish and has no dairy on the label. The others don't fit."
+- **Cause:** "none has both" was put into the words for one of them.
+- **Fix:** two noes are answered as two noes, and "no meat, fish or egg" as vegetarian ([look.ts](../src/genie/look.ts), `answer`).
+
+### 126. The "non" in "non dairy" was lost (level 1)
+- **Did:** asked for a "non dairy dessert".
+- **Saw:** the right desserts as long as the model was right. A model that missed the "non" could show Gulab Jamun and Rasmalai, and without a model there was only "Something went wrong".
+- **Should see:** desserts without dairy, and dairy left out from then on.
+- **Cause:** only "no" and "without" said no to an allergen. "Non", "zero" and "less", as in "egg less cake", didn't.
+- **Fix:** they do now ([heard.ts](../src/genie/heard.ts)). "Non veg" is still what it was.
+
+### 127. "I don't want the one with dairy" kept that dish (level 2)
+- **Did:** had a dish with dairy on the order and said this. Somebody else said "I'm allergic to dairy and nuts".
+- **Saw:** "I'll leave that out in this chat.", with the dish still there and not a word about it. The other one read that the order has "a dish with dairy, peanut and tree nut", and it has only dairy.
+- **Should see:** the dish goes. The other one hears about dairy only. Checkout refused both orders, before and after.
+- **Cause:** every no to an allergen was a limit from now on, and the warning named everything they avoid.
+- **Fix:** "the one with dairy" means the dish on the order, unless they can't eat it. The warning names what is on the label ([controller.ts](../src/genie/controller.ts), `takeOffFirst`).
+
+### 128. A yes to another dish forgot the limits (level 2)
+- **Did:** asked for "biryani under 200", and said yes to Egg Fried Rice instead.
+- **Saw:** Egg Fried Rice for ₹228, ₹277 and ₹343.
+- **Should see:** the one for ₹184 first, and the limit still in place.
+- **Cause:** the yes started a new search with nothing but the name in it.
+- **Fix:** price, time, diet, hour, kitchen and number of portions stay ([wants.ts](../src/wants.ts), `limitsOf`).
+
+### 129. Whoever wanted no spice was offered the hottest dish (level 2)
+- **Did:** asked for "paneer with no spice", or for "dishes without any spice".
+- **Saw:** "No open kitchen in Pune has not spicy at all paneer right now. Would you like Chilli Paneer instead?" The other one got dishes of spice level 2.
+- **Should see:** "The mildest paneer that's open now has spice level 1 out of 5, and you asked for no spice. Would you like Paneer Butter Masala?"
+- **Cause:** a taste was no number, so nobody looked for the nearest one. And only the words "no spice" meant none.
+- **Fix:** Genie names the mildest dish and how hot it is ([browse.ts](../src/browse.ts), `shortOf`, and [nearly.ts](../src/nearly.ts)). "Without any spice", "zero spice", "not spicy at all" and "mirch bilkul nahi" mean none, and "not too much spice" means mild.
+
+### 130. Only a few ways of saying yes and no were known (level 2)
+- **Did:** said "nothing but veg", "I can't live without paneer" or "hide everything that isn't vegetarian".
+- **Saw:** "Should it be without veg, or doesn't that matter?", "Did you mean without paneer or paneer?"
+- **Should see:** vegetarian dishes, and paneer.
+- **Cause:** a no was one of a few words next to the food.
+- **Fix:** about 500 ways to say yes or no to a food are read as what they mean ([heard.ts](../src/genie/heard.ts), `ways`), and all of them are in the tests ([ways.txt](../test/ways.txt)).
+
+### 131. "Chaat Point 23 hata do" showed only that kitchen (level 2)
+- **Did:** sent a kitchen away, or said "It doesn't have to be from Masala Kitchen 17".
+- **Saw:** only dishes from Chaat Point 23. The other one still had only Masala Kitchen 17.
+- **Should see:** every other kitchen, and every kitchen.
+- **Cause:** a kitchen's name was a wish for it, unless one of a few words stood before it.
+- **Fix:** what comes after the name counts as well, and "doesn't have to" lifts it ([heard.ts](../src/genie/heard.ts), `kitchenWishes`).
+
+### 132. "Can I have the second one?" got its label read out (level 2)
+- **Did:** asked for a dish that way.
+- **Saw:** "Chilli Paneer has dairy and soy on its label. What do you avoid?"
+- **Should see:** the dish on the order. "Can I eat the second one?" still gets the label.
+- **Cause:** "can I have" was a question about allergies.
+- **Fix:** with a dish in it and nothing else, it takes that dish ([exact.ts](../src/genie/exact.ts), `sureOf`).
+
+### 133. "Does the second one cost 200?" was answered for 200 portions (level 2)
+- **Did:** asked this, "Is the first one well rated?" or "pehle aur doosre ke allergens batao".
+- **Saw:** "200 portions of Chilli Paneer cost ₹68,200." "No.", for a dish rated 4.6. And only the label of the second dish.
+- **Should see:** its price, its rating, and both labels.
+- **Cause:** a number was a number of portions, "well rated" meant the best rated, and "aur" was "more".
+- **Fix:** a price is a price, a question about one dish names its number, and both places count ([change.ts](../src/genie/change.ts), [read.ts](../src/genie/read.ts), `listOf`).
+
+### 134. One of two numbers got lost (level 2)
+- **Did:** asked for "rating kam se kam 4 ho aur daam 200 se kam", "budget 150-250" or "at least spice level 4".
+- **Saw:** the price or the budget was gone. The hot dishes came "least spicy first".
+- **Should see:** both limits, and no order that nobody asked for.
+- **Cause:** a number took the unit of the word next to it, and "least" was an order wherever it stood.
+- **Fix:** units reach as far as their part of the sentence, a range has two ends, and "at least" is a limit ([measure.ts](../src/genie/measure.ts), [heard.ts](../src/genie/heard.ts), `setsLimit`).
+
+### 135. "Aadhi raat ko biryani" became kadhi biryani (level 2)
+- **Did:** wrote Hindi words, or chat words such as "portns", "xtra", "wbt" and "k andar".
+- **Saw:** "Aapka matlab kadhi biryani ya biryani?", and "You also said “portions please”. I haven't done that yet."
+- **Should see:** what is there at midnight, and large portions.
+- **Cause:** a word that Genie didn't know was put right to the nearest word that it did.
+- **Fix:** about 60 Hindi words and 50 short forms are known, and a word that only lacks letters gets them back ([real-words.ts](../src/genie/real-words.ts), [spelling.ts](../src/genie/spelling.ts)).
+
+### 136. "3 dosas pls" and "Earliest opening please" were missed (level 2)
+- **Did:** the first with a model that put a dosa on the order, the second with one that sorted by arrival.
+- **Saw:** "Is 3 the number of portions?", and the quickest dishes.
+- **Should see:** three portions of each dosa, and when the first kitchen opens.
+- **Cause:** the number was only believed when the model had it as well, and "earliest" was always about the food.
+- **Fix:** the words settle both ([finding.ts](../src/genie/finding.ts), [check.ts](../src/genie/check.ts), `asksHours`).
+
+### 137. "How long for my order" told the price (level 2)
+- **Did:** asked that after ordering.
+- **Saw:** "Your order from Chaat Point 23 was ₹151: Gulab Jamun."
+- **Should see:** "It should arrive around 7:59 pm."
+- **Cause:** "how long" was known, and "how long for" wasn't.
+- **Fix:** every way to ask for the time of an order goes to its time ([look.ts](../src/genie/look.ts), `aboutOrders`).
+
+### 138. "What does Masala Kitchen 17 have on its menu?" got a question back (level 2)
+- **Did:** asked that.
+- **Saw:** "Which kitchen do you mean? You can say its name."
+- **Should see:** its dishes.
+- **Cause:** "its" pointed at a kitchen, and the name in the same sentence didn't count.
+- **Fix:** a kitchen they name is the one they mean ([exact.ts](../src/genie/exact.ts), `kitchenOnly`).
+
+### 139. "Take the second one off" could take another dish off (level 1)
+- **Did:** had Kadai Paneer, Dal Makhani and Butter Chicken on the order, in this order, and said "take the second one off my order".
+- **Saw:** often another dish gone than the Dal Makhani.
+- **Should see:** the second dish on their order gone.
+- **Cause:** the page shows the dishes in the order in which they were added. Genie read them in the order of their random IDs.
+- **Fix:** a new line gets an ID that comes after the ones that are there, so there is only one order for everybody ([cart.ts](../src/cart.ts), `nextLineId`).
+
+### 140. "Do not include any dairy" left dairy in (level 1)
+- **Did:** said "do not include any dairy", "can you leave out dairy?" or "is it possible to avoid dairy?".
+- **Saw:** "Kadai Paneer has dairy on its label", and dairy in the next dishes as well. Of 1,014 such sentences, 634 set no limit.
+- **Should see:** no dairy from then on.
+- **Cause:** "do", "can" and "is it" at the start made it a question about a label, and a question sets no limit.
+- **Fix:** what Genie is told to do is no question, unless it is something that it can only say: "can you tell me if it has dairy?" ([read.ts](../src/genie/read.ts), `ordering` and `wishing`).
+
+### 141. "The first one" after "Which one do you mean?" added another dish (level 1)
+- **Did:** said "take one off" with two dishes on the order. Genie asked "Which one do you mean: Kadai Paneer or Jeera Rice?", and they said "the first one".
+- **Saw:** the first dish of the table on the order as well. "The paneer one" and "both" started a search, and "neither" got no answer.
+- **Should see:** the Kadai Paneer gone.
+- **Cause:** Genie didn't remember what it had asked about.
+- **Fix:** the change waits, and the answer finishes it: a place, a name, "the cheaper one", "both", "neither". Each dish has a button as well ([controller.ts](../src/genie/controller.ts), `finish`).
+
+### 142. "Let's do the second one" put two portions on the order (level 1)
+- **Did:** said that about a dish on the table.
+- **Saw:** two portions of it.
+- **Should see:** one.
+- **Cause:** "do" is two in Hindi.
+- **Fix:** the "do" of "let's do", "I'll do" and "can we do" is no number. "Do plate" is still two ([read.ts](../src/genie/read.ts), `withoutHelp`).
+
+### 143. "Remove everything except the rice" took the rice (level 1)
+- **Did:** said that with two dishes on the order, or "keep only the rice", or "bas rice rakho, baaki hata do".
+- **Saw:** an empty order, or the rice gone and the other dish still there, depending on what the model made of it.
+- **Should see:** only the rice on the order.
+- **Cause:** the code looked for "remove" and for the dish that was named, and didn't see the "except".
+- **Fix:** the words say what stays, and everything else goes. Nothing goes while that isn't clear ([change.ts](../src/genie/change.ts), `staying`).
+
+### 144. "3" was no answer to "How many would you like?" (level 2)
+- **Did:** said "change the quantity of the rice", and "3" to Genie's question.
+- **Saw:** nothing useful. "Make it two" got "Your order is empty" after "add 2 or 3 of the first one".
+- **Should see:** three portions.
+- **Cause:** the same as in entry 141.
+- **Fix:** the change waits for its number ([controller.ts](../src/genie/controller.ts), `finish`).
+
+### 145. "Make both of them three" got "How many would you like?" (level 2)
+- **Did:** said that with two dishes on the order. "One more of each" got "Which one do you mean?".
+- **Saw:** a question that they had answered already.
+- **Should see:** three portions of both.
+- **Cause:** "both" was counted as another number, and a change was always about one dish.
+- **Fix:** "both", "each" and "everything" are every dish on the order ([controller.ts](../src/genie/controller.ts), `everyOne`).
+
 ### Smaller ones
 
 | Did | Saw | Now | Level |
 | --- | --- | --- | :-: |
+| "Gluten hata do", with paneer on the table | "Gluten par koi rok nahi thi. Kya khana hai?" | The same dishes without gluten | 2 |
+| "Paneer rated 5 under ₹200" | "The best rated paneer that's open now has 4.5", though there is one with 4.9 above ₹200 | "The best rated paneer within your limits …" | 2 |
+| "Which of these have no meat, fish or egg?" | "No kitchen in Pune has fish, so I can't read its label." | The names of the vegetarian ones | 2 |
 | "Butter chicken for three, under ₹600" | Six open lids, and the words "3 portions of the cheapest butter chicken cost ₹684, and your limit is ₹600" | The lids count the portions as well: "₹84 over" | 2 |
 | Said yes to "Shall I look for something cheaper?" with food on the order | The same dishes again, and none of them could be added | Only dishes for what is left of the limit: "You have ₹214 left for it." If there are none, Genie says so | 2 |
 | "Make it 3" was too expensive, then yes to "something cheaper" | Three portions of the new dish next to the old one | The new dish takes its place | 2 |
 | "Is the second one the cheapest?" when three dishes cost ₹228 | "Yes, Butter Chicken is the cheapest of these, ₹228." | "Yes. Aloo Paratha, Butter Chicken and Jeera Rice are equally the cheapest, ₹228 each." | 2 |
 | Asked "really?" or "sure?" after a question about a label | "Yes, I have just checked again. Here's what fits." | The same question answered again, about the same dish | 2 |
+| "Pehla wala do plate" with nothing on the order yet | "Aapka order khaali hai. Kya khana hai?" | Two portions of the first dish on the table | 2 |
+| "Dairy dijiye", "main dosa khaunga" | An answer in English | Hinglish | 3 |
+| Added two portions | "2 Kadai Paneer (Special) is on your order." | "2 Kadai Paneer (Special) are on your order." | 3 |
 | Said "the first one" after "Which one do you mean: Butter Chicken, Butter Chicken (Large) or …?" | The first dish on the table took its own place on the order | The first one that Genie has named | 2 |
 | Picked a dish for a swap that was on the order already | "Something went wrong, and I haven't done that." | "Jeera Rice is on your order already. Which other dish would you like?" | 2 |
 | "Butter chicken hata kar kuch sasta do" | The butter chicken was gone, and nothing else happened | A swap: the cheapest dishes, and the pick takes its place | 2 |

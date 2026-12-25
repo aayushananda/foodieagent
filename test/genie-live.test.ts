@@ -165,7 +165,7 @@ test('empty searches identify the tight limits and offer a verified meal without
     ['Show meals below ₹220', "The cheapest dish without peanut that's open now costs ₹240, and you want to pay less than ₹220.", 240, undefined],
     ['Something within 20 minutes', "The quickest dish that's open now takes 24 minutes, and your limit is 20.", 500, 25],
     ['Find a meal under ₹150 in 12 min', 'The closest match is Kadai Paneer, but it costs ₹90 more than your limit and takes 12 minutes longer than your limit.', 149.99, 12],
-    ['I want something mild', 'No open kitchen in Bengaluru has anything mild right now. Would you like Masala Dosa instead?', 500, undefined],
+    ['I want something mild', "The mildest dish that's open now has spice level 3 out of 5, and you asked for something mild. Would you like Kadai Paneer?", 500, undefined],
     ['Find a mild meal under ₹200 in 15 minutes', 'No open kitchen in Bengaluru has anything mild right now.', 199.99, 15],
     ['₹200 ke andar 15 minute mein kam teekha khana dikhao', 'Bengaluru mein abhi kisi khule kitchen mein kuch mild nahi hai.', 200, 15],
   ] as const) {

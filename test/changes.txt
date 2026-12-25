@@ -1,0 +1,239 @@
+# add
+add the paneer one
+add 2 dosas
+put a dosa on my order
+I want the paneer
+I'd like a dosa please
+get me two idlis
+let's go with the first one
+I'll go for the second
+we want the biryani
+can we have the first one
+could you add the third one
+give us two of the second
+order me a dosa
+I would like to order the first one
+I'd like to have the second one
+I want to order the butter chicken
+lemme get the first one
+the first one looks good, add it
+ok add that
+yeah add it
+yes add the first one
+fine, the second one please add
+put the cheapest one on my bill
+add the quickest one
+add one of each
+add the first and the second
+I want both of them
+both please, add them
+pehla wala add karo
+doosra wala chahiye
+ek dosa add kar do
+do dosa daal do
+mujhe pehla wala chahiye
+yeh wala de do
+isko order mein daalo
+paneer wala mangwa do
+ek plate biryani dena
+pehla wala order kar do
+woh second wala lena hai
+sabse sasta wala add karo
+I choose the second one
+I pick the first
+select the second one
+I'll try the second one
+take the first one
+I think I'll have the first one
+I'd love the second one
+hook me up with the first one
+I am going with the second one
+add the spicy one
+add the veg one
+I want the spicy one
+I'll take the veg one
+give me the large one
+I want the one with paneer
+I'll have the one from Chaat Point 23
+add the one under 200
+I want the first one, thanks
+I'll take 2
+I'll take two of those
+gimme 3 of the first
+I need the first one
+add a dosa too
+add jeera rice as well
+also add the second one
+and the second one too please, add it
+I want to add the first one
+I want to get the first one
+please put in two of the first one
+I want to buy the first one
+throw in the second one
+include the third one
+can i get the first one please
+can I order the second one?
+may I have the first one
+I want that one but two of them
+I want the dosa and nothing else
+# more
+one more
+add another
+another one please
+two more
+add two more of those
+ek aur
+do aur daal do
+ek aur plate
+one extra
+increase it by one
+make that one more
+ek aur kar do
+ek aur add karo
+can I get one more
+I want one more of these
+one more gulab jamun
+ek aur gulab jamun
+another gulab jamun please
+plus one
++1
+badha do
+ek aur badhao
+thoda aur dena
+aur do daal do
+same again
+I need another one
+get another one
+give me one more
+let me have one more
+# less
+one less
+ek kam
+ek kam kar do
+make it one less
+remove one
+take one off
+reduce by 1
+ek hata do
+I want one less
+decrease it by one
+one fewer please
+kam karo ek
+drop one
+minus one
+ek ghata do
+take one out
+just one less
+# remove
+remove it
+take it off
+delete the dosa
+drop the paneer
+I don't want the dosa
+I don't want it
+dosa hata do
+isko hatao
+dosa nahi chahiye
+take the dosa off my order
+take out the second one
+get rid of the dosa
+remove the first one
+remove the paneer from my cart
+pehla wala hata do
+yeh nahi chahiye
+I don't need the rice
+lose the rice
+kick out the dosa
+no more dosa, remove it
+I've changed my mind about the dosa, take it off
+remove the spicy one
+remove the one with nuts
+take off the cheapest one
+hata do dosa ko
+dosa cancel kar do
+cancel the dosa
+scrap the dosa
+don't want the dosa anymore
+I don't want this
+mujhe yeh nahi chahiye
+nikal do isko
+please delete it
+I no longer want the dosa
+take the last one off
+remove both of them
+woh hata do
+remove 2 dosas
+# set
+make it two
+make it 3
+change it to 2
+I want two of them
+set it to four
+do kar do
+teen kar do
+quantity 2 kar do
+change the quantity to 3
+double it
+make that two
+I need three of those
+isko do kar do
+make the dosa two
+2 plates kar do
+update it to 5
+I want 4 instead
+teen plate chahiye
+make it a couple
+make it just one
+only one please, make it one
+# swap
+swap it for the second one
+replace the dosa with idli
+change the dosa to idli
+instead of dosa, give me idli
+dosa ki jagah idli do
+dosa hata kar idli daal do
+switch to the second one
+exchange it for the first one
+badal do isko idli se
+dosa badal ke idli kar do
+I want idli instead of dosa
+swap them
+replace it with something cheaper
+change it to the veg one
+swap the first one with the third
+can you swap it for the biryani
+the second one instead
+give me the second one instead
+# empty
+empty my cart
+clear everything
+remove everything
+sab hata do
+delete the whole order
+start over, clear my cart
+cart khali karo
+clear the cart
+remove all of it
+take everything off
+poora order hata do
+I don't want any of it
+clear my order
+remove all items
+sab kuch hata do
+empty the basket please
+# cancel
+cancel my order
+cancel it
+please cancel the last order
+order cancel kar do
+I want to cancel
+call it off
+stop my order
+mera order cancel karo
+cancel the order I just placed
+can you cancel my order
+cancel that please
+cancel the biryani order
+mujhe order cancel karna hai
+I don't want my order any more, cancel it
+abort the order

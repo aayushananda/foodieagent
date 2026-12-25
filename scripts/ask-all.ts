@@ -47,7 +47,7 @@ const no = /\b(?:no|not|none|nothing|isn't|aren't|doesn't|don't|won't|nahi|nahin
 const about = (words: string, d: Dish) => words.split(d.kind).slice(1).map(part => part.split(/(?<=[.;])\s+(?=[A-Z])|; /)[0]!);
 
 /** Everything that is wrong with an answer. An empty list is a right one. */
-export function wrong({ request: { box, plan }, answer, see }: Asked, person: Person, at: string): string[] {
+export function wrong({ request: { box, plan, say }, answer, see }: Asked, person: Person, at: string): string[] {
   const words = answer.says;
   // The plan has everything they said. So nothing is left over, and nothing is left to ask about it.
   const left = /You also said|Aapne yeh bhi kaha|\bIs [\d.]+ the (?:most|number)|What is it for\?|kis liye hai\?|limit hai\?|portions chahiye\?/.exec(words)?.[0];
@@ -65,7 +65,9 @@ export function wrong({ request: { box, plan }, answer, see }: Asked, person: Pe
   for (const d of others) if (all || (said(d, false) && !yes.some(other => other.kind === d.kind))) out.push(`${says(d)} doesn't fit, and the answer says it does`);
   if (yes.length && none) out.push('some of them fit, and the answer says none does');
   if (!yes.length && others.length && !no.test(words)) out.push('nothing fits, and the answer has no “no” in it');
-  for (const [d, value] of tells) if (!about(words, d).some(part => part.includes(value)) && !(words.includes(d.kind) && words.includes(value))) out.push(`${d.kind}: “${value}” is missing`);
+  for (const [d, value] of tells) if (!about(words, d).some(part => part.includes(value)) && !(words.includes(d.kind) && words.includes(value)) &&
+    // "What is the distance to the kitchen that makes the first one?" asks about the kitchen.
+    !(tells.length === 1 && /\b(?:kitchen|restaurant)\b/i.test(say) && words.includes(d.kitchen.name) && words.includes(value))) out.push(`${d.kind}: “${value}” is missing`);
   // "They are all the same" names none of them.
   const even = /^(?:They are all the same|Sab barabar)/.test(words) && best?.[0].length === see.table.length;
   if (best && !even && !(best[0].some(d => words.includes(d.kind)) && words.includes(best[1]))) out.push(`it should be ${best[0].map(says).join(' or ')} with “${best[1]}”`);

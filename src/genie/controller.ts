@@ -10,7 +10,7 @@ import { join, nowhere, short, tidy as round } from '../why.ts';
 import { capital, heat, superlative } from '../wording.ts';
 import { actionPolicy, approval, consents, unverified } from './actions.ts';
 import { sets } from './baskets.ts';
-import { asksFor, countsIn, sides, which, type Which } from './change.ts';
+import { asksFor, countsIn, otherSize, sides, which, type Which } from './change.ts';
 import { anyOfThese, asAsked, asTested, backed, doubts, minus, plus } from './check.ts';
 import { Gateway, type Progress, type Hooks } from './client.ts';
 import { certainly, noFood, onlyWishes, type Certain, type Sure } from './exact.ts';
@@ -689,6 +689,13 @@ export class Controller {
 
     const change = async (plan: Change, guess: boolean): Promise<string> => {
       next.choices = choices;
+      // Another size is another dish. They get to see it before anything lands on their order.
+      const size = guess && ['add', 'swap', 'set', 'more'].includes(plan.what) ? otherSize(text) : undefined;
+      if (size) {
+        const { open, focus } = near();
+        const dish = [...choices, ...cart.lines].find(row => row.dish_id === (open ?? focus)) ?? (!choices.length && cart.lines.length === 1 ? cart.lines[0] : undefined);
+        return finding({ do: 'find', search: { with: [...(dish ? [kindOf(dish.dish_name)] : []), size] }, free: [] }, true);
+      }
       // "Butter chicken hata kar kuch sasta do" takes nothing away without putting something in its place.
       // "One more jeera rice" is the first one, when the order is empty.
       const first = plan.what === 'more' && !cart.lines.length && termsIn(text).some(term => term.meaning?.is === 'name' && term.wants !== false);
@@ -701,7 +708,12 @@ export class Controller {
       if (!cart.lines.length && ['remove', 'set', 'more', 'less', 'empty'].includes(what) && (await placed()).map(publicOrder).some(active)) {
         return pick("That order is with the kitchen already, so I can't change it. What would you like in a new one?", 'Woh order kitchen ke paas hai, isliye badal nahi sakta. Naye order mein kya chahiye?');
       }
-      if (guess && !first && what !== 'review' && what !== 'order' && what !== 'allow' && !asksFor(text, what)) throw new Problem('NOT_A_CHANGE', 'They have not asked for this.');
+      if (guess && what !== 'review' && what !== 'order' && what !== 'allow' && !asksFor(text, what) && !(first && asksFor(text, 'more'))) {
+        // "Can I get that in large?" changes nothing on an empty order. It's a wish about what they are looking at.
+        const wishes = cart.lines.length ? [] : termsIn(text).filter(term => !term.sort && term.wants !== false && ['size', 'taste', 'mark'].includes(term.meaning?.is ?? ''));
+        if (wishes.length) return finding({ do: 'find', search: wishes.reduce((all, term) => plus(all, term), {} as SearchInput), free: [] }, true);
+        throw new Problem('NOT_A_CHANGE', 'They have not asked for this.');
+      }
       // A model can't multiply an order. The number has to be theirs.
       const wrongCount = guess && !exact && (said.length > 1 || (plan.count !== undefined && plan.count > 1 && !said.includes(plan.count)));
       const count = exact ? said[0] : plan.count ?? said[0];

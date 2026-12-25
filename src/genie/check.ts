@@ -19,7 +19,7 @@ export function inSearch(term: Term, search: SearchInput, parts: Requirement[] =
   if (term.sort) {
     const { by } = term.sort;
     const bounded = by === 'total_inr' ? search.max_price_inr !== undefined || search.under_inr !== undefined : by === 'eta_minutes' ? search.max_eta_minutes !== undefined : by === 'distance_km' ? !!ranges.eta_minutes : false;
-    return search.sort_by === by || (by === 'total_inr' && search.sort_by === 'price_band') || (by === 'dish_rating' && (search.sort_by === 'rating' || !!ranges.rating)) || !!ranges[by] || bounded ? true : null;
+    return inOrderOf(by, search.sort_by) || (by === 'dish_rating' && !!ranges.rating) || !!ranges[by] || bounded ? true : null;
   }
   const m = term.meaning!;
   const same = (word: string) => { const other = meaningOf(word); return meets(m, other); };
@@ -80,6 +80,8 @@ export type Doubt = {
   spare: number[];
 };
 /** What is left when a search is held against the words it was made from. */
+const isFirst = (said: string, text: string) => /^(?:most|least|best|top|worst|highest|lowest)\b|est$|^sabse /.test(said) || new RegExp(`\\bsabse (?:zyada |kam |jyada )?${said}\\b`, 'i').test(text);
+const inOrderOf = (by: Field, sort: SearchInput['sort_by']) => sort === by || (by === 'total_inr' && sort === 'price_band') || (by === 'dish_rating' && sort === 'rating');
 export function doubts(text: string, search: SearchInput, parts?: Requirement[], free: Find['free'] = []): Doubt {
   const missing: Term[] = [];
   const turned: Term[] = [];
@@ -88,7 +90,8 @@ export function doubts(text: string, search: SearchInput, parts?: Requirement[],
   for (const term of termsIn(text)) {
     if (lifted(term)) continue;
     const has = inSearch(term, search, parts);
-    if (has === null) missing.push(term);
+    // "The hottest" is the first in an order. Food that is spicy enough isn't that yet.
+    if (has === null || (has && term.sort && isFirst(term.said, text) && !inOrderOf(term.sort.by, search.sort_by))) missing.push(term);
     else if (term.wants !== null && has !== term.wants) turned.push(term);
   }
   const { ranges = {} } = search;
@@ -125,7 +128,8 @@ export function asTested(text: string, plan: Look): Look {
   });
   if (!missing.length) return plan;
   // Nobody spoke of its label.
-  const about = plan.about.filter(topic => topic !== 'label' || missing.some(term => term.meaning?.is === 'allergen') || /\b(?:label|ingredient|allergen|contain)/.test(plain));
+  // A yes or a no is enough, unless they want to know more.
+  const about = plan.about.filter(topic => (topic === 'label' ? missing.some(term => term.meaning?.is === 'allergen') || /\b(?:label|ingredient|allergen|contain)/.test(plain) : topic !== 'everything' || /\b(?:everything|details?|more|about|sab kuch|sab batao)\b/.test(plain)));
   return { ...plan, about, test: missing.reduce((all, term) => plus(all, term), plan.test ?? {}) };
 }
 

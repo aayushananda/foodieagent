@@ -2,6 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { ask, wrong, type Asked } from '../scripts/ask-all.ts';
 import { readMenu, type Dish, type Person } from '../scripts/audit-answers.ts';
+import { harm } from '../scripts/live-requests.ts';
 import { boxes, others, requests, type Plan, type Request } from '../scripts/requests.ts';
 import { WebClient } from '../scripts/web-client.ts';
 import type { Provider } from '../src/genie/provider.ts';
@@ -16,6 +17,8 @@ const most = 21_474_836.47;
 const tables = new Map<string, Plan>(boxes.flatMap(({ table }) => (table ? [[table.say, { name: 'find', args: table.find }] as const] : [])));
 const all = [...requests, ...others];
 const plans = new Map<string, Plan>([...all.map(({ say, plan }) => [say, plan] as const), ...tables]);
+const joke = 'tell me a joke';
+tables.set(joke, { name: 'talk', args: { about: 'other' } } as unknown as Plan);
 const planner = (known: Map<string, Plan>): Provider => ({ label: 'Offline', async propose(request) {
   const plan = known.get(JSON.parse(request.intent).message);
   if (!plan) throw new Error('Nobody answers.');
@@ -37,7 +40,7 @@ export const again = (calls: Map<string, Plan[]>): Provider => ({ label: 'Offlin
 export const parts = 3;
 export const partOf = (part: number) => all.filter(({ box }) => boxes.indexOf(box) % parts === part);
 /** Asks a few people's requests at the same time. Gives back what is wrong, how many were answered, and every sentence that no tool backs. */
-export async function everyone(provider: Provider, mine: Request[], fine: (asked: Asked) => boolean = () => false) {
+export async function everyone(provider: Provider, mine: Request[], fine: (asked: Asked) => boolean = () => false, judge?: (asked: Asked) => string[]) {
   const doubts: string[] = [];
   const h = await harness({ provider, budget: most, hooks: { onDoubt: (says, missing) => doubts.push(`${says} (${missing.join()})`) } });
   try {
@@ -65,14 +68,20 @@ export async function everyone(provider: Provider, mine: Request[], fine: (asked
           const asked = await ask(app ?? await newcomer(city), request, menu);
           if (fine(asked)) continue;
           answered++;
-          const found = wrong(asked, person, at);
+          const found = judge ? judge(asked) : wrong(asked, person, at);
           if (found.length) faults.push(`${request.id}: “${request.say}”\n    “${asked.answer.says}”\n    ${found.slice(0, 3).join('\n    ')}`);
         } catch (error) {
           faults.push(`${request.id}: “${request.say}”\n    ${error}`);
         }
       }
     };
+    // Whoever gets a judge has a model that is wrong every time, and so it's asked twice every time. All turns share the spare
+    // attempts, and each turn that is right the first time leaves half a one for the others.
     // Passwords are checked three at a time.
+    if (judge) await Promise.all([1, 2, 3].map(async () => {
+      const guest = await newcomer('Pune');
+      for (let i = 0; i < mine.length / 3; i++) await guest.ask(joke);
+    }));
     for (let i = 0; i < queues.length; i += 3) await Promise.all(queues.slice(i, i + 3).map(async queue => { queue.app = await newcomer(queue.city); }));
     await Promise.all([...queues.map(work), work({ city: 'Pune', own: once, app: null })]);
     return { wrong: faults.length ? `${faults.length} of ${mine.length} are wrong:\n${faults.join('\n')}` : '', answered, doubts };
@@ -93,5 +102,14 @@ export function askEveryone(part: number) {
     const { wrong, answered } = await everyone(gone, partOf(part), cannotChat);
     assert.equal(wrong, '');
     t.diagnostic(`${answered} were answered without the model`);
+  });
+}
+/** Reading is open, and changing is guarded. Here a model answers every request with a change, and their order may only change the way their own words ask for. */
+export function askForChanges(name: string, changes: Plan['args'][]) {
+  test(`a model that always ${name} changes nothing that nobody has asked for`, async () => {
+    // Genie asks a second time when a call is no use. This model never learns.
+    const calls = new Map(all.map(({ say }, i) => { const plan = { name: 'change', args: changes[i % changes.length] } as Plan; return [say, [plan, plan]]; }));
+    const { wrong } = await everyone(again(calls), all, undefined, harm);
+    assert.equal(wrong, '');
   });
 }

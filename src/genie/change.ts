@@ -2,7 +2,7 @@ import { plainWords } from '../names.ts';
 import { has, inOrder, type Facts, type Field } from '../wants.ts';
 import { termsIn, withoutKitchens } from './heard.ts';
 import type { Change } from './plan.ts';
-import { count, dishName, it, numberIn, pointedAt, tidy } from './read.ts';
+import { count, dishName, it, narrows, numberIn, pointedAt, tidy } from './read.ts';
 
 // Reading is open, and changing is guarded. A model may say what kind of change a message asks for, but the customer's own words
 // have to ask for it, say how many, and point at one dish. Whatever they leave open becomes a question, never a change.
@@ -20,6 +20,8 @@ const verbs: Record<Exclude<Change['what'], 'review' | 'order' | 'allow'>, RegEx
 const whole = /\b(?:all|everything|cart|basket|order|bill|whole|sab\w*|poora|pura|khaa?li|empty)\b/;
 /** Somebody who asks, hesitates or sets a condition hasn't told Genie to do anything. */
 const unsure = /[?？]|\b(?:if|unless|stop|wait|no|not|don'?t|do not|never|nahi|nahin|mat|agar|kya|maybe|shayad|price|cost|how much|allergies|restrictions?|limits?|approve|confirm|cancel)\b/;
+/** "I only want the North Indian ones" picks from the table. It takes one of these to put something on the order. */
+const surely = /\b(?:add|put|order|jod\w*|daal\w*|dalo|dal do|mangwa\w*|manga\w*)\b/;
 const polite = /^(?:(?:hey|hi|hello|ok(?:ay)?|please|genie)[, ]+)*(?:(?:can|could|would|will) you|can i (?:get|have|order))\s+(?:please |also |just |kindly )*(.+?)\s*\??$/;
 const picks = /^(?:(?:ok(?:ay)?|yes|haan)[, ]+)?(?:the )?(?:first|second|third|fourth|fifth|sixth|last|\d(?:st|nd|rd|th))(?: one| dish| option)?$/;
 
@@ -39,7 +41,7 @@ export function asksFor(raw: string, what: keyof typeof verbs): boolean {
     const left = text.replace(verbs[what], ' ');
     return verbs[what].test(text) && !unsure.test(left) && (what === 'remove' || whole.test(text));
   }
-  return (verbs[what].test(text) || (what === 'add' && picks.test(text))) && !unsure.test(text);
+  return (verbs[what].test(text) || (what === 'add' && picks.test(text))) && !unsure.test(text) && (!narrows.test(text) || surely.test(text));
 }
 
 const more: Record<string, number> = { couple: 2, pair: 2, both: 2, dono: 2, eleven: 11, twelve: 12, dozen: 12, fifteen: 15, twenty: 20 };
@@ -65,6 +67,14 @@ export function sides(raw: string): { out: string; wanted: string } | null {
   const [, out, wanted] = text.match(/\b(?:swap|replace|exchange|switch|change)\s+(?:out )?(?!(?:for|with|to)\b)(.+?)\s+(?:for|with|to)\s+(.+)$/) ?? text.match(/^(.+?)\s+(?:ki|ke) (?:jagah|badle)\s+(.+)$/) ?? text.match(/^(.+?)\s+(?:hata ?kar|hata ?ke|nikaa?l ?kar|nikaa?l ?ke)\s+(.+)$/) ?? [];
   return out && wanted ? { out, wanted } : null;
 }
+
+const size = '(?:regular|large|combo|special|bad[aei]|chh?ot[aei]|big|bigger|small|smaller)';
+const inSize = new RegExp(`\\b(?:in|as)(?: an?| the)? ${size}\\b|\\b${size}(?: size| portion| plate)? (?:mein|me|main)\\b|\\b(?:make|get|have|want|give me|kar do) (?:it|that|this|them)(?: an?| the)? ${size}\\b`);
+/** "Can I get that in large?" asks for another size of something, and names no dish. Whoever says this hasn't picked one yet. */
+export const otherSize = (raw: string): string | undefined => {
+  const terms = termsIn(raw);
+  return inSize.test(tidy(raw)) && !terms.some(term => term.meaning?.is === 'name') ? terms.find(term => term.meaning?.is === 'size')?.said : undefined;
+};
 
 type Row = Pick<Facts, 'dish_name' | 'allergens' | 'veg_type' | 'jain_friendly'> & { dish_id: string } & Partial<Record<Field, number>>;
 const seen = (row: Row): Facts => ({ restaurant_name: '', cuisine: '', ...row });

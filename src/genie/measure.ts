@@ -7,7 +7,7 @@ const premises = '(?:kitchens?|restaurants?|places?|outlets?)';
 const rated = '(?:rated|ratings?|stars?|reviews?)';
 const good = '(?:best|top|better|finest|highest|high|higher|well|good|great|nice|decent|worst|lowest|achh?[aei]|achh?i|badhiya|behtar\\w*)';
 /** "The best kitchen", "kitchens rated over 4.5", "4.5 rating wale kitchen", "which kitchen is better?" */
-const ofKitchen = new RegExp(`\\b(?:${good}|${rated})(?:[ -](?:${rated}|\\+|\\d(?:\\.\\d)?|wal[aei]|and up|or (?:more|higher|above)))* ${premises}\\b|\\b${premises} (?:(?:that|which|with|having|jo|jis\\w*|jin\\w*|ki|ka|ke|is|are|has|have|a|an|the|its|only|\\d(?:\\.\\d)?\\+?) )*(?:${good} )?${rated}\\b|` +
+const ofKitchen = new RegExp(`\\b(?:${good}|${rated})(?:[ -](?:${rated}|\\+|\\d(?:\\.\\d)?|wal[aei]|and up|or (?:more|higher|above)))* ${premises}\\b|\\b${premises} (?:(?:that|which|with|having|jo|jis\\w*|jin\\w*|ki|ka|ke|is|are|has|have|a|an|the|its|only|more|less|than|over|above|under|below|at|least|atleast|minimum|or|higher|se|zyada|upar|kam|\\d(?:\\.\\d)?\\+?) )*(?:${good} )?${rated}\\b|` +
   `\\b${premises}(?: (?:is|are|was|sabse|zyada|kaun ?s[aei]|one is|ones are))* ${good}(?=\\s*(?:$|[?.!,]|hai\\b|hain\\b|or\\b|ya\\b))`);
 const ofDish = new RegExp(`\\b(?:dish(?:es)?|food|meals?|items?|khana)(?: (?:that|which|is|are|with|a|the|jo|jiski|ki|ka))* (?:${good} )?(?:${good}|${rated})\\b|\\b(?:${good}|${rated})(?: (?:${rated}|wal[aei]))* (?:dish(?:es)?|food|meals?|items?|khana)\\b`);
 const cooks = /\b(?:cook(?:s|ed|ing)?|prep(?:s|ped|are[sd]?|aring|aration)?|made (?:in|within|under)|(?:quick|fast|easy|long|time|minutes?) to make|ban(?:t[aeiy]|n[aei]|aa?n[aei]|kar|k[ae]|e|eg[aei]| ?ja\w*)|pak(?:t[aei]|n[aei]|a?kar|e|eg[aei]| ?ja\w*)|tai?yy?a+r)\b/;

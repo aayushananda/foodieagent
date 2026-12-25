@@ -13,6 +13,8 @@ import type { About } from './plan.ts';
 
 /** "Spice Express 89" says nothing about spice, and "Chaat Point 23" nothing about chaat. */
 const apartFromKitchens = (raw: string) => kitchensIn(raw).reduce((left, name) => left.replace(name, ' , '), raw);
+/** "Only the North Indian ones" picks from what they were looking at, whatever food it names. */
+export const narrows = /\b(?:only|just|sirf|bas|keval)\b(?: [\w-]+){1,4} (?:ones|wal[aei]|waal[aei])\b|\bthe(?: [\w-]+){1,3} ones\b/;
 export const tidy = (raw: string) => raw.toLowerCase().normalize('NFKC').replace(/[’‘`´]/g, "'").replace(/[“”"]/g, '').replace(/\s+/g, ' ').trim();
 
 /** Words for allergens on a label, and for food that always counts as one of them. */

@@ -1,6 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { which } from '../src/genie/change.ts';
+import { certainly } from '../src/genie/exact.ts';
 import { kitchenWishes, termsIn } from '../src/genie/heard.ts';
 import { settledAlready, wholeOf } from '../src/genie/meant.ts';
 import type { Provider } from '../src/genie/provider.ts';
@@ -131,4 +132,56 @@ test('"costs less" is cheaper, and "costs less than 200" is a limit', () => {
   for (const text of ['Do you have anything that costs less?', 'something less expensive', 'at a lower price']) assert.deepEqual(sort(text), { by: 'total_inr', down: false }, text);
   assert.deepEqual(sort('is there anything that takes less time'), { by: 'eta_minutes', down: false });
   assert.equal(sort('does any of these cost less than 200'), undefined);
+});
+
+test('"I don\'t mind" lifts a limit, whatever it is about', () => {
+  const lifts = (text: string) => { const certain = certainly(text, {}, { affirmative: false, clear: false }); return certain?.by === 'sure' && certain.sure.does === 'widen' ? certain.sure : null; };
+  for (const [text, what] of [["I don't mind how spicy it is", 'taste'], ['mirch se koi farak nahi padta', 'taste'], ["I don't care how much it costs", 'price'], ['whatever it costs', 'price'], ['paise ki chinta nahi', 'price'],
+    ["I don't mind waiting", 'minutes'], ['no matter how long it takes', 'minutes']] as const) assert.equal(lifts(text)?.[what], true, text);
+  for (const text of ['how much does it cost?', 'how long does it take?', 'I do mind the price']) assert.equal(lifts(text), null, text);
+});
+
+test('a question about two dishes is no choice between two searches, and "sort them" is no question', async t => {
+  const { say } = await guided(t);
+  await say('paneer');
+  const compared = await say('Is the first one spicier than the second?', { name: 'ask', args: { one: { with: ['spicy'] }, two: { without: ['spicy'] } } });
+  assert.deepEqual([compared.table, compared.asks], [null, []]);
+  assert.match(compared.says, /spic/);
+  const sorted = await say('sort dem by rating pls', look({ at: ['table'], sort: 'most rating' }));
+  const ratings = sorted.table!.dishes.slice(0, 6).map(dish => dish.rating);
+  assert.deepEqual(ratings, ratings.toSorted((a, b) => b - a));
+  assert.ok(sorted.topic.with?.includes('paneer'));
+  // "Which of these is rated best?" stays a question.
+  assert.equal((await say('Which of these is rated best?', look({ at: ['table'], sort: 'most rating' }))).table, null);
+});
+
+test('a follow-up keeps what they were looking at, and one side of a limit gives way to the other', async t => {
+  const { say } = await guided(t);
+  await say('spicy paneer', find({ with: ['spicy', 'paneer'] }));
+  const milder = await say('itna teekha nahi, thoda halka', find({ with: ['spicy', 'paneer', 'mild'] }));
+  assert.ok(milder.table!.dishes.slice(0, 6).every(dish => dish.spice < 3 && /paneer/i.test(dish.name)), milder.says);
+  const cheaper = await say('Do you have anything that costs less?', find({ sort: 'least price' }));
+  assert.ok(cheaper.table!.dishes.slice(0, 6).every(dish => /paneer/i.test(dish.name)), cheaper.says);
+  // Another size is another dish, whatever change a model makes of it. Nothing lands on the order before they have seen it.
+  for (const call of [change('set', { dish: 'paneer', count: 1 }), change('add', { dish: 'S2', count: 1 }), change('add', { dish: 'S1' })]) {
+    const large = await say('Can I get that in large?', call);
+    assert.ok(large.table!.dishes.slice(0, 2).every(dish => /paneer.*\(Large\)/i.test(dish.name)), large.says);
+    assert.deepEqual(large.bill, []);
+  }
+  const sooner = await say('Is there one that comes sooner?', look({ at: ['table'], sort: 'least minutes' }));
+  const minutes = sooner.table!.dishes.slice(0, 6).map(dish => dish.minutes);
+  assert.deepEqual(minutes, minutes.toSorted((a, b) => a - b));
+  // A dish that isn't on the table is looked for.
+  const dosa = await say('aur dosa mein kya hai?', look({ at: ['table'], with: ['dosa'] }));
+  assert.ok(dosa.table!.dishes.slice(0, 6).every(dish => /dosa/i.test(dish.name)), dosa.says);
+});
+
+test('the hottest dish comes first, and "which restaurants are open" names restaurants', async t => {
+  const { say } = await guided(t);
+  const hot = await say('What is your hottest dish?', find({ with: ['spicy'] }));
+  assert.equal(hot.table!.dishes[0]!.spice, 5);
+  const open = await say('wich restaurants are open at 1 am', find({ open_at: '01:00' }));
+  assert.equal(open.table, null);
+  assert.match(open.says, /open/);
+  assert.ok((await say('what can I get at 1 am', find({ open_at: '01:00' }))).table);
 });

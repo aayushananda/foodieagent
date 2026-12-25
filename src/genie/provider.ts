@@ -27,7 +27,8 @@ export function groqPayload({ functions, intent, system }: Pick<ModelRequest, 'f
   return {
     model: models.groq, messages: [{ role: 'system', content: system }, { role: 'user', content: intent }],
     tools: functions.map(f => ({ type: 'function', function: f })), tool_choice: 'required',
-    parallel_tool_calls: false, max_completion_tokens: answerTokens, reasoning_effort: 'low',
+    // The same message gets the same answer every time.
+    parallel_tool_calls: false, max_completion_tokens: answerTokens, reasoning_effort: 'low', temperature: 0,
   };
 }
 export const estimateTokens = (json: string) => Math.ceil(Buffer.byteLength(json) / 4);

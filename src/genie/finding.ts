@@ -5,7 +5,7 @@ import { join } from '../why.ts';
 import { capital, heading, inOneLine, inside } from '../wording.ts';
 import { anyOfThese, doubts, exactly, minus, plus, theirKitchens, type Doubt } from './check.ts';
 import { anyKitchen, hourIn, kitchenWishes, minutesIn, priceIn, termsIn } from './heard.ts';
-import { tidy } from './read.ts';
+import { narrows, tidy } from './read.ts';
 import { numbers, type Find } from './plan.ts';
 import type { Choice, Kept, Option, Requirement } from './store.ts';
 
@@ -62,9 +62,7 @@ function groupsOf({ search, parts }: Pick<Asked, 'search' | 'parts'>): string[] 
   return heading(limits, parts ? { ...topic, parts } : topic).map(group => inOneLine([group]).replace(anyTaste, '').replace(/^Something\s*/, '').replace(/^no (?=\w)/, 'without ')).filter(Boolean);
 }
 /** Words that go on from the last search, words that may well start another one, and words that leave no doubt that they do. */
-const goesOn = /\b(?:cheaper|costlier|spicier|milder|quicker|faster|sooner|closer|nearer|better|same|still|ones?|it|them|these|those|wal[aei]|wahi|inme(?:in)?)\b|\bless (?:spicy|expensive|hot)\b|\bmore expensive\b|\baur (?:sast|teekh|tikh|jaldi|kam|spicy|halk)/;
-/** "Only the North Indian ones" picks from what they were looking at, whatever food it names. */
-const narrows = /\b(?:only|just|sirf|bas|keval)\b(?: [\w-]+){1,4} (?:ones|wal[aei]|waal[aei])\b|\bthe(?: [\w-]+){1,3} ones\b/;
+const goesOn = /\b(?:cheaper|costlier|spicier|milder|quicker|faster|sooner|closer|nearer|better|same|still|ones?|it|them|these|those|wal[aei]|wahi|inme(?:in)?)\b|\bless (?:spicy|expensive|hot|costly|money|time|spice|mirch)\b|\b(?:costs?|costing|takes?) less\b|\blower (?:price|priced)\b|\bmore expensive\b|\baur (?:sast|teekh|tikh|jaldi|kam|spicy|halk)/;
 const leavesIt = /\b(?:forget|instead|actually|new|start (?:over|again)|never ?mind|leave (?:it|that|this)|rehne do|ja+ne do|chh?odo|chh?od do)\b|\b(?:something|anything|kuch) (?:else|different|alag|aur(?! (?:sast|teekh|tikh|jaldi|kam|spicy|halk)))/;
 const startsNew = /\b(?:something|anything|everything|all|some|kuch|koi|sab|food|khana|khane|eat|dish(?:es)?|items?|options?|meals?|menu|things?|want|need|looking|craving|feel|mood|hungry|bhook|chahiye|have|got|sell|breakfast|lunch|dinner|snacks?|supper)\b/;
 /**

@@ -1,11 +1,11 @@
 import type { SearchInput } from '../contract.ts';
 import { plainWords } from '../names.ts';
-import { kitchensIn, isKitchen, present, sameKitchen, settled, sortOf, tighter, type Field, type Range, type Ranges, type Sort } from '../wants.ts';
+import { kitchensIn, isKitchen, meaningOf, present, sameKitchen, settled, sortOf, tighter, type Field, type Range, type Ranges, type Sort } from '../wants.ts';
 import { anyOfThese, doubts, plus, theirKitchens } from './check.ts';
 import { numbersIn, termsIn, withoutKitchens } from './heard.ts';
 import { measures, sideOf } from './measure.ts';
 import type { About, Find, Look, Plan } from './plan.ts';
-import { asks, mine, picksOne, tidy } from './read.ts';
+import { asks, mine, picksOne, placesIn, tidy } from './read.ts';
 import { mend } from './spelling.ts';
 import type { Requirement } from './store.ts';
 
@@ -63,6 +63,21 @@ function onTheirScale(text: string, search: SearchInput, last: SearchInput): Sea
   return withLimits(present({ ...search, sort_by }) as SearchInput, limits);
 }
 
+/** "Not so spicy" after "spicy" turns the spice around. A model may keep the old side next to the new one, and no dish is on both. */
+function withoutTheOther(search: SearchInput, last: SearchInput): SearchInput {
+  const [before, limits] = [limitsOf(last), limitsOf(search)];
+  let changed = false;
+  for (const [field, range] of Object.entries(limits) as [Field, Range][]) {
+    const [low, high] = [range.at_least ?? range.over, range.at_most ?? range.under];
+    if (low === undefined || high === undefined || low < high || (low === high && range.over === undefined && range.under === undefined)) continue;
+    const left = Object.fromEntries(Object.entries(range).filter(([end, value]) => before[field]?.[end as keyof Range] !== value));
+    if (!Object.keys(left).length || Object.keys(left).length === Object.keys(range).length) continue;
+    limits[field] = left;
+    changed = true;
+  }
+  return changed ? withLimits(search, limits) : search;
+}
+
 /** The part of a search that this message speaks about. A model also sends what they were looking at before. */
 function ofThisMessage(text: string, search: SearchInput, last: SearchInput): { test: SearchInput | null; sort: Sort | null } {
   const terms = termsIn(text);
@@ -79,13 +94,23 @@ function ofThisMessage(text: string, search: SearchInput, last: SearchInput): { 
 }
 
 const premises = /\b(?:kitchens?|restaurants?|places?|outlets?|who|where|kahan)\b/;
+/** "Which restaurants are open at 1 am?" asks for kitchens, and "food from a kitchen that is open at 1 am" for food. */
+const listsKitchens = /\b(?:which|what|any|all|list|kaun ?s[aei]|kaun kaun s[aei]|koi) (?:of the |other )?(?:kitchens?|restaurants?|places?|outlets?)\b/;
+/** "Sort them by rating" is no question. */
+const puts = /\b(?:sort|arrange|rank|order(?: them| these| those| it)? by|line them up)\b|\bfirst\s*(?:$|[.!,]|please|pls)/;
+/** "Is there one that comes sooner?" looks further than the dishes in front of them, and "which one comes first?" doesn't. */
+const beyond = /\b(?:any|anything|something|is there|are there|do you have|got|koi|kuch|aur)\b.*\b(?:cheaper|costs? less|less (?:expensive|spicy|time)|quicker|faster|sooner|earlier|milder|spicier|nearer|closer|(?:better|higher) rated|sast[aei]|jaldi)\b/;
+/** Words that point at the dishes on the table. */
+const pointing = /\b(?:these|those|them|they|ones?|here|table|inme(?:in)?|in ?mein|in (?:sab|dono|teeno)|yeh?|yahan|wal[aei]|which|kaun ?s[aei]|kis\w*)\b/;
 const atKitchens = (at: string[]) => at.some(label => /^(?:kitchens?|restaurants?)$/i.test(label));
 const isLabel = (label: string) => /^(?:[SBR]\d+|table|these|bill|cart|basket|orders?)$/i.test(label);
 /** What a question tests and compares, as a search. */
 export const asSearch = ({ test, sort, open_at }: Pick<Look, 'test' | 'sort' | 'open_at'>): SearchInput => present({ ...test, open_at, ...(sort && { sort_by: sort.by, sort_order: sort.down ? 'desc' : 'asc' }) }) as SearchInput;
 
 function meantBySearch(plan: Find, text: string, { last, dishes }: Around): Find | Look {
-  const search = onTheirScale(text, onTheirSide(text, plan.search), last);
+  const search = withoutTheOther(onTheirScale(text, onTheirSide(text, plan.search), last), last);
+  // A model looks for food that is there at 1 am, and they have asked who is open.
+  if (search.open_at && Object.keys(search).length === 1 && !plan.parts && listsKitchens.test(tidy(text))) return { do: 'look', at: ['kitchens'], about: ['hours'], test: null, sort: null, open_at: search.open_at, ...(plan.rest && { rest: plan.rest }) };
   // "Which of these are Chinese?" is about the dishes in front of them, and looks for no others.
   if (dishes && picksOne(text)) {
     const own = ofThisMessage(text, search, last);
@@ -94,7 +119,8 @@ function meantBySearch(plan: Find, text: string, { last, dishes }: Around): Find
   return { ...plan, search };
 }
 
-function meantByQuestion(plan: Look, text: string, { dishes, bill, orders }: Around): Find | Look {
+const namesFood = ({ with: all = [], with_any: any = [], cuisine }: SearchInput) => !!cuisine || [...all, ...any].some(word => !isKitchen(word) && ['name', 'cuisine'].includes(meaningOf(word).is));
+function meantByQuestion(plan: Look, text: string, { last, dishes, bill, orders }: Around): Find | Look {
   const plain = tidy(text);
   let { at, test, sort, about } = plan;
   if (test) test = onTheirScale(text, onTheirSide(text, test), {});
@@ -116,6 +142,11 @@ function meantByQuestion(plan: Look, text: string, { dishes, bill, orders }: Aro
   if (!at.length && about.includes('status') && orders) at = ['orders'];
   const asked: Look = { ...plan, at, about, test, sort };
   const wish = test || sort || plan.open_at;
+  const atTable = dishes > 0 && at.length > 0 && at.every(label => /^(?:table|these)$/i.test(label));
+  // "Sort them by rating" lays the same dishes in another order.
+  if (atTable && sort && !test && (puts.test(plain) || (beyond.test(plain) && !picksOne(text)))) return { do: 'find', search: settled({ ...last, ...asSearch(asked) }), free: [], ...(plan.rest && { rest: plan.rest }) };
+  // "And dosa?" doesn't point at the table, so it's no question about what is on it.
+  if (atTable && test && !sort && !pointing.test(plain) && namesFood(test)) return { do: 'find', search: asSearch(asked), free: [], ...(plan.rest && { rest: plan.rest }) };
   // "Which one is nearest?" is about the dishes here, and "what can I order at 1 am?" about dishes as well.
   if (atKitchens(at) && !premises.test(plain) && wish) {
     if (dishes && picksOne(text)) return { ...asked, at: ['table'] };
@@ -147,11 +178,18 @@ export function settledAlready(rest: string, search: SearchInput, parts?: Requir
 }
 
 /** A model's plan the way their words mean it. */
-export function asMeant(plan: Plan, text: string, around: Around): Plan {
+export function asMeant(plan: Plan, text: string, { last, ...others }: Around): Plan {
+  const around = { ...others, last: settled(last) };
   switch (plan.do) {
     case 'find': return meantBySearch(plan, text, around);
     case 'look': return meantByQuestion(plan, text, around);
     case 'ask': {
+      // "Is the first one spicier than the second?" leaves no doubt what it's about.
+      const spots = around.dishes ? placesIn(tidy(text), around.dishes) : [];
+      if (spots.length && asks.test(tidy(text))) {
+        const own = ofThisMessage(text, {}, around.last);
+        return meantByQuestion({ do: 'look', at: spots.map(spot => 'S' + spot), about: [], ...own }, text, around);
+      }
       // "Dairy or egg" takes either, and is no question which of the two they mean.
       const [one] = plan.options;
       const search = anyOfThese(text, one.search);

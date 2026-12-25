@@ -28,6 +28,7 @@ test('a number is on the side of it where their words put it', () => {
 
 test('the best kitchen is no best dish, and cooked in ten minutes is not here in ten minutes', () => {
   const cases: [string, string][] = [
+    ['Only show me kitchens with more than 4.5 stars', 'rating'], ['restaurants rated at least 4', 'rating'],
     ['whch one is from the best kitchn', 'rating'], ['inme se sabse achhe kitchen ki kaunsi hai?', 'rating'], ['only kitchens ratd over 4.5', 'rating'], ['4.5 se zyada rating wale kitchen se kuch', 'rating'], ['From a kitchen rated above 4.5', 'rating'], ['Something from the best rated kitchen', 'rating'],
     ['sabse achhe kitchen se kuch', 'rating'], ['masala kitchen 17 vs spice express 89, whos better', ''], ['Which kitchen is better, Masala Kitchen 17 or Spice Express 89?', 'rating'], ['The best rated dish', ''], ['best dish from this kitchen', ''], ['the best biryani in town', ''], ['which kitchen has the best biryani', ''],
     ['smthing cookd in less than 15 min', 'prep'], ['jo 15 minute se kam mein ban jaye', 'prep'], ['inme se sabse jaldi kaunsa banta hai?', 'prep'], ['whch one cooks fastest', 'prep'], ['Which of these takes the least time to cook?', 'prep'], ['Something freshly cooked, within 30 minutes', ''], ['jo 20 minute mein aa jaye', ''],

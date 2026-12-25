@@ -253,7 +253,8 @@ export class Controller {
     };
     /** Asks what they mean. Every answer is a button as well. */
     const wonder = ({ asks, options }: Either) => {
-      next.choices = choices;
+      // The dishes stay where they are, unless this answer has just brought new ones.
+      next.choices ??= choices;
       next.pending = { kind: 'either', options: options.map(option => {
         // Something they can have again when they pick this one. My limits can only be changed there.
         const wants = [...option.search.with ?? [], ...option.search.with_any ?? []].map(meaningOf).flatMap(m => (m.is === 'allergen' ? m.labels : []));

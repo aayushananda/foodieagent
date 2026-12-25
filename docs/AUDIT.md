@@ -421,10 +421,18 @@ The dishes were right in all of these, so the tests of the 327 requests had pass
 - **Cause:** the browser's history only knew the screens, and not what lies on them.
 - **Fix:** an open card has its own place in the history, and Back closes it first ([useBack.ts](../web/src/table/lib/useBack.ts)). `npm run browser` checks it.
 
+### 57. The last dishes jumped in front of the new ones (level 2)
+- **Did:** had six gulab jamuns with closed lids on the table, and asked for "something sweet over 100 and up to 200".
+- **Saw:** "Here's what fits. Which one would you like? Is 200 the most you want to pay?" over the same six closed lids. The sweets that fit came after them, on the next table.
+- **Should see:** the sweets that fit.
+- **Cause:** when Genie asks something, the dishes stay where they are. That was also done when the same answer had just brought new ones, so the old ones were put in front.
+- **Fix:** a question only keeps the old dishes when there are no new ones ([controller.ts](../src/genie/controller.ts), `wonder`). A dish that breaks a limit can also no longer stand before one that fits, whoever puts it there ([lay.ts](../src/table/lay.ts)).
+
 ### Smaller ones
 
 | Did | Saw | Now | Level |
 | --- | --- | --- | :-: |
+| Avoided peanut, where no gulab jamun has a list of allergens | "The closest gulab jamun doesn't say which allergens it has." | "Every gulab jamun that's open now has no list of allergens, and you avoid peanut." | 2 |
 | "12 min" | "At least 12" | At most 12 minutes | 2 |
 | "Remove line 2" with one line on the bill | The only dish was gone | Genie says that there is only one line | 1 |
 | "Yes, do not place it" | The total again | Nothing is ordered, and Genie says so | 2 |

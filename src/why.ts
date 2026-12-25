@@ -99,10 +99,11 @@ export function why(cases: Case[], w: Within, wish: Wish, where: Where, hi = fal
   if (!first?.breaks.length) return null;
   const because = first.breaks;
   if (because.length > 1) return { because, says: closest(first, w, wish, hi), change: null, labels: first.has };
-  if (first.unlisted) return { because, says: closest(first, w, wish, hi), change: { kind: 'avoid' }, labels: [] };
 
   const kind = because[0]!;
-  const labels = kind === 'avoid' ? explaining(cases.filter(c => c.breaks.every(k => k === 'avoid'))).sort((a, b) => w.avoid.indexOf(a) - w.avoid.indexOf(b)) : [];
+  const kept = kind === 'avoid' ? cases.filter(c => c.breaks.every(k => k === 'avoid')) : [];
+  const labels = explaining(kept).sort((a, b) => w.avoid.indexOf(a) - w.avoid.indexOf(b));
+  const blank = kept.some(c => c.unlisted);
   const value = first[kind === 'minutes' ? 'minutes' : 'price'];
   /** Whether the sentence is true for all dishes that keep to these other limits. */
   const holds = (others: Kind[]) => cases.filter(c => !c.breaks.some(k => others.includes(k))).every(c =>
@@ -111,12 +112,13 @@ export function why(cases: Case[], w: Within, wish: Wish, where: Where, hi = fal
   let rest: Kind[] = (['minutes', 'price', 'diet', 'avoid'] as const).filter(k => k !== kind);
   for (const k of rest) if (holds(rest.filter(other => other !== k))) rest = rest.filter(other => other !== k);
   const only = cases.filter(c => !c.breaks.some(k => rest.includes(k))).length === 1;
-  const says = (hi ? hinglish : english)({ kind, value, labels, rest, only, w, wish, where });
+  const says = (hi ? hinglish : english)({ kind, value, labels, blank, rest, only, w, wish, where });
   return { because, says, change: kind === 'price' || kind === 'minutes' ? { kind, to: tidy(kind, value) } : { kind: 'avoid' }, labels };
 }
 
-type Told = { kind: Kind; value: number; labels: string[]; rest: Kind[]; only: boolean; w: Within; wish: Wish; where: Where };
-function english({ kind, value, labels, rest, only, w, wish, where }: Told) {
+/** `blank` when nobody filled in the label of some of them. */
+type Told = { kind: Kind; value: number; labels: string[]; blank: boolean; rest: Kind[]; only: boolean; w: Within; wish: Wish; where: Where };
+function english({ kind, value, labels, blank, rest, only, w, wish, where }: Told) {
   const { many } = wish;
   const { avoid, portions = 1 } = w;
   const cap = asSaid(w.price ?? 0, w.under);
@@ -137,14 +139,14 @@ function english({ kind, value, labels, rest, only, w, wish, where }: Told) {
     case 'minutes':
       return `The ${only ? 'only' : 'quickest'} ${what} ${many ? 'take' : 'takes'} ${value} minutes, and your limit is ${w.minutes}.`;
     case 'avoid':
-      if (labels.every(label => wish.labels?.includes(label.replaceAll(' ', '_')))) return `You asked for ${join(labels, 'or')}, and you avoid ${labels.length === 1 ? 'it' : 'both'}.`;
-      return `${every}${what} ${has} ${join(labels, 'or')}, and you avoid ${labels.length === 1 ? labels[0] : labels.length === 2 ? 'both' : 'all of them'}.`;
+      if (!blank && labels.every(label => wish.labels?.includes(label.replaceAll(' ', '_')))) return `You asked for ${join(labels, 'or')}, and you avoid ${labels.length === 1 ? 'it' : 'both'}.`;
+      return `${every}${what} ${has} ${join(blank ? [...labels, 'no list of allergens'] : labels, 'or')}, and you avoid ${blank ? join(labels.length ? labels : avoid) : labels.length === 1 ? labels[0] : labels.length === 2 ? 'both' : 'all of them'}.`;
     case 'diet':
       return w.diet === 'eggetarian' ? `${every}${what} ${has} meat or fish, and you don't eat that.`
         : `No ${what} ${is} ${w.diet === 'jain' ? 'marked Jain, and you only eat Jain' : 'vegetarian, and you only eat vegetarian'} food.`;
   }
 }
-function hinglish({ kind, value, labels, rest, w, wish, where }: Told) {
+function hinglish({ kind, value, labels, blank, rest, w, wish, where }: Told) {
   const { avoid, portions = 1 } = w;
   const cap = asSaid(w.price ?? 0, w.under);
   // Most of these words have a gender in Hindi, and nobody has written it down for every dish. These sentences don't need it.
@@ -158,6 +160,7 @@ function hinglish({ kind, value, labels, rest, w, wish, where }: Told) {
     case 'minutes':
       return `${place}${what} mein kam se kam ${value} minute lagenge, aur aapki limit ${w.minutes} minute hai.`;
     case 'avoid':
+      if (blank) return `${place}${labels.length ? `har ${what} mein ${join(labels, 'ya')} hai, ya uske` : `kisi ${what} ke`} allergens likhe nahi hain, aur aapko ${join(labels.length ? labels : avoid, 'ya')} nahi chahiye.`;
       if (labels.every(label => wish.labels?.includes(label.replaceAll(' ', '_')))) return `Aapne ${join(labels, 'ya')} maanga, lekin aapko ${labels.length === 1 ? labels[0] : 'dono'} nahi chahiye.`;
       return `${place}har ${what} mein ${join(labels, 'ya')} hai, aur aapko ${labels.length === 1 ? labels[0] : labels.length === 2 ? 'dono' : 'yeh sab'} nahi chahiye.`;
     case 'diet':

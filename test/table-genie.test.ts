@@ -171,6 +171,32 @@ test('a kitchen by name, a dish that fits nothing, more of the same, and two dis
   assert.deepEqual([reset.lead, reset.limits, reset.topic], ['results', { ...nothing, avoid: ['soy'] }, {}]);
 });
 
+test('a question that Genie adds to an answer keeps the last dishes out of the new ones', async t => {
+  const { app } = await open(t);
+  // Every gulab jamun has dairy, so these stand there with their lids closed.
+  const shut = (await app.ask('gulab jamun without dairy', { fresh: true })).answer;
+  const shown = six(shut.table!).map(d => d.id);
+  assert.ok(shut.table!.why && six(shut.table!).every(d => d.allergens.includes('dairy')));
+  const ids = (laid: Laid | null) => laid!.dishes.map(d => d.id);
+  const after = async (text: string, screenDishIds: string[], last = shut) => (await app.ask(text, { limits: last.limits, topic: last.topic, screenDishIds })).answer;
+  const answer = await after('something sweet over 100 and up to 200', shown);
+  assert.match(answer.says, /^Here's what fits\. .* Is 200 the most you want to pay\?$/);
+  assert.deepEqual([answer.asks, answer.topic], [['Up to ₹200'], { ranges: { total_inr: { over: 100 } } }]);
+  // The same dishes in the same order as with nothing on the table before.
+  assert.deepEqual(ids(answer.table), ids((await after('something sweet over 100 and up to 200', [])).table));
+  assert.ok(answer.table!.dishes[0]!.price > 100 && !answer.table!.dishes[0]!.allergens.includes('dairy'));
+  // "Up to ₹200" is what the button says and does.
+  await after('something sweet over 100 and up to 200', shown);
+  const yes = await after('Up to ₹200', six(answer.table!).map(d => d.id), answer);
+  assert.deepEqual([yes.limits.price, yes.topic, yes.asks], [200, answer.topic, []]);
+  assert.ok(yes.table!.dishes[0]!.price > 100 && yes.table!.dishes[0]!.price <= 200, yes.says);
+
+  // Nothing fits and Genie asks something as well: the nearest ones stand first, as always.
+  const none = await after('something sweet with dairy', shown.toReversed());
+  assert.equal(none.asks.length, 2, none.says);
+  assert.deepEqual(ids(none.table), ids(await app.search(none.limits, { topic: none.topic })));
+});
+
 test('the table has one taste at a time, so a new one replaces the old one', async t => {
   const { app } = await open(t);
   const then = async (text: string, last: { limits: Limits; topic: object }) =>

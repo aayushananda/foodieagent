@@ -41,7 +41,7 @@ export function facts({ r, d }: Row, user: Principal, now: Date, quantity = 1): 
 
 export type Want = {
   limits: Limits; topic?: Topic; kitchen?: string;
-  /** Dishes that must be on the first table, and dishes they have had in front of them already. */
+  /** Dishes that must be on the first table if they fit, and dishes they have had in front of them already. */
   first?: string[]; skip?: string[];
   /** They write Hinglish. */
   hi?: boolean;
@@ -89,7 +89,7 @@ export async function lay(db: PoolClient, clock: Clock, user: Principal, want: W
   const sort = sortOf(topic);
   const ordered = inOrder(sort);
   const fits = found.filter(({ issues }) => !issues.length).map(({ meal }) => meal).sort((a, b) => ordered(a, b) || quickest(a, b));
-  const leading = first.flatMap(id => found.filter(({ meal }) => meal.dish_id === id && !skip.includes(id)).map(({ meal }) => meal));
+  const leading = first.flatMap(id => (skip.includes(id) ? [] : fits.filter(meal => meal.dish_id === id)));
   const used = new Set([...leading.map(d => d.dish_id), ...skip]);
   const queue = fits.filter(d => !used.has(d.dish_id));
   // "The cheapest six" are the cheapest six, even when they are alike.

@@ -149,7 +149,13 @@ test('a dish without a label is never taken as free of anything', async t => {
   assert.equal(verdict(dish, { ...NONE, avoid: ['soy'] }), "It doesn't say which allergens it has, and you avoid soy.");
   await db.query(`UPDATE dishes SET allergens=NULL WHERE name LIKE 'Medu Vada%'`);
   const { nothing_fits: none } = await find({ query: 'medu vada', exclude_allergens: ['soy'] });
-  assert.deepEqual([none!.code, none!.message], ['MISSING_ALLERGEN_EVIDENCE', "The closest medu vada doesn't say which allergens it has."]);
+  assert.deepEqual([none!.code, none!.message], ['MISSING_ALLERGEN_EVIDENCE', "Every medu vada that's open now has no list of allergens, and you avoid soy."]);
+  // Some of them say that they have it, and the others say nothing. That is two reasons, and neither may hide the other.
+  await db.query(`UPDATE dishes SET allergens='{soy,egg}' WHERE id=$1`, [id]);
+  const some = (await find({ query: 'medu vada', exclude_allergens: ['soy', 'dairy'] })).nothing_fits!;
+  assert.deepEqual([some.code, some.message], ['ALLERGEN_CONFLICT', "Every medu vada that's open now has soy or no list of allergens, and you avoid soy."]);
+  const { why: here } = await app.search({ avoid: ['egg', 'soy'], price: 100 }, { topic: { with: ['medu vada'] } });
+  assert.match(here!.says, /^The closest medu vada .*(?:has egg and soy|doesn't say which allergens it has) and costs ₹\d+ more than your limit\.$/);
 });
 
 test('a word means the same in every spelling, and nobody has to know its kind', () => {

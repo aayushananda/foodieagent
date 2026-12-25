@@ -2,8 +2,8 @@ import type { SearchInput } from '../contract.ts';
 import { plainWords } from '../names.ts';
 import { isKitchen, meaningOf, present, sameKitchen, settled, type Field, type Meaning, type Range, type Ranges } from '../wants.ts';
 import { countsIn } from './change.ts';
-import { above, eats, hotOrNot, kitchenWishes, minutesIn, numbersIn, priceIn, termsIn, withoutKitchens, type Term } from './heard.ts';
-import { numbers as fieldOf, type Find } from './plan.ts';
+import { above, eats, hotOrNot, hourIn, kitchenWishes, minutesIn, numbersIn, opens, priceIn, termsIn, withoutKitchens, type Term } from './heard.ts';
+import { numbers as fieldOf, type About, type Find, type Look } from './plan.ts';
 import type { Requirement } from './store.ts';
 
 // Compares a search with the customer's own words before anybody sees a dish. A wish that got lost, or was read the other way
@@ -101,11 +101,31 @@ export function doubts(text: string, search: SearchInput, parts?: Requirement[],
   const lost = [...numbersIn(plain), ...counts].filter(n => !used(n));
   const price = above.test(text) ? null : priceIn(text);
   const minutes = above.test(text) ? null : minutesIn(text);
+  const hour = search.open_at === undefined && opens.test(text) ? hourIn(text) : null;
   const bounds: SearchInput = {
+    ...(hour && { open_at: hour }),
     ...(price && lost.includes(price.inr) && (price.strict ? { under_inr: price.inr } : { max_price_inr: price.inr })),
     ...(minutes !== null && search.max_eta_minutes === undefined && !ranges.eta_minutes && { max_eta_minutes: minutes }),
   };
   return { missing, turned, bounds, spare: [...new Set(lost)].filter(n => n !== price?.inr && n !== minutes && n * 60 !== minutes) };
+}
+
+/** What a question asks about, when it says so in plain words. */
+const topics: [About, RegExp][] = [
+  ['km', /\bhow far\b|\bdistance\b|\bfar (?:away|is|from)\b|\bkitn[aei] door\b|\bdoori\b/],
+  ['minutes', /\bhow (?:long|soon|quickly|many minutes)\b|\bdelivery time\b|\bkitn[aei] (?:der|time|samay|waqt|minute|min)\b|\bkab (?:tak )?(?:aa|mil|pahun)\w*/],
+  ['price', /\b(?:price|cost|costs|daam)\b|\bhow much\b(?! (?:time|longer|spic))|\bkitne (?:ka|ki|ke|rupaye|paise)\b/],
+  ['rating', /\b(?:rating|rated|stars?)\b/], ['spice', /\bhow (?:spicy|hot)\b|\bspice level\b|\bkitn[aei] (?:teekh|tikh|spicy|mirch)\w*/],
+  ['hours', /\bopening (?:hours|times?)\b|\bwhen (?:do|does|will|is) .*\b(?:open|close)\b|\bkab (?:khul|band)\w*/],
+];
+/** A question the way they asked it. A model may have heard a price in "kitna door hai?", or have left out the hour. */
+export function asAsked(text: string, plan: Look): Look {
+  const plain = text.toLowerCase();
+  const named = topics.filter(([, says]) => says.test(plain)).map(([topic]) => topic);
+  const time = plan.open_at === undefined && opens.test(plain) ? hourIn(plain) : null;
+  const plainly = plan.about.length > 0 || (!plan.test && !plan.sort);
+  const other = named.length > 0 && plainly && !plan.about.some(topic => named.includes(topic) || (topic === 'kitchen_rating' && named.includes('rating')));
+  return { ...plan, ...(other && { about: named }), ...(time && { open_at: time }) };
 }
 
 /** "Under 300" leaves out exactly ₹300, and "up to 300" doesn't. Their own words say which one it is. */
@@ -114,6 +134,19 @@ export function exactly(text: string, search: SearchInput): SearchInput {
   const { under_inr, max_price_inr, ...rest } = search;
   if (!price || (under_inr !== price.inr && max_price_inr !== price.inr)) return search;
   return { ...rest, ...(price.strict ? { under_inr: price.inr } : { max_price_inr: price.inr }) };
+}
+
+/** "Idli or prawns" asks for one of the two. A model may have asked for both at once, and then nothing fits. */
+export function anyOfThese(text: string, search: SearchInput): SearchInput {
+  const groups: Term[][] = [];
+  for (const term of termsIn(text)) if (term.or) groups.at(-1)?.push(term); else groups.push([term]);
+  const [group, ...others] = groups.filter(group => group.length > 1 && group.every(term => term.wants !== false && ['name', 'allergen', 'cuisine', 'size'].includes(term.meaning?.is ?? '')));
+  if (!group || others.length) return search;
+  const wants = (word: string) => group.some(term => plainWords(word) === term.said || meets(term.meaning!, meaningOf(word)));
+  const one = search.cuisine && wants(search.cuisine) ? undefined : search.cuisine;
+  if (!search.with?.some(wants) && one === search.cuisine) return search;
+  if (search.with_any?.some(word => !wants(word))) return search;
+  return present({ ...search, cuisine: one, with: search.with?.filter(word => !wants(word)), with_any: group.map(term => term.said) });
 }
 
 /** Puts the kitchens they name in full on the right side of the search, whatever a model has done with them. */

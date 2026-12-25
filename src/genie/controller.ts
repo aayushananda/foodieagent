@@ -10,11 +10,11 @@ import { heat, superlative } from '../wording.ts';
 import { actionPolicy, approval, consents, unverified } from './actions.ts';
 import { sets } from './baskets.ts';
 import { asksFor, countsIn, sides, which, type Which } from './change.ts';
-import { backed, doubts, minus, plus } from './check.ts';
+import { asAsked, backed, doubts, minus, plus } from './check.ts';
 import { Gateway, type Progress, type Hooks } from './client.ts';
 import { certainly, type Certain, type Sure } from './exact.ts';
 import { either, inTheirWords, instead, leftOver, ownPart, realKitchens, titleOf, together, type Asked, type Either } from './finding.ts';
-import { eats, termsIn } from './heard.ts';
+import { allergiesIn, eats, termsIn } from './heard.ts';
 import { binding, cap, current, limits } from './intent.ts';
 import { language } from './language.ts';
 import { blocked, focused, look, valueOf, type Inquiry } from './look.ts';
@@ -780,7 +780,7 @@ export class Controller {
     const inquiry = (plan: Extract<Plan, { do: 'look' }>): Inquiry => {
       const terms = termsIn(text);
       const sort = plan.sort ?? terms.find(term => term.sort)?.sort ?? null;
-      return { ...plan, sort };
+      return { ...asAsked(text, plan), sort };
     };
     /** Nobody could tell what they meant. A question about what they did say helps more than an apology. */
     const lost = (): string => {
@@ -948,7 +948,9 @@ export class Controller {
     if (away) next.message = next.away = cannotChat;
     else {
       // Every name, price, time and label in the words has to come from a tool, from the customer or from their limits.
-      const own = [raw, text, JSON.stringify(filters), JSON.stringify(previous.filters ?? {}), Number.isFinite(saved) ? saved : '', user.allergens.join(' '), user.city, JSON.stringify(next.pending ?? {})].join(' ');
+      const own = [raw, text, JSON.stringify(filters), JSON.stringify(previous.filters ?? {}), Number.isFinite(saved) ? saved : '', user.allergens.join(' '), user.city, JSON.stringify(next.pending ?? {}),
+        // Whoever says milk has said dairy.
+        allergiesIn(text).mentioned.join(' ')].join(' ');
       const wrong = api.evidence.unproven(next.message, own);
       if (wrong.length) {
         this.hooks?.onDoubt?.(next.message, wrong);

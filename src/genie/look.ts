@@ -2,7 +2,7 @@ import type { Cart, SearchInput, SearchOutput } from '../contract.ts';
 import { kindOf, plainWords } from '../names.ts';
 import { listedAllergens } from '../policy.ts';
 import type { Principal } from '../profile.ts';
-import { inOrder, isKitchen, meaningOf, noMeat, onScreen, present, settled, UNLISTED, wanted, type Facts as Meal, type Field, type Sort } from '../wants.ts';
+import { inOrder, isKitchen, kitchensIn, meaningOf, noMeat, onScreen, present, settled, UNLISTED, wanted, type Facts as Meal, type Field, type Sort } from '../wants.ts';
 import { join, short } from '../why.ts';
 import { heading, hour, inOneLine, superlative } from '../wording.ts';
 import type { Gateway } from './client.ts';
@@ -120,9 +120,16 @@ export async function look(api: Gateway, q: Inquiry, text: string, at: Asking): 
   }
   const named = labels.filter(label => !/^[SBR]\d+$/i.test(label) && !['table', 'bill', 'cart', 'basket', 'kitchens', 'kitchen', 'restaurants', 'these', 'menu'].includes(label.toLowerCase()));
   const dishesOnly = labels.some(label => /^[SB]\d+$/i.test(label)) && !q.about.some(topic => ['hours', 'km', 'kitchen_rating', 'price_band'].includes(topic)) && !q.open_at;
-  if ((has('kitchens', 'restaurants', 'kitchen') && !dishesOnly) || (!choices.length && !named.length && (q.about.includes('hours') || q.open_at))) return aboutKitchens(await kitchensOf(api, cart), q, null, at, text);
-  const place = named.length && !dishesOnly ? (await kitchensOf(api, cart)).kitchens.filter(k => named.some(name => sameName(k.restaurant_name, name))) : [];
+  // "Is Masala Point 100 open?" names it, whether the model has passed the name on or not. "Is the first one open?" is about the
+  // kitchen that makes it.
+  const hours = !dishesOnly && (q.about.includes('hours') || !!q.open_at);
+  const places = dishesOnly ? [] : [...named, ...(hours ? kitchensIn(text) : [])];
+  const made = hours && !places.length ? pointedAt(text, { choices: choices as Labelled[], lines: cart.lines as Labelled[], open, focus }) : null;
+  const makers = made && ['place', 'name', 'it', 'only'].includes(made.by) ? choices.filter(choice => made.dishes.some(dish => dish.dish_id === choice.dish_id)).map(choice => choice.restaurant_name)
+    .concat(cart.restaurant_name && made.dishes.some(dish => cart.lines.some(line => line.dish_id === dish.dish_id)) ? cart.restaurant_name : []) : [];
+  const place = places.length || makers.length ? (await kitchensOf(api, cart)).kitchens.filter(k => makers.includes(k.restaurant_name) || places.some(name => sameName(k.restaurant_name, name))) : [];
   if (place.length) return aboutKitchens(await kitchensOf(api, cart), q, place, at, text);
+  if ((has('kitchens', 'restaurants', 'kitchen') && !dishesOnly) || (hours && !dishName(text))) return aboutKitchens(await kitchensOf(api, cart), q, null, at, text);
   if (has('bill', 'cart', 'basket') && !spots('B', cart.lines.length).length) return aboutBill(api, q, text, at);
 
   const shown = choices.flatMap<Labelled & { restaurant_id: string }>(choice => choice.items ?? [choice]);
@@ -160,7 +167,7 @@ export async function look(api: Gateway, q: Inquiry, text: string, at: Asking): 
   }
   if (words) {
     // A question about many dishes is answered with dishes.
-    if (q.sort || (q.test && !labelsOf(q).labels.length)) return { says: '', search: { ...q.test, with: [words, ...(q.test?.with ?? [])], ...(q.sort && { sort_by: q.sort.by, sort_order: q.sort.down ? 'desc' : 'asc' }) } };
+    if (q.sort || q.open_at || (q.test && !labelsOf(q).labels.length)) return { says: '', search: { ...q.test, with: [words, ...(q.test?.with ?? [])], ...(q.open_at && { open_at: q.open_at }), ...(q.sort && { sort_by: q.sort.by, sort_order: q.sort.down ? 'desc' : 'asc' }) } };
     // Nobody has to sell it at this moment, and it may well be something they can't have. The label still says what is in it.
     const { catalog } = await api.call('search_restaurants', { query: words, limit: 1 }, { catalog: true, bound: binding(cart) });
     const kinds = Map.groupBy(catalog?.labels ?? [], label => kindOf(label.dish_name));
@@ -349,7 +356,7 @@ function facet(topic: About, d: Row, q: Inquiry, hi: boolean): string {
     case 'kitchen': return d.restaurant_name ?? (hi ? 'kai kitchens' : 'more than one kitchen');
     case 'cuisine': return d.cuisine;
     case 'size': return /\(([^)]+)\)\s*$/.exec(d.dish_name)?.[1]?.toLowerCase() ?? 'regular';
-    case 'hours': return d.open_hours ? `${hour(d.open_hours.slice(0, 5))} ${hi ? 'se' : 'to'} ${hour(d.open_hours.slice(6))}` : '?';
+    case 'hours': return d.open_hours ? `${hour(d.open_hours.slice(0, 5))} ${hi ? 'se' : 'to'} ${hour(d.open_hours.slice(6))}` : hi ? 'kitchen par depend' : 'depends on the kitchen';
     default: return [rupees(d.price), ...(d.eta_minutes ? [`${d.eta_minutes} min`] : []), join(spoken(known(d.allergens))) || (hi ? 'koi allergen nahi likha' : 'no allergens listed')].join(', ');
   }
 }
@@ -429,7 +436,7 @@ function aboutKitchens({ kitchens, local_time }: NonNullable<SearchOutput['catal
   const openThen = (k: Kitchen) => { const [start, end] = [k.open_hours.slice(0, 5), k.open_hours.slice(6)]; return k.enabled && (start <= end ? q.open_at! >= start && q.open_at! < end : q.open_at! >= start || q.open_at! < end); };
   if (named?.length === 1 && !q.sort) {
     const [k] = named as [Kitchen];
-    if (q.open_at) return { says: openThen(k) ? pick(`Yes, ${k.restaurant_name} is open at ${hour(q.open_at)}.`, `Haan, ${k.restaurant_name} ${hour(q.open_at)} khula rehta hai.`) : pick(`No, ${k.restaurant_name} isn't open at ${hour(q.open_at)}.`, `Nahi, ${k.restaurant_name} ${hour(q.open_at)} khula nahi rehta.`) + (k.enabled ? pick(` It's open from ${hour(k.open_hours.slice(0, 5))} to ${hour(k.open_hours.slice(6))}.`, ` ${hour(k.open_hours.slice(0, 5))} se ${hour(k.open_hours.slice(6))} tak khulta hai.`) : '') };
+    if (q.open_at) return { says: openThen(k) ? pick(`Yes, ${k.restaurant_name} is open at ${hour(q.open_at)}.`, `Haan, ${k.restaurant_name} ${hour(q.open_at)} ko khula rehta hai.`) : pick(`No, ${k.restaurant_name} isn't open at ${hour(q.open_at)}.`, `Nahi, ${k.restaurant_name} ${hour(q.open_at)} ko khula nahi rehta.`) + (k.enabled ? pick(` It's open from ${hour(k.open_hours.slice(0, 5))} to ${hour(k.open_hours.slice(6))}.`, ` ${hour(k.open_hours.slice(0, 5))} se ${hour(k.open_hours.slice(6))} tak khulta hai.`) : '') };
     const tells = q.about.flatMap(topic => (topic === 'kitchen_rating' || topic === 'rating' ? [pick(`${k.restaurant_name} is rated ${plain(k.rating)} out of 5.`, `${k.restaurant_name} ki rating 5 mein se ${plain(k.rating)} hai.`)]
       : topic === 'km' ? [pick(`${k.restaurant_name} is ${plain(k.distance_km)} km away.`, `${k.restaurant_name} ${plain(k.distance_km)} km door hai.`)]
       : topic === 'price_band' ? [pick(`${k.restaurant_name} is in price band ${k.price_band}.`, `${k.restaurant_name} price band ${k.price_band} mein hai.`)]
@@ -449,11 +456,11 @@ function aboutKitchens({ kitchens, local_time }: NonNullable<SearchOutput['catal
       `Abhi khule kitchens mein ${{ rating: down ? 'sabse achhi rating' : 'sabse kam rating', distance_km: down ? 'sabse door' : 'sabse paas', price_band: down ? 'sabse mehnga' : 'sabse sasta' }[by as 'rating']} ${best.restaurant_name} hai, ${by === 'distance_km' ? plain(best.distance_km) + ' km' : by === 'rating' ? '5 mein se ' + plain(best.rating) : 'price band ' + best.price_band}.`) };
   }
   if (q.about.includes('hours') && !q.open_at) return { says: opening({ kitchens, local_time }, user.city, hi, undefined, tomorrow) };
-  const when = q.open_at ? pick('at ' + hour(q.open_at), hour(q.open_at)) : pick('now', 'abhi');
+  const when = q.open_at ? pick('at ' + hour(q.open_at), hour(q.open_at) + ' ko') : pick('now', 'abhi');
   if (!all.length) return { says: pick(`No kitchen in ${user.city} is open ${when}.`, `${user.city} mein ${when} koi kitchen khula nahi.`) };
   const list = join(all.slice(0, 4).map(k => k.restaurant_name), hi ? 'aur' : 'and');
   return { says: all.length > 4 ? pick(`${all.length} kitchens in ${user.city} are open ${when}. What would you like to eat?`, `${user.city} mein ${when} ${all.length} kitchens khule hain. Kya khana hai?`)
-    : pick(`${list} ${all.length > 1 ? 'are' : 'is'} open ${when} in ${user.city}.`, `${user.city} mein ${when} ${list} khula hai.`) };
+    : pick(`${list} ${all.length > 1 ? 'are' : 'is'} open ${when} in ${user.city}.`, `${user.city} mein ${when} ${list} ${all.length > 1 ? 'khule hain' : 'khula hai'}.`) };
 }
 
 const clock = (time: string) => { const [h, m] = time.split(':').map(Number) as [number, number]; return `${h % 12 || 12}:${String(m).padStart(2, '0')} ${h < 12 ? 'am' : 'pm'}`; };

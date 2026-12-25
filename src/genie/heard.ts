@@ -12,6 +12,8 @@ export type Term = {
   meaning: Meaning | null; sort?: Sort;
   /** Null when the words around it don't tell. */
   wants: boolean | null;
+  /** "Idli or prawns": this one, or the one before it. */
+  or?: true;
 };
 
 const sorts = new Map(([
@@ -90,7 +92,10 @@ export function termsIn(raw: string): Term[] {
     if (next?.wants === false && term.wants === null && kindOf(next) === kindOf(term) && tokens.slice(term.to, next.from).every(token => joins.has(token)) && next.to > next.from &&
       tokens.slice(next.to, next.to + 4).some(token => noAfter.has(token))) term.wants = false;
   }
-  return found.map(({ from: _from, to: _to, ...term }) => term);
+  return found.map(({ from, to: _to, ...term }, i) => {
+    const link = i ? tokens.slice(found[i - 1]!.to, from) : [];
+    return { ...term, ...(link.every(token => joins.has(token)) && link.some(token => token === 'or' || token === 'ya') && { or: true as const }) };
+  });
 }
 
 function direction(tokens: string[], from: number, to: number): boolean | null {
@@ -190,8 +195,27 @@ export function minutesIn(raw: string) {
   const hours = text.match(/\b(\d|an|one|ek|two|do) (?:hours?|hrs?|ghant[aei])\b/)?.[1];
   return hours ? (/an|one|ek/.test(hours) ? 1 : /two|do/.test(hours) ? 2 : Number(hours)) * 60 : null;
 }
-/** Every number written with digits. */
-export const numbersIn = (raw: string) => [...raw.replace(/(?<=\d),(?=\d)/g, '').matchAll(/\d+(?:\.\d+)?/g)].map(match => Number(match[0]));
+/** Every number written with digits. "1st" is a place, and no number. */
+export const numbersIn = (raw: string) => [...raw.replace(/(?<=\d),(?=\d)/g, '').matchAll(/(?<![\d.])\d+(?:\.\d+)?(?![\d]|(?:st|nd|rd|th)\b)/gi)].map(match => Number(match[0]));
+
+const parts = { subah: 'am', morning: 'am', dopahar: 'pm', afternoon: 'pm', shaam: 'pm', sham: 'pm', evening: 'pm', raat: 'night', rat: 'night', night: 'night' } as const;
+const part = Object.keys(parts).join('|');
+/** A time of day that can only be read one way: "midnight", "11 pm", "raat 11 baje". "At 6" could be either. */
+export function hourIn(raw: string): string | null {
+  const text = raw.toLowerCase().replace(/([ap])\.\s?m\b\.?/g, '$1m');
+  if (/\bmidnight\b|\baadhi raat\b/.test(text)) return '00:00';
+  if (/\bnoon\b/.test(text)) return '12:00';
+  const [, h, m = '00', half] = text.match(/\b(\d{1,2})(?:[:.](\d{2}))?\s*(am|pm)\b/) ?? [];
+  const [, before, h2, m2 = '00'] = text.match(new RegExp(`\\b(${part})\\s+(?:ko |ke |mein |me )?(\\d{1,2})(?:[:.](\\d{2}))?\\s*baje\\b`)) ?? [];
+  const [, h3, m3 = '00', after] = text.match(new RegExp(`\\b(\\d{1,2})(?:[:.](\\d{2}))?\\s*(?:baje|o'?clock)?\\s+(?:in the |at |ko )?(${part})\\b`)) ?? [];
+  const [hour, minute, when] = h ? [Number(h), m, half!] : h2 ? [Number(h2), m2, parts[before as keyof typeof parts]] : h3 ? [Number(h3), m3, parts[after as keyof typeof parts]] : [];
+  if (!hour || hour > 12 || Number(minute) > 59) return null;
+  // Night goes from seven in the evening to four in the morning.
+  const late = when === 'pm' || (when === 'night' && hour >= 7 && hour < 12);
+  return `${String(hour % 12 + (late ? 12 : 0)).padStart(2, '0')}:${minute}`;
+}
+/** Whether they talk about a kitchen being open. */
+export const opens = /\b(?:open\w*|still up|late night|clos(?:e|es|ing)|khul\w*|band|milega|mile|milta)\b/i;
 
 /** "I'm vegetarian" is about the person, so it holds for everything that comes after it. */
 export function eats(raw: string): 'veg' | 'jain' | 'eggetarian' | 'vegan' | null {

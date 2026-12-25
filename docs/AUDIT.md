@@ -232,20 +232,22 @@ Without the model, 86 of the 327 are still answered, because buttons, exact comm
 | "Yes, do not place it" | The total again | Nothing is ordered, and Genie says so | 2 |
 | "Find meals below 260" | "There's no kitchen called Meals Below 260" | Dishes under ₹260 | 2 |
 | "My budget is 3,600" | "Is 3 the number of portions?" | A cap of ₹3,600 | 2 |
-| "I'm not allergic to milk anymore" | A question | Genie says where to change it, because it is saved | 2 |
+| "I'm not allergic to milk anymore" | "I'm not sure about that. Which dish do you mean?" | Genie stops leaving out dairy after a yes, or says that it is saved in My limits | 2 |
 | "Does rasmalai contain dairy?" | An answer about six other dishes | An answer about rasmalai | 2 |
-| "Suggest a light supper" | A strange question | The menu doesn't say what is light. Shall I show mild dishes? | 2 |
+| "Suggest a light supper" | A strange question | The menu doesn't say which dishes are light, and an offer to show the best rated ones | 2 |
 | "From any kitchen" | The old kitchen stayed | Every kitchen again | 2 |
 | "How much for 4?" while Genie waited for a yes | No answer | The price for four, and the question still stands | 2 |
 | Left out a kitchen that isn't in the city | Nothing at all | Everything, since nothing had to go | 2 |
-| "Idli or prawns" | Nothing | Both | 2 |
+| "Idli or prawns" | Nothing | Either of them, whatever the model makes of the "or" | 2 |
 | Asked which of two kitchens is better | Spice levels | The ratings of both | 2 |
 | "Which of these are Chinese?" | "Here's what fits" | The names of the Chinese ones | 2 |
 | "cancl my order pls" | "I haven't changed anything" | The order is cancelled after a yes | 2 |
-| "Open at midnite" | The hour was lost | Kitchens that are open at midnight | 2 |
+| "Open at midnite" | "19 kitchens are open now" | "No kitchen in Pune is open at 12 am." | 2 |
+| "Biryani from a kitchen open till 1 am" | A row of question marks | The biryanis from those kitchens | 2 |
+| "Is the first one open at 11 pm?" | A list of other kitchens | Yes or no, about the kitchen that makes it | 2 |
 | "Spice dosnt matter" | A question | Any spice is fine | 2 |
-| "1st or 2nd, whats quicker" | "Which one?" | The quicker of the two | 2 |
-| "Pehla wala kitna door hai?" | "Iska pakka pata nahi" | The distance | 2 |
+| "1st or 2nd, whats quicker" | "Is 1 the number of portions?" | The quicker of the two | 2 |
+| "Pehla wala kitna door hai?" | The price | The distance | 2 |
 | "Double karun toh kitna hoga?" | "Kaunsi dish?" | The price for two | 2 |
 | "Nah not dosa, idly" | A nonsense question | Idli | 2 |
 | "Something spicy" | An answer in Hinglish | English | 2 |
@@ -254,7 +256,7 @@ Without the model, 86 of the 327 are still answered, because buttons, exact comm
 | "My order has no nuts, right?" | "I'm not sure" | What the labels on the bill say | 2 |
 | "Bina mirch wala kuch" | Hot dishes | Mild ones | 2 |
 | "Does my order have dairy?" after ordering | "Your order is empty" | An answer about the order they placed | 2 |
-| "Egg biryani, no egg" | "Should it be egg biryani, or doesn't that matter?" | Biryani without egg | 2 |
+| "Egg biryani, no egg" | "Should it be egg biryani, or doesn't that matter?" | "Every egg biryani that's open now has egg, and you avoid egg." | 2 |
 | Asked for another dish by name | The old wish was added to it | Only the new one | 2 |
 | Asked for more than their cap | The cap was mentioned twice | Once, with "Raise my cap to …" | 3 |
 | Searched under the exact amount of the budget, with the tools | The budget was blamed too | Only `under_inr` | 3 |

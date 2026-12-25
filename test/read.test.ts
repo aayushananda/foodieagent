@@ -2,10 +2,11 @@ import { strict as assert } from 'node:assert';
 import { test } from 'node:test';
 import { isDeepStrictEqual } from 'node:util';
 import { countsIn } from '../src/genie/change.ts';
+import { anyOfThese, asAsked, doubts } from '../src/genie/check.ts';
 import { certainly, sureOf, type Sure } from '../src/genie/exact.ts';
-import { allergiesIn, termsIn } from '../src/genie/heard.ts';
+import { allergiesIn, hourIn, numbersIn, termsIn } from '../src/genie/heard.ts';
 import type { Inquiry } from '../src/genie/look.ts';
-import type { About } from '../src/genie/plan.ts';
+import { planOf, type About, type Look } from '../src/genie/plan.ts';
 import { dishWords, labelsIn, onlyPoints, placesIn, pointedAt, questionIn } from '../src/genie/read.ts';
 
 const dish = (dish_id: string, dish_name: string) => ({ dish_id, dish_name });
@@ -144,4 +145,43 @@ test('a price is no kitchen, a kitchen is no taste, and a budget is no number of
   }
   assert.deepEqual(termsIn('something from Sweet Kitchen 39'), []);
   assert.deepEqual([countsIn('meals for six, budget is 3,600'), countsIn('two plates under ₹1,200'), countsIn('kar do'), countsIn('do plate')], [[6], [2], [], [2]]);
+});
+
+test('an hour is read when it can only mean one time, and a place is no number', () => {
+  const hours: [string, string | null][] = [
+    ['open at midnight', '00:00'], ['open till 11 pm', '23:00'], ['until 11:30 p.m.', '23:30'], ['raat 11 baje', '23:00'], ['raat ke 2 baje', '02:00'], ['12 baje raat ko', '00:00'], ['shaam 6 baje', '18:00'], ['subah 10 baje khula', '10:00'],
+    ['dopahar 1 baje', '13:00'], ["at 9 o'clock in the evening", '21:00'], ['8 in the morning', '08:00'], ['at noon', '12:00'], ['at 6', null], ['under 300 at night', null], ['in 30 minutes', null],
+  ];
+  for (const [text, hour] of hours) assert.equal(hourIn(text), hour, text);
+  assert.deepEqual(['1st or 2nd', 'the 21st', '2 of the 3rd', '1,200 and 4.5', '30min'].map(numbersIn), [[], [], [2], [1200, 4.5], [30]]);
+});
+
+test('"or" means one of them, whatever a model has made of it', () => {
+  const cases: [string, object, object][] = [
+    ['idli or prawns', { with: ['idli'], any: ['prawns'] }, { with_any: ['idli', 'prawn'] }],
+    ['idli or prawns under 300', { with: ['idli', 'prawns'], limits: ['price<300'] }, { with_any: ['idli', 'prawn'], under_inr: 300 }],
+    ['chinese ya south indian', { with: ['chinese', 'south indian'] }, { with_any: ['chinese', 'south indian'] }],
+    ['something with dairy or egg', { any: ['dairy', 'egg'] }, { with_any: ['dairy', 'egg'] }],
+    // These have no "or" between what they want.
+    ['idli and dosa', { with: ['idli', 'dosa'] }, { with: ['idli', 'dosa'] }], ['no dairy or eggs', { without: ['dairy', 'egg'] }, { exclude_allergens: ['dairy', 'egg'] }],
+  ];
+  for (const [text, args, right] of cases) {
+    const plan = planOf({ name: 'find', args });
+    assert.ok(plan.do === 'find');
+    assert.deepEqual(anyOfThese(text, plan.search), right, text);
+  }
+});
+
+test('a question keeps its subject and its hour, whatever a model has made of it', () => {
+  const cases: [string, object, Partial<Look>][] = [
+    ['pehla wala kitna door hai?', { at: ['S1'], about: ['price'] }, { about: ['km'] }], ['how far is the first one', { at: ['S1'] }, { about: ['km'] }], ['when does the second one close', { at: ['S2'], about: ['everything'] }, { about: ['hours'] }],
+    ['how long does it take and what does it cost', { at: ['S1'], about: ['minutes'] }, { about: ['minutes'] }], ['which of these is quickest', { at: ['table'], sort: 'least minutes' }, { about: [] }],
+    ['is it open at midnight?', { at: ['kitchens'], about: ['hours'] }, { open_at: '00:00', about: ['hours'] }], ['tell me about the first one', { at: ['S1'], about: ['everything'] }, { about: ['everything'] }],
+  ];
+  for (const [text, args, right] of cases) {
+    const plan = asAsked(text, planOf({ name: 'look', args }) as Look);
+    assert.deepEqual(Object.fromEntries(Object.keys(right).map(key => [key, plan[key as keyof Look]])), right, text);
+  }
+  assert.deepEqual(doubts('biryani from a kitchen open till 1 am', { with: ['biryani'] }).bounds, { open_at: '01:00' });
+  assert.deepEqual(doubts('order it for 1 am', { with: ['biryani'] }).bounds, {});
 });

@@ -133,6 +133,12 @@ test('hours and labels come from tools, and nobody lifts what is saved in My lim
   await db.query("INSERT INTO restaurants SELECT 'other','Late Corner 8',city,cuisine,lat,lng,rating,'16:00-23:00',true,price_band FROM restaurants");
   await db.query("UPDATE dishes SET restaurant_id='other' WHERE id='A'");
   assert.equal((await say('Suggest dinner around here', find())).choices[0]?.restaurant, 'Late Corner 8');
+  // A question about hours is about the kitchens, whatever a model points at.
+  assert.equal((await say('Is the first one open at 10 pm?', look({ at: ['S1'], about: ['hours'] }))).message, 'Yes, Late Corner 8 is open at 10 pm.');
+  assert.equal((await say('kaunse kitchen raat 9 baje khule hain?', look({ at: ['table'], about: ['hours'] }))).message, 'Bengaluru mein 9 pm ko Late Corner 8 khula hai.');
+  assert.equal((await say('Does Evening Point 4 stay open at midnight?', look({ about: ['hours'] }))).message, "No, Evening Point 4 isn't open at 12 am. It's open from 8:30 am to 8 pm.");
+  // Dairy is their word for it, even when they say milk.
+  assert.equal((await say("I'm not allergic to milk anymore")).message, "I wasn't leaving out dairy. What would you like to eat?");
   assert.deepEqual(await effects(), { edits: 0, quotes: 0, orders: 0 });
 });
 

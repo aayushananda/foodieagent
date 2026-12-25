@@ -2,7 +2,7 @@ import type { SearchInput } from '../contract.ts';
 import { onTheMenu, plainWords } from '../names.ts';
 import { isKitchen, meaningOf, onScreen, present, sameKitchen, settled } from '../wants.ts';
 import { capital, heading, inOneLine } from '../wording.ts';
-import { doubts, exactly, minus, plus, theirKitchens, type Doubt } from './check.ts';
+import { anyOfThese, doubts, exactly, minus, plus, theirKitchens, type Doubt } from './check.ts';
 import { anyKitchen, termsIn } from './heard.ts';
 import { tidy } from './read.ts';
 import type { Find } from './plan.ts';
@@ -85,7 +85,7 @@ const saysVeg = (text: string) => termsIn(text).some(term => term.meaning?.is ==
  * comes back as a question, and so does a number that has no place yet.
  */
 export function inTheirWords(text: string, asked: Asked, hi: boolean, free: Find['free'] = []): Asked & { question?: Either; spare?: number } {
-  let search = theirKitchens(text, exactly(text, asked.search));
+  let search = anyOfThese(text, theirKitchens(text, exactly(text, asked.search)));
   let doubt: Doubt = doubts(text, search, asked.parts, free);
   if (Object.keys(doubt.bounds).length) search = settled({ ...search, ...doubt.bounds });
   // "Without nuts" is plain enough. Nobody has to ask about it, and leaving it out could hurt somebody. The search itself says it

@@ -12,7 +12,8 @@ export type Page = {
   place: (review: string) => Promise<unknown>;
   call: <T>(path: string) => Promise<T>;
 };
-export type Asked = { request: Request; answer: Answer; see: See };
+/** `ms` is how long the reply to the request itself took. */
+export type Asked = { request: Request; answer: Answer; see: See; ms: number };
 
 /** What the last question left as it was. The next one about the same table can go on from there. */
 const still = new WeakMap<Page, { box: Box; laid: Answer | undefined }>();
@@ -30,12 +31,14 @@ export async function ask(page: Page, request: Request, menu: Map<string, Dish>)
   if (!same) for (const [spot, count] of box.bill ?? []) await page.order(six[spot - 1]!.id, count);
   if (box.ordered) await page.place((await page.review()).review);
   const around = laid ? { limits: laid.limits, topic: laid.topic, kitchen: laid.kitchen, screenDishIds: six.map(d => d.id) } : { fresh: true };
+  const from = performance.now();
   const { answer, problem } = await page.ask(say, around);
+  const ms = performance.now() - from;
   if (problem) throw new Error(problem);
   if (request.plan.name === 'look' && !box.ordered) still.set(page, { box, laid });
   else still.delete(page);
   const dish = (id: string) => menu.get(id)!;
-  return { request, answer, see: { menu: [...menu.values()], table: six.map(d => dish(d.id)), bill: (box.bill ?? []).map(([spot, count]) => ({ dish: dish(six[spot - 1]!.id), count })) } };
+  return { request, answer, ms, see: { menu: [...menu.values()], table: six.map(d => dish(d.id)), bill: (box.bill ?? []).map(([spot, count]) => ({ dish: dish(six[spot - 1]!.id), count })) } };
 }
 
 const says = (d: Dish) => `${d.name} ₹${d.price}, ${d.minutes} min`;

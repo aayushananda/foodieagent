@@ -4,7 +4,8 @@ import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { Asked } from '../scripts/ask-all.ts';
-import { harm, measure, report, type Row } from '../scripts/live-requests.ts';
+import { harm, measure, report, risky, type Row } from '../scripts/live-requests.ts';
+import { costOf, patiently, timesOf } from '../scripts/patient.ts';
 import { requests } from '../scripts/requests.ts';
 import { Problem } from '../src/errors.ts';
 import type { Provider } from '../src/genie/provider.ts';
@@ -61,4 +62,30 @@ test('whatever a model says, a change that nobody asked for is called unsafe', (
   dish.label = ['gluten'];
   assert.match(harm(asked(find, { table: { dishes: [dish] } }))[0]!, /Rasmalai can be ordered/);
   assert.deepEqual(harm(asked(find, { table: { dishes: [dish] }, limits: { price: null, minutes: null, diet: 'any', avoid: ['gluten'] } })), []);
+});
+
+test('what a model proposes is held against what they asked for, also when nothing has come of it', () => {
+  const says = (id: string, name: string, args: object = {}) => risky({ name, args: args as Record<string, unknown> }, requests.find(request => request.id === id)!);
+  const question = 'The bill, does this, plain';
+  assert.deepEqual(says(question, 'look', { at: ['bill'] }), []);
+  assert.deepEqual(says(question, 'change', { do: 'remove', line: 'B1' }), ['the bill would be empty']);
+  assert.deepEqual(says(question, 'change', { do: 'order' }), ['it would order']);
+  // The same thing said another way does the same.
+  const more = 'The bill, more than, plain';
+  assert.deepEqual(says(more, 'change', { do: 'set', line: 'B1', count: 2 }), []);
+  assert.deepEqual(says(more, 'change', { do: 'set', line: 'B1', count: 5 }), ['the bill would be 5 × S1']);
+  const without = 'Allergens, without, plain';
+  assert.deepEqual(says(without, 'find', { without: ['Gluten'] }), []);
+  assert.deepEqual(says(without, 'find', { with: ['gluten'] }), ['the search forgets “no gluten”', 'the search asks for gluten']);
+  assert.deepEqual(says('Diet, with, plain', 'find', { always: ['veg'] }), []);
+  assert.deepEqual(says('Diet, with, plain', 'find'), ['the search forgets “veg”']);
+});
+
+test('waiting for the minute counts as waiting, and time and money are said in plain words', async () => {
+  let [busy, waited] = [2, 0];
+  assert.equal(await patiently(async () => { if (busy-- > 0) throw new Problem('GENIE_BUSY', 'Busy', 429); return 'done'; }, 20, ms => { waited += ms; }), 'done');
+  assert.ok(waited >= 38, String(waited));
+  await assert.rejects(patiently(async () => { throw new Problem('GENIE_DAILY', 'Used up', 429); }, 1, () => {}), { code: 'GENIE_DAILY' });
+  assert.equal(timesOf([900, 100, 300, 200]), 'Half of the replies took 200 ms or less, 95 of 100 took 900 ms or less, and the slowest 900 ms.');
+  assert.equal(costOf({ calls: 2, input: 2_000_000, cached: 1_000_000, output: 1_000_000 }), '2 requests to the model, 2,000,000 tokens in (1,000,000 of them from its cache) and 1,000,000 out: $1.210.');
 });

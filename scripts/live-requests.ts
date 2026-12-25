@@ -8,7 +8,7 @@
  *   node scripts/live-requests.ts groq 20     asks it for 20 requests at most
  *   node scripts/live-requests.ts groq again  asks those that went wrong once more
  *   node scripts/live-requests.ts groq new    starts over, after something was repaired, and puts the last run aside
- *   node scripts/live-requests.ts groq fresh  asks one new wording of every box, which the code was never made to fit
+ *   node scripts/live-requests.ts groq fresh  asks the fourth and the fifth wording of every box
  *   node scripts/live-requests.ts report      says what has come of it so far
  *
  * The limits are those of the server: `GROQ_RPM=30 GROQ_RPD=1000 GROQ_TPM=250000 GROQ_TPD=5000000` in front of it raises them.

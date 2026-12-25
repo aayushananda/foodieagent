@@ -2,7 +2,8 @@ import { isFood } from '../close.ts';
 import { onTheMenu, plainWords } from '../names.ts';
 import { orders } from '../phrases.ts';
 import { unsaid } from '../silent.ts';
-import { kitchensIn, listed, oneName, spicy, type Meaning, type Sort } from '../wants.ts';
+import { listed, oneName, spicy, type Meaning, type Sort } from '../wants.ts';
+import { kitchensIn } from './kitchens.ts';
 import { measures } from './measure.ts';
 
 // What can be heard in a message without a model: words of the menu, numbers, and whether somebody wants a thing or not. This
@@ -27,6 +28,8 @@ const noAfter = new Set('nahi nahin nai mat na bina alawa chhodkar chhod chod ch
 const betweenAfter = new Set('ke ka ki ko wala wali wale waala bhi se mein me main koi kuch hi to toh is are product products items food an a'.split(' '));
 const yesAfter = new Set('wala wali wale waala chahiye fine ok okay allowed chalega chalegi theek thik'.split(' '));
 const joins = new Set(['and', 'or', 'nor', 'aur', 'ya', '&', ',', 'n']);
+/** "Idli mil jaye ya dosa" and "special ho ya large" are one or the other. */
+const light = new Set(['ho', 'mil', 'jaye', 'jaaye', 'jae', 'chalega', 'chalegi', 'bhi']);
 
 /** Names that have an allergen in them. "Peanut chikki" is a dish, and nobody who wants one is asking about peanuts. */
 const names = new RegExp(`${oneName.source}|\\b(?:${[...onTheMenu].filter(name => name.includes(' ')).join('|')}|ice cream|egg (?:curry|roll|noodles|bhurji)|butter (?:paneer|masala|naan)|paneer butter|cream roll|malai kofta)\\b`, 'g');
@@ -39,7 +42,7 @@ const notThere = ' (?:(?:ko|se|ka|ki|ke|wal[aei]|waal[aei]) )*(?:alawa|nahi|nahi
 export const kitchenWishes = (text: string) => kitchensIn(text).map(name => ({ name, wants: !new RegExp(`${notFrom}${name}|${name}${notThere}`, 'i').test(text) }));
 
 /** "From any kitchen", "anywhere". */
-export const anyKitchen = /\b(?:any|all|other|every|another|different|kisi bhi|kisi aur|sabhi|saare|sab|doosre|dusre|koi bhi)\s+(?:kitchens?|restaurants?|places?|outlets?)\b|\banywhere\b|\bkahin se bhi\b/;
+export const anyKitchen = /\b(?:any|all|other|every|another|different|kisi bhi|kisi aur|sabhi|saare|sab|doosre|dusre|koi bhi)\s+(?:kitchens?|restaurants?|places?|outlets?)\b|\banywhere\b|\bkahin se bhi\b|\b(?:doesn'?t|does not|needn'?t|not) (?:really )?(?:have to|need to|got to)? ?be (?:from )?(?:that|this|the same|there)(?: (?:kitchen|restaurant|place))?\b|\b(?:kitchen|restaurant|place) (?:koi|kaun ?sa|jo|kuch) bhi\b|\b(?:whichever|whatever|no matter (?:which|what)|don'?t (?:care|mind) (?:which|what)) (?:kitchen|restaurant|place)\b|\b(?:kitchen|restaurant|place) (?:doesn'?t|does not|isn'?t|is not) (?:matter|important)\b/;
 
 /** "I have trouble with wheat" and "milk makes me sick" say no without the word. "Milk is no problem" says yes. */
 const badForMe = (text: string) => text
@@ -87,8 +90,13 @@ export function termsIn(raw: string): Term[] {
     if (next?.wants === false && term.wants === null && kindOf(next) === kindOf(term) && tokens.slice(term.to, next.from).every(token => joins.has(token)) && next.to > next.from &&
       tokens.slice(next.to, next.to + 4).some(token => noAfter.has(token))) term.wants = false;
   }
+  // "Dairy ya ande wala kuch" wants either, and says so at its end.
+  for (const [i, term] of [...found.entries()].reverse()) {
+    const next = found[i + 1];
+    if (next?.wants === true && term.wants === null && kindOf(next) === kindOf(term) && next.to > next.from && tokens.slice(term.to, next.from).every(token => joins.has(token)) && /^wa+l[aei]$/.test(tokens[next.to] ?? '')) term.wants = true;
+  }
   return found.map(({ from, to: _to, ...term }, i) => {
-    const link = i ? tokens.slice(found[i - 1]!.to, from) : [];
+    const link = i ? tokens.slice(found[i - 1]!.to, from).filter(token => !light.has(token)) : [];
     return { ...term, ...(link.every(token => joins.has(token)) && link.some(token => token === 'or' || token === 'ya') && { or: true as const }) };
   });
 }

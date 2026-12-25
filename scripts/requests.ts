@@ -191,7 +191,7 @@ export const requests: Request[] = boxes.flatMap(box => box.say.map((say, i) => 
   id: `${box.field}, ${box.way}, ${(['plain', 'casual', 'hinglish'] as const)[i]}`, box, style: (['plain', 'casual', 'hinglish'] as const)[i]!, say, plan: Array.isArray(box.plan) ? box.plan[i]! : box.plan,
 })));
 
-/** A fourth wording of every box, in its order: a plain one, a casual one, one in Hinglish, and so on. Nobody had seen these when the code was made to fit the others. */
+/** A fourth wording of every box, in its order: a plain one, a casual one, one in Hinglish, and so on. The code was made to fit the first three, and these have shown what was still missing. */
 const fourth = [
   "I'm in the mood for something that has dairy in it", 'no gluten stuff plz, wat u got', 'in mein se gluten kis kis mein hai?',
   'Can you check whether the first dish contains dairy?', 'allergens in 1st n 2nd dish?', 'egg ya dairy wali koi bhi dish dikha do',
@@ -231,6 +231,48 @@ const fourth = [
   "I don't want it any more", 'is my food here yet', 'mera order kitni der mein aayega?',
   "I'd like to cancel my order, please",
 ];
-export const others: Request[] = boxes.map((box, i) => ({
-  id: `${box.field}, ${box.way}, new ${(['plain', 'casual', 'hinglish'] as const)[i % 3]}`, box, style: (['plain', 'casual', 'hinglish'] as const)[i % 3]!, say: fourth[i]!, plan: Array.isArray(box.plan) ? box.plan[i % 3]! : box.plan,
-}));
+/** A fifth one, that neither the code nor the model had seen when they were asked: 93 of the 109 were right. One of the others could mean two things, and it says "of these" now. */
+const fifth = [
+  'got anything with dairy in it', 'gluten nahi hona chahiye khane mein', 'Which ones on the list contain gluten?',
+  'first one got dairy in it?', 'pehli aur doosri dish mein kaun kaun se allergens hain?', "I'd like a dish that contains either egg or dairy.",
+  'same but dairy free', 'gluten se ab koi dikkat nahi', 'Could you find me some Chinese food?',
+  'not chinese, anything else is fine', 'in mein chinese wali dish kaunsi hai?', 'Does the first dish count as Chinese food?',
+  'south indian or chinese, either works', 'in mein se sirf north indian dikhao', "On second thought, I'd prefer street food.",
+  'craving paneer rn', 'rice mat dikhana, baaki kuch bhi chalega', 'Do any of these have paneer?',
+  'diff between 1st and 2nd?', 'idli mil jaye ya dosa, kuch bhi', 'How about a dosa instead?',
+  'changed my mind, idli not dosa', 'Masala Kitchen 17 mein kya kya milta hai?', 'Please leave out Masala Kitchen 17.',
+  'any of these from chaat point 23?', 'pehli dish Chaat Point 23 se aati hai kya?', "I'd like something from either Masala Kitchen 17 or Spice Express 89.",
+  'same thing but skip chaat point 23', 'kitchen koi bhi ho, farak nahi padta', 'What can I get for less than 200 rupees?',
+  'show stuff thats more than 400 rs', 'sabse kam daam wali dish dikhao', 'Which of them costs the least?',
+  '2nd one less than 150 rs?', 'pehli aur doosri dish kitne ki hai?', 'My price range is 150 to 250 rupees.',
+  'too much, got cheaper ones?', 'daam ki parwah nahi ab', 'I need it here within 25 minutes.',
+  'smth that wont come before 45 mins', 'jo sabse pehle aa jaye wo dikhao', 'Which of these would reach me first?',
+  '1st one gets here within 35 min?', 'pehli dish jaldi aayegi ya doosri?', 'It should cost less than 250 rupees and arrive within 30 minutes.',
+  'need it faster than that', 'koi jaldi nahi hai ab, aaram se', 'I love spicy food, what do you have?',
+  'cant handle spicy, smth else', 'zyada se zyada 1 level mirch ho', 'I want a spice level of at least 4.',
+  'whats the least spicy thing here', 'in sab mein sabse kam mirch kis mein hai?', 'How spicy is the second one?',
+  'which ones hotter 1 or 2', 'veg ho aur mirch kam ho', 'Could you make that a little milder?',
+  'any spice lvl is ok now', 'jinki rating 4.5 ya upar ho', 'Which dish has the highest rating of all?',
+  'best rated one out of these?', 'pehli dish ko kitni rating mili hai?', 'How are the first two rated?',
+  '4 stars n up, less than 200 rs', 'rating ke hisaab se lagao, achhi wali pehle', 'Forget about the rating.',
+  'smth from places rated more than 4.5', 'jis kitchen ki rating sabse zyada ho, uska kuch dikhao', 'Which one is made by the best rated kitchen?',
+  'whats masala kitchen 17 rated', 'Masala Kitchen 17 behtar hai ya Spice Express 89?', 'What vegetarian dishes do you have?',
+  'anything as long as theres no meat', 'in mein se shakahari kaunsi hai?', 'Can a Jain eat the first one?',
+  'jain options below 250', 'bas veg wale rakho', "I don't mind meat either.",
+  'i only eat veg, whats good', '3 kilometre ke andar wale kitchen ka khana', 'What can I get from the kitchen closest to me?',
+  'which ones the closest to me', 'pehli dish kitne km door se aayegi?', 'Does the first or the second one come from closer by?',
+  'only price band 1 places pls', '15 minute se pehle pak jaye aisa kuch', 'Which of these is cooked the quickest?',
+  'whats there to eat at 1 am', 'raat ke 1 baje kaun kaun se kitchen khule rehte hain?', 'Can I order from Masala Kitchen 17 at the moment?',
+  'biryani at 12 am pls', 'kuch bade size mein dikhao', 'I still want something sweet, just not a combo.',
+  'which come in large', 'pehli dish combo mein hai kya?', 'The portion should be large or special.',
+  'same in large pls', 'hum teen log hain, sabke liye ek ek dosa', "Can you show me what I've ordered so far?",
+  'no nuts in my order right?', 'ek portion kam kar do', "I'd like another one of those.",
+  'any dairy in what i ordered', 'do le lun toh total kitna banega?', "I'll have the second one, please.",
+  'nvm take it out', 'khana pahunch gaya kya?', 'How much longer until my order arrives?',
+  'pls cancel the order i placed',
+];
+const worded = (name: string, says: string[], styles: Request['style'][]): Request[] => boxes.map((box, i) => {
+  const style = styles[i % 3]!;
+  return { id: `${box.field}, ${box.way}, ${name} ${style}`, box, style, say: says[i]!, plan: Array.isArray(box.plan) ? box.plan[['plain', 'casual', 'hinglish'].indexOf(style)]! : box.plan };
+});
+export const others: Request[] = [...worded('new', fourth, ['plain', 'casual', 'hinglish']), ...worded('later', fifth, ['casual', 'hinglish', 'plain'])];

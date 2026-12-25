@@ -4,29 +4,10 @@ import { which } from '../src/genie/change.ts';
 import { certainly } from '../src/genie/exact.ts';
 import { kitchenWishes, termsIn } from '../src/genie/heard.ts';
 import { settledAlready, wholeOf } from '../src/genie/meant.ts';
-import type { Provider } from '../src/genie/provider.ts';
-import { talk } from './table-helpers.ts';
+import { change, find, guided, look, said, type Call } from './guided.ts';
 
 // A model picks the wrong call now and then. These are calls that a real one has made, or some just like them. Where the words of the
 // customer leave no doubt, they get the right answer all the same, and nothing is ordered or changed that they haven't asked for.
-
-type Call = { name: string; args: object };
-const find = (args: object = {}): Call => ({ name: 'find', args });
-const look = (args: object = {}): Call => ({ name: 'look', args });
-const change = (what: string, args: object = {}): Call => ({ name: 'change', args: { do: what, ...args } });
-const said = (about: string): Call => ({ name: 'talk', args: { about } });
-
-/** A conversation with a model that sends exactly these calls, in this order. */
-async function guided(t: Parameters<typeof talk>[0]) {
-  let calls: Call[] = [];
-  const provider: Provider = { label: 'Offline', async propose() {
-    const call = calls.shift();
-    if (!call) throw new Error('Nobody answers.');
-    return structuredClone(call) as { name: string; args: Record<string, unknown> };
-  } };
-  const page = await talk(t, { provider });
-  return { ...page, say: (text: string, ...sent: Call[]) => { calls = sent; return page.say(text); } };
-}
 
 test('a question about Genie gets an answer about Genie, and somebody hungry gets food', async t => {
   const { say } = await guided(t);

@@ -4,9 +4,9 @@
  * and can be cancelled until cooking starts, and nobody really pays or delivers anything.
  */
 import { city } from '../catalog.ts';
-import { kitchensIn } from '../wants.ts';
 import { join } from '../why.ts';
 import { allergiesIn, minutesIn, priceIn, termsIn } from './heard.ts';
+import { kitchensIn } from './kitchens.ts';
 import { placesIn, tidy } from './read.ts';
 
 const money = '(?:cash|upi|cards?|credit cards?|debit cards?|net ?banking|wallets?|paytm|g ?pay|google pay|phone ?pe|cod)';

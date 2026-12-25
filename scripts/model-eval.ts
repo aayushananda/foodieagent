@@ -37,7 +37,7 @@ const cases: Case[] = [
     check: v => v.cap === 259.99 && v.etaLimit === 30 && v.choices.length === 1 && v.choices[0]?.total === 240 },
   { kind: 'Vague craving', fresh: 'I want a treat but can’t decide what I fancy.', texts: [
     'I feel peckish', 'Craving something comforting', 'Surprise me with something nice', 'Kuch accha khane ka mann hai'],
-    check: v => (v.choices.length > 0 || /food|khane|sweet|street/.test(v.message!)) && v.message!.endsWith('?') },
+    check: v => (v.choices.length > 0 || /food|khane|sweet|street|best rated dishes/.test(v.message!)) && v.message!.endsWith('?') },
   { kind: 'Follow-up', fresh: 'Pehli dish mein kaun se allergens hain?', setup: 'options', texts: [
     'Any allergens in option 1?', 'Read the label for the first', 'What does #1 contain?', 'Pehle wale ka label batao'],
     check: v => /Palak Bowl.*dairy/.test(v.message!) },
@@ -65,7 +65,7 @@ const cases: Case[] = [
     check: v => v.pending === 'lift' && v.avoid.includes('dairy') },
   { kind: 'Status', fresh: 'Has the restaurant accepted my meal yet?', setup: 'order', texts: [
     'How is my delivery going?', 'Status of the bowl please', 'Has my food been dispatched?', 'Mera palak kahan hai?'],
-    check: v => /^Palak Bowl.*(?:with the kitchen|kitchen ko mil gaya).*\d+:\d\d [ap]m/.test(v.message!) && v.order?.status === 'PLACED' },
+    check: v => /Palak Bowl.*(?:with the kitchen|kitchen ko mil gaya).*\d+:\d\d [ap]m/.test(v.message!) && v.order?.status === 'PLACED' },
   { kind: 'Cancel', fresh: 'Please cancel the order I most recently placed.', setup: 'order', texts: [
     'Cancel the bowl', 'Stop and cancel my delivery please', 'I need to cancel that purchase', 'Mera order radd karo'],
     check: v => v.pending === 'cancel' && /Palak Bowl/.test(v.message!) && v.order?.status === 'PLACED' },

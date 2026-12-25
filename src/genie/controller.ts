@@ -5,7 +5,7 @@ import { Problem } from '../errors.ts';
 import { kindOf, onTheMenu, plainWords } from '../names.ts';
 import { listedAllergens } from '../policy.ts';
 import type { Principal } from '../profile.ts';
-import { inside, isKitchen, kitchensIn, meaningOf, noMeat, present, sameKitchen, settled, sortOf, UNLISTED, type Sort } from '../wants.ts';
+import { inside, isKitchen, meaningOf, noMeat, present, sameKitchen, settled, sortOf, UNLISTED, type Sort } from '../wants.ts';
 import { join, nowhere, short, tidy as round } from '../why.ts';
 import { capital, heat, superlative } from '../wording.ts';
 import { actionPolicy, approval, consents, unverified } from './actions.ts';
@@ -17,6 +17,7 @@ import { certainly, noFood, onlyWishes, type Certain, type Sure } from './exact.
 import { apartFrom, either, inItsPlace, inTheirWords, instead, leftOver, onTop, ownPart, realKitchens, titleOf, together, type Asked, type Either } from './finding.ts';
 import { allergiesIn, eats, minutesIn, priceIn, termsIn } from './heard.ts';
 import { binding, cap, current, limits, ofOrder } from './intent.ts';
+import { kitchensIn } from './kitchens.ts';
 import { language } from './language.ts';
 import { blocked, focused, look, valueOf, type Inquiry } from './look.ts';
 import { note } from './metrics.ts';
@@ -25,7 +26,7 @@ import { active, called, cancelling, publicOrder, statusOf, visible, type Receip
 import type { Change, Find, Plan } from './plan.ts';
 import { decide, redact, turnAllowance, type Facts } from './planner.ts';
 import type { Provider } from './provider.ts';
-import { dishWords, hungry, tidy } from './read.ts';
+import { asks, dishWords, hungry, placesIn, tidy } from './read.ts';
 import { screen, type Event } from './screen.ts';
 import { answerTo, topicOf, withTheirName } from './service.ts';
 import { mend } from './spelling.ts';
@@ -589,7 +590,11 @@ export class Controller {
           return again({ ...(price !== undefined && { under_inr: undefined, max_price_inr: price }), ...(minutes !== undefined && { max_eta_minutes: minutes }) }, kept);
         }
         case 'widen': {
-          requestLabel = wish.taste ? 'Any spice' : wish.price ? 'Any price' : 'No hurry';
+          requestLabel = wish.stars ? 'Any rating' : wish.taste ? 'Any spice' : wish.price ? 'Any price' : 'No hurry';
+          if (wish.stars) {
+            const { dish_rating: _dish, rating: _kitchen, ...ranges } = filters.ranges ?? {};
+            filters = present({ ...filters, ranges: Object.keys(ranges).length ? ranges : undefined, ...(['dish_rating', 'rating'].includes(filters.sort_by ?? '') && { sort_by: undefined, sort_order: undefined }) });
+          }
           if (wish.taste) {
             const { spice_level: _spice, ...ranges } = filters.ranges ?? {};
             filters = present({ ...filters, ranges: Object.keys(ranges).length ? ranges : undefined, ...(filters.sort_by === 'spice_level' && { sort_by: undefined, sort_order: undefined }) });
@@ -690,7 +695,7 @@ export class Controller {
     const change = async (plan: Change, guess: boolean): Promise<string> => {
       next.choices = choices;
       // Another size is another dish. They get to see it before anything lands on their order.
-      const size = guess && ['add', 'swap', 'set', 'more'].includes(plan.what) ? otherSize(text) : undefined;
+      const size = guess ? otherSize(text) : undefined;
       if (size) {
         const { open, focus } = near();
         const dish = [...choices, ...cart.lines].find(row => row.dish_id === (open ?? focus)) ?? (!choices.length && cart.lines.length === 1 ? cart.lines[0] : undefined);
@@ -703,20 +708,28 @@ export class Controller {
       const times = /\b(?:tripl\w*|thrice|teen gun[aei])\b/.test(tidy(text)) ? 3 : /\b(?:doubl\w*|twice|dugn[aei]|dogun[aei])\b/.test(tidy(text)) ? 2 : 0;
       // "Double it" and "quantity do plates kar do" say how many there should be, and a model may take that for one more.
       const exact = guess && ['add', 'more', 'less'].includes(plan.what) && cart.lines.length > 0 && !asksFor(text, plan.what as 'more') && asksFor(text, 'set') && (times > 0 || said.length === 1);
-      const what = exact ? 'set' : plan.what === 'remove' && sides(text) ? 'swap' : first ? 'add' : plan.what;
+      // "I'd like another one of those" and "switch to option 2" say what to do, whatever a model calls it. They have to ask for one thing only.
+      const kinds = guess && plan.what !== 'review' && plan.what !== 'allow' && !(plan.what === 'order' ? cart.lines.length > 0 : asksFor(text, plan.what)) ? (['add', 'swap', 'set', 'more', 'less', 'remove', 'empty', 'cancel'] as const).filter(kind => asksFor(text, kind)) : [];
+      const theirs = kinds.length === 1 ? kinds[0] : kinds.length === 2 && cart.lines.length && kinds.includes('add') && kinds.includes('more') ? 'more' : undefined;
+      // "Another one of those" is one more of what they have, unless they name something else.
+      const another = guess && plan.what === 'add' && cart.lines.length > 0 && /\b(?:another|one more|1 more|ek aur|same again)\b/.test(tidy(text)) && !/\b(?:another|other|different|doosr[aei]) (?:dish|thing|item|meal|kitchen|kind)\b|\belse\b/.test(tidy(text)) && !termsIn(text).length && !which(text, choices).one;
+      const what = exact ? 'set' : another ? 'more' : plan.what === 'remove' && sides(text) ? 'swap' : first ? 'add' : theirs ?? plan.what;
       // Nothing to change here, and an order that a kitchen has already.
       if (!cart.lines.length && ['remove', 'set', 'more', 'less', 'empty'].includes(what) && (await placed()).map(publicOrder).some(active)) {
         return pick("That order is with the kitchen already, so I can't change it. What would you like in a new one?", 'Woh order kitchen ke paas hai, isliye badal nahi sakta. Naye order mein kya chahiye?');
       }
       if (guess && what !== 'review' && what !== 'order' && what !== 'allow' && !asksFor(text, what) && !(first && asksFor(text, 'more'))) {
         // "Can I get that in large?" changes nothing on an empty order. It's a wish about what they are looking at.
-        const wishes = cart.lines.length ? [] : termsIn(text).filter(term => !term.sort && term.wants !== false && ['size', 'taste', 'mark'].includes(term.meaning?.is ?? ''));
+        // "Changed my mind, idli not dosa" is one as well, as long as nothing is on the order that it could be about.
+        const wishes = cart.lines.length ? [] : termsIn(text).filter(term => !term.sort && term.wants !== false && ['size', 'taste', 'mark', ...(asks.test(tidy(text)) ? [] : ['name', 'cuisine'])].includes(term.meaning?.is ?? ''));
         if (wishes.length) return finding({ do: 'find', search: wishes.reduce((all, term) => plus(all, term), {} as SearchInput), free: [] }, true);
         throw new Problem('NOT_A_CHANGE', 'They have not asked for this.');
       }
       // A model can't multiply an order. The number has to be theirs.
-      const wrongCount = guess && !exact && (said.length > 1 || (plan.count !== undefined && plan.count > 1 && !said.includes(plan.count)));
-      const count = exact ? said[0] : plan.count ?? said[0];
+      // "Put option 2 in my cart" has a place in it, and no number of portions.
+      const spotted = guess && !said.length && plan.count !== undefined && placesIn(tidy(text), 6).includes(plan.count);
+      const wrongCount = guess && !exact && !spotted && (said.length > 1 || (plan.count !== undefined && plan.count > 1 && !said.includes(plan.count)));
+      const count = exact ? said[0] : spotted ? 1 : plan.count ?? said[0];
       switch (what) {
         case 'review': case 'order':
           if (notYet.test(text)) return pick("Okay, I haven't ordered anything. Your dishes are still there.", 'Theek hai, kuch order nahi kiya. Aapki dishes waise hi hain.');

@@ -22,7 +22,8 @@ export function inSearch(term: Term, search: SearchInput, parts: Requirement[] =
     return inOrderOf(by, search.sort_by) || (by === 'dish_rating' && !!ranges.rating) || !!ranges[by] || bounded ? true : null;
   }
   const m = term.meaning!;
-  const same = (word: string) => { const other = meaningOf(word); return meets(m, other); };
+  // "Indian" is more than "South Indian", and so it isn't what they said.
+  const same = (word: string) => { const other = meaningOf(word); return m.is === 'cuisine' && other.is === 'cuisine' ? m.cuisines.length === other.cuisines.length && meets(m, other) : meets(m, other); };
   // "Egg biryani, but no egg" leaves the egg out. Then every egg biryani has a reason on its lid.
   if (m.is === 'allergen' && term.wants === false && m.labels.every(label => exclude_allergens.includes(label as never))) return false;
   // The word itself, such as "rice" in "fried rice".
@@ -135,10 +136,10 @@ export function asTested(text: string, plan: Look): Look {
 
 /** What a question asks about, when it says so in plain words. */
 const topics: [About, RegExp][] = [
-  ['km', /\bhow far\b|\bdistance\b|\bfar (?:away|is|from)\b|\bkitn[aei] door\b|\bdoori\b/],
+  ['km', /\bhow far\b|\bhow many (?:kms?|kilomet\w+)\b|\bdistance\b|\bfar (?:away|is|from)\b|\bkitn[aei] door\b|\bdoori\b/],
   ['minutes', /\bhow (?:long|soon|quickly|many minutes)\b(?!.*\bopen\b)|\bdelivery time\b|\bkitn[aei] (?:der|time|samay|waqt|minute|min)\b|\bkab (?:tak )?(?:aa|mil|pahun)\w*/],
   ['price', /\b(?:price(?! bands?)|cost|costs|daam)\b|\bhow much\b(?! (?:time|longer|spic))|\bkitne (?:ka|ki|ke|rupaye|paise)\b/],
-  ['rating', /\b(?:rating|rated|stars?)\b/], ['spice', /\bhow (?:spicy|hot)\b|\bspice level\b|\bkitn[aei] (?:teekh|tikh|spicy|mirch)\w*/],
+  ['rating', /\b(?:ratings?|rated|stars?)\b/], ['spice', /\bhow (?:spicy|hot)\b|\bspice level\b|\bkitn[aei] (?:teekh|tikh|spicy|mirch)\w*/],
   ['hours', /\bopening (?:hours|times?)\b|\b(?:earliest|first|next) (?:opening|to open)\b|\bhow (?:long|late) .*\b(?:open|order)\b|\b(?:when|what time) (?:do|does|will|is|are|can) .*\b(?:open\w*|clos\w*|serv\w*|start\w*|begin\w*)\b|\b(?:kab|kitne baje)(?: tak)? (?:\w+ )?(?:khul|band|shuru)\w*/],
 ];
 /** A question the way they asked it. A model may have heard a price in "kitna door hai?", or have left out the hour. */

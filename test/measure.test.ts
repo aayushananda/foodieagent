@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { measures, sideOf } from '../src/genie/measure.ts';
+import { amountsIn, measures, sideOf } from '../src/genie/measure.ts';
 import { mend } from '../src/genie/spelling.ts';
 
 // A model mixes up less and more, and it mixes up a kitchen with its dishes. Their own words leave no doubt about either.
@@ -41,4 +41,21 @@ test('the best kitchen is no best dish, and cooked in ten minutes is not here in
     return got === want ? [] : [`${say}: ${got || 'nothing'}, and not ${want || 'nothing'}`];
   });
   assert.deepEqual(wrong, []);
+});
+
+test('every number is read with its unit and its side, and a number of something else is left alone', () => {
+  const signs = { at_least: '>=', at_most: '<=', over: '>', under: '<' } as const;
+  const read = (say: string) => amountsIn(mend(say)).map(({ field, range }) => field + Object.entries(range).map(([end, n]) => signs[end as keyof typeof signs] + n).join('&')).join(' ');
+  const cases: [string, string][] = [
+    ['under 300', 'total_inr<300'], ['₹300 max', 'total_inr<=300'], ['1,200 rupees se kam', 'total_inr<1200'], ['budget: 300', 'total_inr<=300'], ['mera budget 300 hai', 'total_inr<=300'], ['my new ceiling is 350 rupees', 'total_inr<=350'], ['Set a spending cap of 350', 'total_inr<=350'],
+    ['Something between 150 and 250 rupees', 'total_inr>=150 total_inr<=250'], ['150-250 rs', 'total_inr>=150 total_inr<=250'], ['150 se 250 ke beech kuch', 'total_inr>=150 total_inr<=250'], ['over 100 and up to 200', 'total_inr>100 total_inr<=200'], ['2 plates under 200', 'total_inr<200'],
+    ['in 45 minutes or later', 'eta_minutes>=45'], ['nothing before 45 min pls', 'eta_minutes>=45'], ['1 ghante mein', 'eta_minutes<=60'], ['between 30 and 45 minutes', 'eta_minutes>=30 eta_minutes<=45'],
+    ['smthing cookd in less than 15 min', 'prep_minutes<15'], ['15 minute mein ban jaye', 'prep_minutes<=15'],
+    ['4 ya usse zyada rating', 'dish_rating>=4'], ['4.5+ rated stuff', 'dish_rating>=4.5'], ['4 stars', 'dish_rating>=4'], ['kitchens rated over 4.5', 'rating>4.5'], ['4 se zyada rating aur 200 se kam', 'dish_rating>4 total_inr<200'],
+    ['spice level 4', 'spice_level>=4&<=4'], ['atleast spice 4', 'spice_level>=4'], ['zyada se zyada 1 level mirch', 'spice_level<=1'], ['price band 1', 'price_band>=1&<=1'], ['price band 2 or less', 'price_band<=2'],
+    ['within 3 km', 'distance_km<=3'], ['3 km ke andar', 'distance_km<=3'], ['between 3 and 5 km', 'distance_km>=3 distance_km<=5'], ['undr 250 n within 30 min', 'total_inr<250 eta_minutes<=30'],
+    // Dishes, people, places, hours of the day, calories and a kitchen's own number. And nobody can tell what these minutes or stars are of.
+    ...['add 2 of them', 'for 4 people', 'option 2', 'the 2nd one', 'open at 9 pm', '9 baje ke baad', 'at 21:30', 'under 500 calories', '300 g paneer', '2k', '12 Sample Street', 'something from Masala Kitchen 17', '200', 'rated 6 or more', 'spice 7', 'cooked in 15 minutes and here in 30', 'best dish from this kitchen with 4 stars', 'is Masala Kitchen 17 rated above 4?'].map((say): [string, string] => [say, '']),
+  ];
+  assert.deepEqual(cases.flatMap(([say, want]) => (read(say) === want ? [] : [`${say}: ${read(say) || 'nothing'}, and not ${want || 'nothing'}`])), []);
 });

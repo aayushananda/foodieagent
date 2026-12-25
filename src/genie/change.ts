@@ -8,7 +8,7 @@ import { count, dishName, it, narrows, numberIn, pointedAt, tidy } from './read.
 // have to ask for it, say how many, and point at one dish. Whatever they leave open becomes a question, never a change.
 
 const verbs: Record<Exclude<Change['what'], 'review' | 'order' | 'allow'>, RegExp> = {
-  add: /\b(?:add|put|take|choose|pick|include|want|select|get|give|have|order|go with|jod\w*|daal\w*|dalo|dal do|lena|lelo|le lo|lunga|lungi|loonga|loongi|de do|dedo|chahiye|mangwa\w*|manga\w*)\b/,
+  add: /\b(?:add|put|take|(?:i'?d|we'?d|i would|we would) like|choose|pick|include|want|select|get|give|have|order|go with|jod\w*|daal\w*|dalo|dal do|lena|lelo|le lo|lunga|lungi|loonga|loongi|de do|dedo|chahiye|mangwa\w*|manga\w*)\b/,
   set: /\b(?:make|change|set|increase|decrease|reduce|double|triple|twice|update|quantity|portions?|plates?|kar do|kardo|karo|kar dena|badal\w*|bana do|need|want|chahiye)\b/,
   more: /\b(?:more|another|extra|additional|add|plus|increase|aur|badha\w*|zyada)\b/,
   less: /\b(?:less|fewer|reduce|decrease|remove|minus|drop|take|kam|ghata\w*|hata\w*)\b/,
@@ -27,7 +27,7 @@ const picks = /^(?:(?:ok(?:ay)?|yes|haan)[, ]+)?(?:the )?(?:first|second|third|f
 
 /** What they tell Genie to do, without the words around it. "Can you add it?" is a request and no question. */
 const plainly = (raw: string) => {
-  const text = tidy(raw).replace(/[.!]+$/, '').replace(/^(?:no|nah|nope|nahi|actually|arre|oh)[, ]+(?=\w)/, '');
+  const text = tidy(raw).replace(/[.!]+$/, '').replace(/^(?:(?:no|nah|nope|nahi|actually|arre|oh|never ?mind|nvm|(?:i(?:'ve)? )?changed my mind|on second thoughts?|ok(?:ay)?|so|then|and|hmm+)[, ]+)+(?=\w)/, '');
   const asked = polite.exec(text);
   const says = asked ? (/^(?:.*)can i /.test(text) ? 'get ' : '') + asked[1]! : text;
   // "Make it two, no peanuts" is a yes to two and a no to peanuts.

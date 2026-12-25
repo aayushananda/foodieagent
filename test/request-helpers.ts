@@ -36,11 +36,22 @@ export const again = (calls: Map<string, Plan[]>): Provider => ({ label: 'Offlin
   return structuredClone(plan) as { name: string; args: Record<string, unknown> };
 } });
 
+/** Asks each of these requests with the calls that belong to it. The same request can come more than once. */
+export function replayed(jobs: { request: Request; calls: Plan[]; what?: string }[]) {
+  const calls = new Map<string, Plan[]>();
+  const left = Map.groupBy(jobs, job => job.request.say);
+  return everyone(again(calls), jobs.map(job => job.request), undefined, undefined, ({ say }) => {
+    const job = left.get(say)!.shift()!;
+    calls.set(say, [...job.calls]);
+    return job.what ? ` (${job.what})` : '';
+  });
+}
+
 /** Each part is a file of its own, so that they can run at the same time. */
 export const parts = 3;
 export const partOf = (part: number) => all.filter(({ box }) => boxes.indexOf(box) % parts === part);
 /** Asks a few people's requests at the same time. Gives back what is wrong, how many were answered, and every sentence that no tool backs. */
-export async function everyone(provider: Provider, mine: Request[], fine: (asked: Asked) => boolean = () => false, judge?: (asked: Asked) => string[]) {
+export async function everyone(provider: Provider, mine: Request[], fine: (asked: Asked) => boolean = () => false, judge?: (asked: Asked) => string[], before: (request: Request) => string = () => '') {
   const doubts: string[] = [];
   const h = await harness({ provider, budget: most, hooks: { onDoubt: (says, missing) => doubts.push(`${says} (${missing.join()})`) } });
   try {
@@ -64,14 +75,15 @@ export async function everyone(provider: Provider, mine: Request[], fine: (asked
     const work = async ({ own, city, app }: Queue) => {
       const person: Person = { city, diet: 'nonveg', avoid: [], budget: null };
       for (const request of own) {
+        const what = before(request);
         try {
           const asked = await ask(app ?? await newcomer(city), request, menu);
           if (fine(asked)) continue;
           answered++;
           const found = judge ? judge(asked) : wrong(asked, person, at);
-          if (found.length) faults.push(`${request.id}: “${request.say}”\n    “${asked.answer.says}”\n    ${found.slice(0, 3).join('\n    ')}`);
+          if (found.length) faults.push(`${request.id}: “${request.say}”${what}\n    “${asked.answer.says}”\n    ${found.slice(0, 3).join('\n    ')}`);
         } catch (error) {
-          faults.push(`${request.id}: “${request.say}”\n    ${error}`);
+          faults.push(`${request.id}: “${request.say}”${what}\n    ${error}`);
         }
       }
     };

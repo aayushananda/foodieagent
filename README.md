@@ -153,13 +153,15 @@ Nothing is dropped silently. When the menu has no word for a wish, such as prote
 
 `npm test` includes strict TypeScript checks, developer tests, an isolated test database and loopback SDK calls with a fixed test clock. It runs at any hour. It does not require an already running HTTP server.
 
-The [audit](docs/AUDIT.md) checks what an answer says, and not only that it arrives. Its [right answers](scripts/audit-answers.ts) are worked out from the database with code of their own. A small part of it runs with the normal tests. These run the rest. Only the last one uses a real model, it spends that model's daily requests, and it goes on from where it stopped.
+The [audit](docs/AUDIT.md) checks what an answer says, and not only that it arrives. Its [right answers](scripts/audit-answers.ts) are worked out from the database with code of their own. A small part of it runs with the normal tests. These run the rest. The ones with `groq` use the real model and spend its daily requests. `live-requests.ts` goes on from where it stopped.
 
 ```sh
 node scripts/audit-answers.ts        # about 34,000 answers in two to three minutes
 node scripts/labels.ts               # dishes whose label doesn't match their name
 node scripts/live-requests.ts        # the 327 requests of the audit with the stand-in for the model
 node scripts/live-requests.ts groq   # the same with the real model, until the day's limit
+node scripts/live-requests.ts groq fresh   # 218 more, worded in two other ways
+node scripts/model-eval.ts --groq    # 64 older messages, and 16 more with --fresh
 ```
 
 With `npm start` running, use a second terminal for the live-clock checks below. They create fresh local accounts and simulated orders, then cancel the orders. Run them between 10:00 and 23:00 IST while the Bengaluru kitchens are open, allowing time to complete checkout before closing.

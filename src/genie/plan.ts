@@ -108,6 +108,7 @@ function sortIn(sort: string | undefined): Sort | null {
 /** "1 am" and "1:00" are 01:00. */
 export function clockIn(time: string | undefined): string | undefined {
   if (!time) return undefined;
+  if (/^(?:midnight|noon)$/i.test(time.trim())) return /noon/i.test(time) ? '12:00' : '00:00';
   const [, hour, minute = '00', half] = time.toLowerCase().trim().match(/^(\d{1,2})(?:[:.](\d{2}))?\s*(am|pm)?$/) ?? wrong();
   const h = Number(hour) % (half ? 12 : 24) + (half === 'pm' ? 12 : 0);
   if (Number(hour) > 24 || Number(minute) > 59) wrong();
@@ -117,10 +118,12 @@ export function clockIn(time: string | undefined): string | undefined {
 type Wishes = Pick<FindArgs, 'with' | 'any' | 'without' | 'limits' | 'sort' | 'open_at'>;
 /** The model's words as a search. */
 function searchOf(args: Wishes & { count?: number }): { search: SearchInput; free: Free[] } {
-  const { ranges, free } = rangesOf(args.limits);
+  // "spice>=4" is a limit, also where a model has put it with the words.
+  const isLimit = (word: string) => /[<>=≤≥]/.test(word);
+  const { ranges, free } = rangesOf([...args.limits ?? [], ...(args.with ?? []).filter(isLimit)]);
   const sort = sortIn(args.sort);
   return { free, search: settled(phrased(present({
-    with: args.with, with_any: args.any, without: args.without, ranges: Object.keys(ranges).length ? ranges : undefined, quantity: args.count === 1 ? undefined : args.count,
+    with: args.with?.filter(word => !isLimit(word)), with_any: args.any, without: args.without, ranges: Object.keys(ranges).length ? ranges : undefined, quantity: args.count === 1 ? undefined : args.count,
     open_at: clockIn(args.open_at), sort_by: sort?.by, sort_order: sort ? sort.down ? 'desc' as const : 'asc' as const : undefined,
   }))) };
 }
@@ -166,8 +169,8 @@ export function planOf(raw: { name: string; args: unknown }): Plan {
     case 'look': {
       const args = check(look);
       // "What time do they open?" has no time in it, and nothing to sort by.
-      const opening = [args.sort, args.open_at].some(says => /open|hour|clos|earl|\?|time|tomorrow|morning/i.test(says ?? ''));
-      if (opening) Object.assign(args, { about: [...new Set([...args.about ?? [], 'hours'])], sort: /open|hour|clos/i.test(args.sort ?? '') ? undefined : args.sort, open_at: /^\d/.test(args.open_at ?? '') ? args.open_at : undefined });
+      const clock = !args.open_at || /^\s*(?:\d|midnight|noon)/i.test(args.open_at);
+      if (!clock || /open|hour|clos|earl|\?|time|tomorrow|morning/i.test(args.sort ?? '')) Object.assign(args, { about: [...new Set([...args.about ?? [], 'hours'])], sort: /open|hour|clos/i.test(args.sort ?? '') ? undefined : args.sort, open_at: clock ? args.open_at : undefined });
       const about = (args.about ?? []).map(topic => {
         const plain = topic.toLowerCase().replaceAll(' ', '_') as About;
         return plain in numbers || (facts as readonly string[]).includes(plain) ? plain : wrong();

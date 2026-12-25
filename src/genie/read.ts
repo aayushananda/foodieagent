@@ -3,8 +3,9 @@ import { inName } from '../close.ts';
 import { kindOf, plainWords } from '../names.ts';
 import type { SearchInput } from '../contract.ts';
 import { unsaid } from '../silent.ts';
-import { countOf, isKitchen, isManner, kitchensIn, listed, meaningOf, oneName, type Meaning } from '../wants.ts';
+import { countOf, isKitchen, isManner, listed, meaningOf, oneName, type Meaning } from '../wants.ts';
 import { allergiesIn, hourIn, kitchenWishes, minutesIn, numbersIn, opens, priceIn, termsIn } from './heard.ts';
+import { kitchensIn } from './kitchens.ts';
 import type { Inquiry } from './look.ts';
 import type { About } from './plan.ts';
 
@@ -14,7 +15,7 @@ import type { About } from './plan.ts';
 /** "Spice Express 89" says nothing about spice, and "Chaat Point 23" nothing about chaat. */
 const apartFromKitchens = (raw: string) => kitchensIn(raw).reduce((left, name) => left.replace(name, ' , '), raw);
 /** "Only the North Indian ones" picks from what they were looking at, whatever food it names. */
-export const narrows = /\b(?:only|just|sirf|bas|keval)\b(?: [\w-]+){1,4} (?:ones|wal[aei]|waal[aei])\b|\bthe(?: [\w-]+){1,3} ones\b/;
+export const narrows = /\b(?:only|just|sirf|bas|keval)\b(?: [\w-]+){1,4} (?:ones|wal[aei]|waal[aei])\b|\bthe(?: [\w-]+){1,3} ones\b|\b(?:in ?mein|in ?me|in (?:sab|dono|teeno) (?:mein|me)) (?:se )?(?:only|just|sirf|bas|keval)\b|\b(?:only|just|sirf|bas|keval)\b.* (?:of|from|among|out of) (?:these|those|them)\b/;
 export const tidy = (raw: string) => raw.toLowerCase().normalize('NFKC').replace(/[’‘`´]/g, "'").replace(/[“”"]/g, '').replace(/\s+/g, ' ').trim();
 
 /** Words for allergens on a label, and for food that always counts as one of them. */
@@ -57,11 +58,13 @@ export function placesIn(text: string, choices: number) {
   return [...found].sort((a, b) => a - b);
 }
 export const it = /\b(?:it|its|it's|this|that|this one|that one|yeh?|is(?:me|mein|ka|ki|ke|ko)|ise|issi|woh?|us(?:me|mein|ka|ki|ke|ko)|use(?= )|iss?e)\b/;
+/** "Which dish has the highest rating of all?" points at no dish, and looks for one. */
+const ofAll = /\b(?:which|what|kaun ?s[aei])\b.*\b(?:best|highest|top|most|lowest|worst|sabse)\b|\b(?:best|highest|top|lowest|worst) (?:rated|rating)\b(?!.*\b(?:these|those|them)\b)/;
 const those = /\b(?:these|those|any of|either|all of|each|which one|which ones|which of|which dish|which dishes|the (?:dishes|options)|in(?:me|mein|mein se|ka|ke|ki)|kaun ?s[aei]|sab (?:mein|me)|here|on the table)\b/;
 /** Only what is in front of them. "Which dish" can also mean any on the menu. */
 const ofThese = /\b(?:of (?:these|those|them)|in(?:me|mein|mein se| sab mein| dono mein)|on the table)\b/;
 /** "Which ones are Chinese?", "inme se sabse sasta kaunsa hai?" picks among the dishes on the table. "Which ones do you have?" doesn't. */
-const picking = /^(?:(?:and|so|but|ok|okay|then|hey|genie|now|aur|toh?|achha|accha)[, ]+)*which ones?\b(?! (?:do|can|could|would|should|will|did) (?:you|i|we|they)\b)|\b(?:which|what|any|kaun ?s[aei]|kis\w*|kitn[ei]|koi)\b.*\b(?:(?:of|from|among|amongst|out of) (?:these|those|them)\b(?! (?:kitchens?|restaurants?|places?))|on the table\b)|\b(?:in ?mein|in ?me|in (?:sab|dono|teeno) (?:mein|me))\b(?: se)?\b/;
+const picking = /^(?:(?:and|so|but|ok|okay|then|hey|genie|now|aur|toh?|achha|accha)[, ]+)*which (?:ones?|(?:are|come|have|contain|cost|take|arrive|get)(?!.*\b(?:kitchens?|restaurants?|places?)\b))\b(?! (?:do|can|could|would|should|will|did) (?:you|i|we|they)\b)|\b(?:which|what|any|kaun ?s[aei]|kis\w*|kitn[ei]|koi)\b.*\b(?:(?:of|from|among|amongst|out of) (?:these|those|them)\b(?! (?:kitchens?|restaurants?|places?))|on the table\b)|\b(?:in ?mein|in ?me|in (?:sab|dono|teeno) (?:mein|me))\b(?: se)?\b/;
 export const picksOne = (text: string) => picking.test(tidy(text)) && !/\b(?:none|not any|don'?t (?:want|like)|other than|instead|something else|anything else|kuch aur|koi aur)\b/.test(tidy(text));
 
 export const mine = /\b(?:my|the|our|mera|mere|last|latest) (?:orders?|deliver(?:y|ies)|food|khana)\b|\btrack\b/;
@@ -211,6 +214,14 @@ function firstQuestion(raw: string): Inquiry | null {
   const either = orNot.test(text) || vegOrNot.test(text) || hotOrMild.test(text);
   const asking = either || asks.test(text) || nahiToh.test(text);
   const diet = /\bjain\b/.test(text) ? 'jain' : /\bvegan\b/.test(text) ? 'vegan' : /\b(?:veg|vegetarian|veggie|shakahari)\b/.test(text) ? 'veg' : undefined;
+  const quantity = portionsIn(text);
+  const about = (topic: About | null, test: SearchInput | null = null, more: Partial<Inquiry> = {}): Inquiry => ({ at: [], about: topic ? [topic] : [], test, sort: null, ...(either && { which: true }), ...more });
+  const money = /\b(?:prices?(?! bands?)|costs?|rate|daam|total|pay|kitne (?:ka|ki|ke|mein|me|rupaye|paise)|kitn[ae] (?:hai|hoga|hoge|lagega|ka|paisa)|how much(?! time))\b/.test(text);
+  if ((money && /\b(?:if|agar|suppose|would)\b|\b(?:karun|karu|karoon|karein|kar dun|lun|loon|mangaun) toh?\b/.test(text)) || /\bwhat if (?:i|we)\b|^agar\b.*\b(?:dun|doon|karun|loon|lun)\b/.test(text)) {
+    const times = /\b(?:doubl\w*|twice)\b/.test(text) ? 2 : /\btripl\w*\b/.test(text) ? 3 : undefined;
+    const many = quantity ?? numberIn(text.match(new RegExp(`\\b(?:make|made|had|have|order(?:ed)?|take|took|get|got|add(?:ed)?|kar\\w*|lun|loon|le\\w*) (?:it |that |them |this )?${count}\\b`))?.[1] ?? text.match(new RegExp(`\\b${count} (?:kar\\w*|lun|loon|le\\w*|hote|hoti)\\b`))?.[1] ?? '-');
+    if (times || many > 0) return about('price', null, { whatIf: times ? { times } : { count: many } });
+  }
   if (mine.test(text) || basket.test(text)) {
     // What their order costs and where it is has other answers. What is in its dishes is on the labels.
     if (!placesIn(text, 6).length && ((labels.length && asking && (contains.test(text) || safe.test(text) || nahiToh.test(text))) || labelWords.test(text) || (asking && /\bsafe\b/.test(text))))
@@ -219,14 +230,6 @@ function firstQuestion(raw: string): Inquiry | null {
     const eats = /\bnon[ -]?veg\w*|\b(?:meat|maa?ns|maas)\b/.test(text) ? 'nonveg' : diet;
     if (eats && asking && !placesIn(text, 6).length && !seeking.test(text) && !/\b(?:options?|(?:is|are) there|for my)\b/.test(text)) return { at: [/\b(?:last|latest|previous|pichhl[aei])\b/.test(text) ? 'orders' : 'bill'], about: [], test: { with: [vegOrNot.test(text) ? 'veg' : eats] }, sort: null, ...(either && { which: true }) };
     if (mine.test(text) || (!labelWords.test(text) && !made.test(text))) return null;
-  }
-  const quantity = portionsIn(text);
-  const about = (topic: About | null, test: SearchInput | null = null, more: Partial<Inquiry> = {}): Inquiry => ({ at: [], about: topic ? [topic] : [], test, sort: null, ...(either && { which: true }), ...more });
-  const money = /\b(?:prices?(?! bands?)|costs?|rate|daam|total|pay|kitne (?:ka|ki|ke|mein|me|rupaye|paise)|kitn[ae] (?:hai|hoga|hoge|lagega|ka|paisa)|how much(?! time))\b/.test(text);
-  if ((money && /\b(?:if|agar|suppose|would)\b|\b(?:karun|karu|karoon|karein|kar dun|lun|loon|mangaun) toh?\b/.test(text)) || /\bwhat if (?:i|we)\b|^agar\b.*\b(?:dun|doon|karun|loon|lun)\b/.test(text)) {
-    const times = /\b(?:doubl\w*|twice)\b/.test(text) ? 2 : /\btripl\w*\b/.test(text) ? 3 : undefined;
-    const many = quantity ?? numberIn(text.match(new RegExp(`\\b(?:make|made|had|have|order(?:ed)?|take|took|get|got|add(?:ed)?|kar\\w*|lun|loon|le\\w*) (?:it |that |them |this )?${count}\\b`))?.[1] ?? text.match(new RegExp(`\\b${count} (?:kar\\w*|lun|loon|le\\w*|hote|hoti)\\b`))?.[1] ?? '-');
-    if (times || many > 0) return about('price', null, { whatIf: times ? { times } : { count: many } });
   }
   const label = (safely = false, without = false) => about('label', labels.length ? without ? { exclude_allergens: labels } : { with_any: labels } : null, safely ? { safe: true } : {});
 
@@ -262,7 +265,7 @@ function firstQuestion(raw: string): Inquiry | null {
   if (money && !/\b(?:under|below|within|up to|less than|cheaper|any price|change)\b/.test(text)) return about('price', null, quantity ? { count: quantity } : {});
   if (asking && (pointsAt || /^(?:how far|kitn[aie] door)\b/.test(text)) && /\bhow far\b|\bfar(?: away)?[?.! ]*$|\bkitn[aie] door\b|\bdoor hai\b/.test(text)) return about('km');
   if (asking && pointsAt && facts.some(([topic, words]) => topic === 'kitchen_rating' && words.test(text))) return about('kitchen_rating');
-  if (asking && /\b(?:rating|rated|stars?|any good|good(?! (?:for|with)\b)|tasty)\b/.test(text) && pointsAt) return about('rating');
+  if (asking && /\b(?:rating|rated|stars?|any good|good(?! (?:for|with)\b)|tasty)\b/.test(text) && pointsAt && !ofAll.test(text)) return about('rating');
   if (asking && /\b(?:which (?:kitchen|restaurant)|who (?:makes|cooks|sells)|where (?:is|does) (?:it|this|that|the .+) (?:from|come)|kahan se|kis (?:kitchen|restaurant))\b/.test(text)) return about('kitchen');
   if (/\b(?:tell me (?:more |something )?about|describe|(?:know |hear |say )?more about|details? (?:of|for|about|on)|info\w* (?:of|for|about|on)|explain|ke ba?are (?:me|mein|main)|what (?:kind|sort|type) of)\b/.test(text)) return about('everything');
   if (/^(?:what is|what's|whats) (?:the )?(?:first|second|third|fourth|fifth|sixth|last|it|this|that)\b/.test(text) || (pointsAt && /\b(?:wal[aei]|yeh?|woh?) kya (?:hai|hota)\b/.test(text))) return about('everything');

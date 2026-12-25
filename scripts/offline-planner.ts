@@ -8,7 +8,8 @@ import type { Proposal, Provider } from '../src/genie/provider.ts';
 import { countsIn } from '../src/genie/change.ts';
 import { placesIn, portionsIn, tidy } from '../src/genie/read.ts';
 import { plainWords } from '../src/names.ts';
-import { isKitchen, kitchensIn } from '../src/wants.ts';
+import { kitchensIn } from '../src/genie/kitchens.ts';
+import { isKitchen } from '../src/wants.ts';
 import { dishesIn } from './sentences.ts';
 
 type Envelope = {

@@ -179,14 +179,17 @@ test('a question that Genie adds to an answer keeps the last dishes out of the n
   assert.ok(shut.table!.why && six(shut.table!).every(d => d.allergens.includes('dairy')));
   const ids = (laid: Laid | null) => laid!.dishes.map(d => d.id);
   const after = async (text: string, screenDishIds: string[], last = shut) => (await app.ask(text, { limits: last.limits, topic: last.topic, screenDishIds })).answer;
-  const answer = await after('something sweet over 100 and up to 200', shown);
+  // "Up to 200" says what the number is, so nobody has to ask.
+  const both = await after('something sweet over 100 and up to 200', shown);
+  assert.deepEqual([both.asks, both.limits.price, both.topic], [[], 200, { ranges: { total_inr: { over: 100 } } }]);
+  const answer = await after('something sweet over 100, around 200', shown);
   assert.match(answer.says, /^Here's what fits\. .* Is 200 the most you want to pay\?$/);
   assert.deepEqual([answer.asks, answer.topic], [['Up to ₹200'], { ranges: { total_inr: { over: 100 } } }]);
   // The same dishes in the same order as with nothing on the table before.
-  assert.deepEqual(ids(answer.table), ids((await after('something sweet over 100 and up to 200', [])).table));
+  assert.deepEqual(ids(answer.table), ids((await after('something sweet over 100, around 200', [])).table));
   assert.ok(answer.table!.dishes[0]!.price > 100 && !answer.table!.dishes[0]!.allergens.includes('dairy'));
   // "Up to ₹200" is what the button says and does.
-  await after('something sweet over 100 and up to 200', shown);
+  await after('something sweet over 100, around 200', shown);
   const yes = await after('Up to ₹200', six(answer.table!).map(d => d.id), answer);
   assert.deepEqual([yes.limits.price, yes.topic, yes.asks], [200, answer.topic, []]);
   assert.ok(yes.table!.dishes[0]!.price > 100 && yes.table!.dishes[0]!.price <= 200, yes.says);

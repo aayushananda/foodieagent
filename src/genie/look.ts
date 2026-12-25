@@ -4,11 +4,12 @@ import { goesBy, kindOf, onTheMenu, plainWords } from '../names.ts';
 import { listedAllergens } from '../policy.ts';
 import type { Principal } from '../profile.ts';
 import { elsewhere, nobodySays, unsaid } from '../silent.ts';
-import { has as goesFor, inOrder, inside, isKitchen, kitchensIn, meaningOf, noMeat, present, settled, UNLISTED, wanted, type Facts as Meal, type Field, type Range, type Sort } from '../wants.ts';
+import { has as goesFor, inOrder, inside, isKitchen, meaningOf, noMeat, present, settled, UNLISTED, wanted, type Facts as Meal, type Field, type Range, type Sort } from '../wants.ts';
 import { join, short } from '../why.ts';
 import { heat as howSpicy, hour, kitchenName, superlative } from '../wording.ts';
 import type { Gateway } from './client.ts';
 import { binding } from './intent.ts';
+import { kitchensIn } from './kitchens.ts';
 import { about, active, track, type Receipt } from './orders.ts';
 import { numbers, type About, type Look, type NumberName } from './plan.ts';
 import { asksInside, dishName, dishWords, it, ofKitchen, placesIn, pointedAt, tidy } from './read.ts';
@@ -170,6 +171,8 @@ export async function look(api: Gateway, asked: Inquiry, text: string, at: Askin
   // Nothing on the bill, and an order on its way: then "my order" is that one.
   if (orders || (has('bill', 'cart', 'basket') && !cart.lines.length && (await at.receipts()).some(active))) {
     const all = await at.receipts();
+    // "What have I ordered so far?" is about the dishes they have picked, as long as no order is placed.
+    if (!all.length && cart.lines.length) return aboutBill(api, { ...q, at: ['bill'] }, text, at);
     // What is in a dish stands on its label, whether it is still on the menu or in a box already.
     if (all.length && (q.test || q.about.some(topic => ['label', 'diet', 'cuisine', 'size'].includes(topic)))) {
       const live = all.filter(active);

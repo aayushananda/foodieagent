@@ -1,17 +1,20 @@
 import type { SearchInput } from '../contract.ts';
 import { plainWords } from '../names.ts';
-import { kitchensIn, isKitchen, meaningOf, present, sameKitchen, settled, sortOf, tighter, type Field, type Range, type Ranges, type Sort } from '../wants.ts';
-import { anyOfThese, doubts, plus, theirKitchens } from './check.ts';
-import { numbersIn, termsIn, withoutKitchens } from './heard.ts';
-import { measures, sideOf } from './measure.ts';
-import type { About, Find, Look, Plan } from './plan.ts';
+import { isKitchen, meaningOf, present, sameKitchen, settled, sortOf, tighter, type Field, type Range, type Ranges, type Sort } from '../wants.ts';
+import { anyOfThese, doubts, inSearch, plus, theirKitchens } from './check.ts';
+import { countsIn } from './change.ts';
+import { hourIn, kitchenWishes, numbersIn, termsIn, withoutKitchens, type Term } from './heard.ts';
+import { amountsIn, measures, sideOf } from './measure.ts';
+import { okay } from './exact.ts';
+import { kitchensIn } from './kitchens.ts';
+import type { About, Change, Find, Look, Plan } from './plan.ts';
 import { asks, mine, picksOne, placesIn, tidy } from './read.ts';
 import { mend } from './spelling.ts';
 import type { Requirement } from './store.ts';
 
 // Where their own words leave no doubt, those count, whatever a model has made of them. It mixes up things that lie close together:
 // the dishes in front of somebody and all the others, a kitchen and its dishes, a rating and a rating, less and more. This holds
-// its whole plan against the words before anybody acts on it. It never makes a wish of its own, and never touches a change.
+// its whole plan against the words before anybody acts on it. It never makes a wish of its own, and never makes a change.
 
 export type Around = {
   /** The search on the table, without what holds for every search. */
@@ -28,6 +31,33 @@ const withLimits = ({ max_price_inr: _most, under_inr: _under, max_eta_minutes: 
   settled(present({ ...rest, ranges: Object.keys(limits).length ? limits : undefined }) as SearchInput);
 /** A model says "less than 30 minutes" with a 29, because minutes are whole. */
 const isAbout = (value: number, n: number) => value === n || value === n - 1;
+
+/** A search with every number where their words put it, when they say what it is a number of. A model may have lost it, or taken it for something else. */
+function withTheirNumbers(text: string, search: SearchInput, last: SearchInput, lost: boolean): SearchInput {
+  const amounts = amountsIn(text);
+  if (!amounts.length) return search;
+  const [before, limits] = [limitsOf(last), limitsOf(search)];
+  for (const { n, field, range } of amounts) {
+    let there = false;
+    for (const [other, has] of Object.entries(limits) as [Field, Range][]) {
+      const left = Object.fromEntries((Object.entries(has) as [keyof Range, number][]).filter(([, value]) => !(/_minutes$/.test(other) ? isAbout(value, n) || value === n * 60 : value === n)));
+      if (Object.keys(left).length === Object.keys(has).length) continue;
+      // The same number of something else can be from the search before.
+      if (other !== field && JSON.stringify(has) === JSON.stringify(before[other])) continue;
+      there = true;
+      if (Object.keys(left).length) limits[other] = left; else delete limits[other];
+    }
+    if (!there && !lost) continue;
+    // A new limit takes the place of the old one on the same side.
+    const { at_most, under, at_least, over } = limits[field] ?? {};
+    const [low, high] = ['at_least' in range || 'over' in range, 'at_most' in range || 'under' in range];
+    limits[field] = present({ ...(!low && { at_least, over }), ...(!high && { at_most, under }), ...range }) as Range;
+  }
+  // "At most level 1" is no wish for the spiciest dish.
+  const { sort_by, sort_order, ...rest } = search;
+  const idle = sort_by && sort_by !== last.sort_by && amounts.some(({ field }) => field === sort_by) && !termsIn(text).some(term => term.sort);
+  return withLimits((idle ? rest : search) as SearchInput, limits);
+}
 
 /** A search with every number on the side where their words put it: "nothing before 45 minutes" starts there, and "in 30 minutes" takes a dish of exactly 30. */
 function onTheirSide(text: string, search: SearchInput): SearchInput {
@@ -78,6 +108,41 @@ function withoutTheOther(search: SearchInput, last: SearchInput): SearchInput {
   return changed ? withLimits(search, limits) : search;
 }
 
+/** "Not dosa, show me idli" and "make it street food" let go of what they were looking at. A model may keep it next to the new wish. */
+function withoutTheOld(text: string, search: SearchInput, last: SearchInput): SearchInput {
+  const terms = termsIn(text);
+  const old = (word: string) => [...last.with ?? [], ...last.with_any ?? [], ...(last.cuisine ? [last.cuisine] : [])].some(other => plainWords(other) === plainWords(word));
+  const has = (word: string, term: Term) => inSearch(term, { with: [word] }) === true;
+  const more = /\b(?:both|also|too|along|together|plus|bhi|dono|or|and|as well|besides|aur|ya|either)\b/.test(tidy(text));
+  const spoken = (word: string) => terms.some(term => !term.sort && has(word, term));
+  const cuisine = !/\b(?:both|also|too|along|together|plus|bhi|dono)\b/.test(tidy(text)) && terms.some(term => term.meaning?.is === 'cuisine' && term.wants !== false);
+  const goes = (word: string) => old(word) && !isKitchen(word) && (terms.some(term => !term.sort && term.wants === false && has(word, term)) ||
+    (cuisine && meaningOf(word).is === 'cuisine' && !spoken(word)));
+  // Dosa, and then "what about idli?" is no wish for either of them, unless they say so.
+  const either = !more && search.with_any?.some(word => !old(word) && spoken(word)) && !last.with_any?.length;
+  const gives = (word: string) => goes(word) || (either && old(word) && !isKitchen(word) && !spoken(word));
+  const [one] = search.cuisine && goes(search.cuisine) ? [undefined] : [search.cuisine];
+  if (one === search.cuisine && !search.with?.some(goes) && !search.with_any?.some(gives)) return search;
+  // Leaving out what they don't want any more would be right as well, and says nothing new.
+  const gone = (words?: string[]) => words?.filter(word => !terms.some(term => !term.sort && term.wants === false && has(word, term) && old(word)));
+  return settled(present({ ...search, cuisine: one, with: search.with?.filter(word => !goes(word)), with_any: search.with_any?.filter(word => !gives(word)), without: gone(search.without) }) as SearchInput);
+}
+
+/** A model may keep "street" of "street food". Then the whole phrase counts, as they have said it. */
+function inFull(text: string, search: SearchInput): SearchInput {
+  let full = search;
+  for (const term of termsIn(text)) {
+    const said = term.said.split(' ');
+    if (term.sort || said.length < 2 || inSearch(term, full) !== null) continue;
+    const isPart = (word: string) => { const parts = plainWords(word).split(' '); return parts.length < said.length && parts.every(part => said.includes(part)) && !termsIn(text).some(other => other.said === parts.join(' ')); };
+    for (const list of ['with', 'with_any', 'without'] as const) {
+      const words = full[list];
+      if (words?.some(isPart)) full = { ...full, [list]: [...words.filter(word => !isPart(word)), term.said] };
+    }
+  }
+  return full === search ? search : settled(full);
+}
+
 /** The part of a search that this message speaks about. A model also sends what they were looking at before. */
 function ofThisMessage(text: string, search: SearchInput, last: SearchInput): { test: SearchInput | null; sort: Sort | null } {
   const terms = termsIn(text);
@@ -99,20 +164,51 @@ const listsKitchens = /\b(?:which|what|any|all|list|kaun ?s[aei]|kaun kaun s[aei
 /** "Sort them by rating" is no question. */
 const puts = /\b(?:sort|arrange|rank|order(?: them| these| those| it)? by|line them up)\b|\bfirst\s*(?:$|[.!,]|please|pls)/;
 /** "Is there one that comes sooner?" looks further than the dishes in front of them, and "which one comes first?" doesn't. */
-const beyond = /\b(?:any|anything|something|is there|are there|do you have|got|koi|kuch|aur)\b.*\b(?:cheaper|costs? less|less (?:expensive|spicy|time)|quicker|faster|sooner|earlier|milder|spicier|nearer|closer|(?:better|higher) rated|sast[aei]|jaldi)\b/;
+const beyond = /\bisse (?:jaldi|sast[aei]|kam|achh?[aei]|teekh[aei]|halk[aei])\b|\b(?:any|anything|something|is there|are there|do you have|got|koi|kuch|aur)\b.*\b(?:cheaper|costs? less|less (?:expensive|spicy|time)|quicker|faster|sooner|earlier|milder|spicier|nearer|closer|(?:better|higher) rated|sast[aei]|jaldi)\b/;
+/** "The best rated ones, please", "cheaper, please" and "sirf veg dikhao" want to see dishes, and "the best rated one" is a single dish. */
+const wantsToSee = /\b(?:ones|dishes|items|options|wale|show|dikha\w*|want|need|chahiye|only|just|sirf|bas|keval|cheaper|quicker|faster|sooner|milder|spicier|nearer|closer|better|less)\b|\b(?:thod[aei]|aur|zyada|bit|isse) (?:sast[aei]|kam|jaldi|teekh[aei]|tikh[aei]|paas|mild|spicy)\b/;
 /** Words that point at the dishes on the table. */
 const pointing = /\b(?:these|those|them|they|ones?|here|table|inme(?:in)?|in ?mein|in (?:sab|dono|teeno)|yeh?|yahan|wal[aei]|which|kaun ?s[aei]|kis\w*)\b/;
+/** What somebody asks who wants to see the food of a kitchen, and not hear about the kitchen. */
+const serves = /\b(?:what (?:all )?(?:can i (?:get|have|order|eat)|do (?:they|you) (?:have|serve|sell|make)|does (?:it|\w+(?: \w+)?) (?:have|serve|sell|make)|is there(?: to eat)?)|kya(?: kya)? (?:mil(?:ta|te|ega|enge|raha|sakta)|hai|kha sakt[ei])(?: hai| hain)?|menu)\b/;
+const whenOpen = /\b(?:when|what time|how (?:early|late|soon)|kab|kitne baje|kis (?:time|waqt))\b/;
 const atKitchens = (at: string[]) => at.some(label => /^(?:kitchens?|restaurants?)$/i.test(label));
 const isLabel = (label: string) => /^(?:[SBR]\d+|table|these|bill|cart|basket|orders?)$/i.test(label);
 /** What a question tests and compares, as a search. */
 export const asSearch = ({ test, sort, open_at }: Pick<Look, 'test' | 'sort' | 'open_at'>): SearchInput => present({ ...test, open_at, ...(sort && { sort_by: sort.by, sort_order: sort.down ? 'desc' : 'asc' }) }) as SearchInput;
 
-function meantBySearch(plan: Find, text: string, { last, dishes }: Around): Find | Look {
-  const search = withoutTheOther(onTheirScale(text, onTheirSide(text, plan.search), last), last);
+/** The search that their own words make, when nothing in them can be read two ways. */
+function inTheirWords(text: string): SearchInput | null {
+  const amounts = amountsIn(text);
+  // "Spice level 4" asks for a number, and not for something spicy.
+  const terms = termsIn(text).filter(term => !(term.meaning?.is === 'taste' && amounts.some(({ field }) => field === 'spice_level')));
+  // Nobody knows whether "dairy" alone is wanted or to be left out.
+  if (terms.some(term => !term.sort && term.wants === null && term.meaning?.is === 'allergen')) return null;
+  const [hour, counts] = [hourIn(text), countsIn(text).filter(n => n > 1 && n < 100 && !amounts.some(amount => amount.n === n))];
+  const search = present({ ...theirKitchens(text, anyOfThese(text, terms.reduce((all, term) => plus(all, term), {} as SearchInput))), open_at: hour ?? undefined, quantity: counts.length === 1 ? counts[0] : undefined }) as SearchInput;
+  return terms.length || amounts.length || Object.keys(search).length ? search : null;
+}
+
+/** "Meat is fine too" lifts a limit, and asks for no meat. */
+const meatIsFine = new RegExp(`\\b(?:meat|non[ -]?veg\\w*) ${okay}|\\b(?:don'?t|do not) mind (?:any |some |the )?(?:meat|non[ -]?veg\\w*)\\b`);
+
+function meantBySearch(plan: Find, text: string, { last, dishes }: Around): Find | Look | Change {
+  if ((last.veg_only || last.jain_only) && meatIsFine.test(tidy(text))) return { do: 'change', what: 'allow', words: ['meat'], ...(plan.rest && { rest: plan.rest }) };
+  let { search } = plan;
+  // A model that sends nothing at all has lost what they said. Then their own words are the search.
+  if (!Object.values(search).flat().length && !plan.parts && !plan.always && !plan.free.length) {
+    const own = inTheirWords(text);
+    if (own) [plan, search] = [{ ...plan, more: false }, own];
+  }
+  search = withTheirNumbers(text, inFull(text, withoutTheOld(text, search, last)), last, true);
+  search = withoutTheOther(onTheirScale(text, onTheirSide(text, search), last), last);
+  // "Sweets, but no combos" says again what they are looking at. It got lost, and it isn't in question.
+  for (const term of doubts(text, search, plan.parts, plan.free).missing) if (!term.sort && term.wants !== false && inSearch(term, last)) search = plus(search, term);
   // A model looks for food that is there at 1 am, and they have asked who is open.
   if (search.open_at && Object.keys(search).length === 1 && !plan.parts && listsKitchens.test(tidy(text))) return { do: 'look', at: ['kitchens'], about: ['hours'], test: null, sort: null, open_at: search.open_at, ...(plan.rest && { rest: plan.rest }) };
   // "Which of these are Chinese?" is about the dishes in front of them, and looks for no others.
-  if (dishes && picksOne(text)) {
+  // "Show me only the North Indian ones of these" wants to see them.
+  if (dishes && picksOne(text) && (asks.test(tidy(text)) || !/\b(?:only|just|sirf|bas|keval|show|dikha\w*)\b/.test(tidy(text)))) {
     const own = ofThisMessage(text, search, last);
     if (own.test || own.sort) return { do: 'look', at: ['table'], about: [], ...own, ...(plan.rest && { rest: plan.rest }) };
   }
@@ -122,11 +218,30 @@ function meantBySearch(plan: Find, text: string, { last, dishes }: Around): Find
 const namesFood = ({ with: all = [], with_any: any = [], cuisine }: SearchInput) => !!cuisine || [...all, ...any].some(word => !isKitchen(word) && ['name', 'cuisine'].includes(meaningOf(word).is));
 function meantByQuestion(plan: Look, text: string, { last, dishes, bill, orders }: Around): Find | Look {
   const plain = tidy(text);
-  let { at, test, sort, about } = plan;
-  if (test) test = onTheirScale(text, onTheirSide(text, test), {});
+  let { at, test, sort, about, open_at } = plan;
+  // "When do they open tomorrow morning?" asks for an hour. A model may put in one of its own.
+  if (open_at && whenOpen.test(plain) && hourIn(text) !== open_at && !numbersIn(text).some(n => n === Number(open_at!.slice(0, 2)) || n === (Number(open_at!.slice(0, 2)) % 12 || 12))) [open_at, about] = [undefined, [...new Set([...about, 'hours' as const])]];
+  if (test) test = onTheirScale(text, onTheirSide(text, withTheirNumbers(text, inFull(text, test), {}, false)), {});
   const scale = measures(text);
   sort &&= { ...sort, by: scale[sort.by] ?? sort.by };
-  about = about.map((topic): About => (topic === 'rating' && scale.dish_rating ? 'kitchen_rating' : topic === 'minutes' && scale.eta_minutes ? 'cooking' : topic));
+  about = about.map((topic): About => (topic === 'rating' && scale.dish_rating ? 'kitchen_rating' : topic === 'minutes' && scale.eta_minutes ? 'cooking' : topic === 'cooking' && scale.prep_minutes ? 'minutes' : topic));
+  // "The first or the second, which is nearer?" compares these two, and no others.
+  const spots = dishes ? placesIn(plain, dishes) : [];
+  if (spots.length > 1 && at.length && at.every(label => /^(?:table|these)$/i.test(label))) at = spots.map(spot => 'S' + spot);
+  // "Which of these are Chinese?" is about all of them, and not about the first.
+  if (dishes && !spots.length && picksOne(text) && at.length && at.every(label => /^S\d+$/i.test(label))) at = ['table'];
+  // "Is the second one less than 150?" wants a yes or a no.
+  const onlyDishes = at.length > 0 && at.every(label => /^(?:S\d+|table|these)$/i.test(label));
+  if (!test && !sort && onlyDishes && asks.test(plain) && about.every(topic => ['everything', 'price', 'minutes', 'rating', 'spice', 'km'].includes(topic))) {
+    const own = withTheirNumbers(text, {}, {}, true);
+    if (Object.keys(own).length) [test, about] = [own, []];
+  }
+  // "Which one is hotter?" compares them. Both may be spicy.
+  const compares = termsIn(text).find(term => term.sort)?.sort;
+  if (compares && !sort && test && onlyDishes && Object.keys(limitsOf(test)).join() === compares.by && !amountsIn(text).length) {
+    [sort, test] = [compares, withLimits(test, {})];
+    if (!Object.keys(test).length) test = null;
+  }
   // The kitchens that they name are the ones they ask about, unless they point at a dish.
   const named = kitchensIn(text);
   if (named.length && !at.some(isLabel) && (atKitchens(at) || !at.length || at.some(isKitchen))) {
@@ -135,16 +250,24 @@ function meantByQuestion(plan: Look, text: string, { last, dishes, bill, orders 
     if (test) test = present({ ...test, with: others(test.with), with_any: others(test.with_any), without: others(test.without) }) as SearchInput;
     if (test && !Object.keys(test).length) test = null;
   }
+  // "From Masala Kitchen 17 or Spice Express 89" and "what can I get from there?" ask for their food, and compare nothing.
+  if (named.length && at.every(isKitchen) && !wordsIn(withoutKitchens(text).replace(serves, ' ')).length &&
+    (serves.test(plain) || (!asks.test(plain) && /\b(?:from|se|food|khana|something|anything|kuch|show|dikha\w*)\b/.test(plain)))) {
+    const [wanted, others] = [true, false].map(yes => kitchenWishes(text).filter(({ wants }) => wants === yes).map(({ name }) => name)) as [string[], string[]];
+    return { do: 'find', search: present({ ...(wanted.length > 1 ? { with_any: wanted } : { with: wanted }), without: others }) as SearchInput, free: [], ...(plan.rest && { rest: plan.rest }) };
+  }
   // A kitchen has one rating.
   if (sort?.by === 'dish_rating' && (atKitchens(at) || at.some(isKitchen))) sort = { ...sort, by: 'rating' };
   // "Where is my food?" is about the order that is on its way, and not about the dishes on the table.
   if (orders && mine.test(plain) && about.some(topic => topic === 'status' || topic === 'minutes') && !test && !sort && at.every(label => /^(?:table|these)$/i.test(label))) at = ['orders'];
   if (!at.length && about.includes('status') && orders) at = ['orders'];
-  const asked: Look = { ...plan, at, about, test, sort };
-  const wish = test || sort || plan.open_at;
+  const asked: Look = { ...plan, at, about, test, sort, open_at };
+  const wish = test || sort || open_at;
   const atTable = dishes > 0 && at.length > 0 && at.every(label => /^(?:table|these)$/i.test(label));
-  // "Sort them by rating" lays the same dishes in another order.
-  if (atTable && sort && !test && (puts.test(plain) || (beyond.test(plain) && !picksOne(text)))) return { do: 'find', search: settled({ ...last, ...asSearch(asked) }), free: [], ...(plan.rest && { rest: plan.rest }) };
+  // "Sort them by rating" lays the same dishes in another order, and "only the veg ones" lays fewer of them.
+  if (atTable && (test || sort) && (puts.test(plain) || (!picksOne(text) && (beyond.test(plain) || (wantsToSee.test(plain) && !asks.test(plain)))))) {
+    return { do: 'find', search: test ? asSearch(asked) : settled({ ...last, ...asSearch(asked) }), free: [], ...(plan.rest && { rest: plan.rest }) };
+  }
   // "And dosa?" doesn't point at the table, so it's no question about what is on it.
   if (atTable && test && !sort && !pointing.test(plain) && namesFood(test)) return { do: 'find', search: asSearch(asked), free: [], ...(plan.rest && { rest: plan.rest }) };
   // "Which one is nearest?" is about the dishes here, and "what can I order at 1 am?" about dishes as well.
@@ -152,18 +275,29 @@ function meantByQuestion(plan: Look, text: string, { last, dishes, bill, orders 
     if (dishes && picksOne(text)) return { ...asked, at: ['table'] };
     return { do: 'find', search: asSearch(asked), free: [], ...(plan.rest && { rest: plan.rest }) };
   }
+  // "Dosa or idli" speaks of food, and of no kitchen.
+  if ((atKitchens(at) || at.every(label => /^menu$/i.test(label))) && !wish && !about.length && !premises.test(plain) && inTheirWords(text)) return meantBySearch({ do: 'find', search: {}, free: [], ...(plan.rest && { rest: plan.rest }) }, text, { last, dishes, bill, orders }) as Find | Look;
   // "The nearest kitchen, please" asks for its food.
-  if (atKitchens(at) && sort && !test && !plan.open_at && !asks.test(plain)) return { do: 'find', search: asSearch(asked), free: [], ...(plan.rest && { rest: plan.rest }) };
+  if (atKitchens(at) && sort && !test && !open_at && !asks.test(plain)) return { do: 'find', search: asSearch(asked), free: [], ...(plan.rest && { rest: plan.rest }) };
   // With nothing in front of them, "what gets here fastest?" is a wish to see something.
   if (!dishes && !bill && !orders && wish && !named.length && at.every(label => /^(?:S\d+|table|these|menu)$/i.test(label))) return { do: 'find', search: asSearch(asked), free: [], ...(plan.rest && { rest: plan.rest }) };
   return asked;
+}
+
+/** "Set a spending cap of 350" and "keep it within 30 minutes" name a limit and no dish. That's a search, whatever a model calls it. */
+function meantByChange(plan: Change, text: string, around: Around): Plan {
+  const plain = tidy(text);
+  if (['add', 'swap', 'cancel', 'order'].includes(plan.what) || /\b(?:if|unless|agar|only when|as long as)\b/.test(plain)) return plan;
+  const limits = amountsIn(text).filter(({ field }) => field === 'total_inr' || field === 'eta_minutes');
+  const dish = termsIn(text).some(term => !term.sort && term.wants !== false) || (around.dishes > 0 && placesIn(plain, around.dishes).length > 0) || countsIn(text).some(n => !limits.some(limit => limit.n === n));
+  return limits.length && !dish ? meantBySearch({ do: 'find', search: {}, free: [] }, text, around) : plan;
 }
 
 /** Words around a wish that ask for nothing by themselves, and a time to eat that every dish here is right for. */
 const idle = new Set(('same before previous last search as like instead but with without no not only just also too still again now then please fine ok okay good great any every all kind of matter mind really actually ' +
   'is are was be it its this that these those the a an and or to for from in on at by i me my we us you your do does did which what who whose one ones thing things something anything dish dishes food kitchen kitchens restaurant place ' +
   'when will would can could shall should how much many time times let lets tell say said kab kaise kitna kitne kitni kahan breakfast lunch dinner supper brunch meal meals tonight today evening morning night noon nashta raat subah shaam dopahar hungry bhookh bhookha tasty yummy delicious nice ' +
-  'show give get find want need look see have has hai hain ho ka ke ki ko se mein me main bhi toh aur ya kya kuch koi wala wali wale chahiye dikhao wahi par pe').split(' '));
+  'show give get find want need look see have has hai hain ho ka ke ki ko se mein me main bhi toh aur ya kya kuch koi wala wali wale chahiye dikhao wahi par pe sirf bas bina nahi nahin alawa keval').split(' '));
 const wordsIn = (text: string) => plainWords(tidy(text)).split(' ').filter(word => word && !idle.has(word));
 /** Whether something that a model has put aside is all that they said. Then there is nothing else that it left out. */
 export const wholeOf = (text: string, rest: string) => { const aside = new Set(wordsIn(mend(rest))); return wordsIn(text).every(word => aside.has(word)); };
@@ -195,6 +329,11 @@ export function asMeant(plan: Plan, text: string, { last, ...others }: Around): 
       const search = anyOfThese(text, one.search);
       return search === one.search ? { ...plan, options: plan.options.map(option => ({ ...option, search: onTheirScale(text, onTheirSide(text, option.search), around.last) })) as [Find, Find] } : meantBySearch({ ...one, search }, text, around);
     }
-    default: return plan;
+    case 'change': return meantByChange(plan, text, around);
+    default: {
+      // "Large or special" is no small talk, whatever a model thinks of it.
+      const own = plan.do === 'talk' && plan.about !== 'help' && !asks.test(tidy(text)) ? inTheirWords(text) : null;
+      return own && settledAlready(text, own) ? meantBySearch({ do: 'find', search: own, free: [] }, text, around) : plan;
+    }
   }
 }

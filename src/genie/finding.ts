@@ -62,7 +62,7 @@ function groupsOf({ search, parts }: Pick<Asked, 'search' | 'parts'>): string[] 
   return heading(limits, parts ? { ...topic, parts } : topic).map(group => inOneLine([group]).replace(anyTaste, '').replace(/^Something\s*/, '').replace(/^no (?=\w)/, 'without ')).filter(Boolean);
 }
 /** Words that go on from the last search, words that may well start another one, and words that leave no doubt that they do. */
-const goesOn = /\b(?:cheaper|costlier|spicier|milder|quicker|faster|sooner|closer|nearer|better|same|still|ones?|it|them|these|those|wal[aei]|wahi|inme(?:in)?)\b|\bless (?:spicy|expensive|hot|costly|money|time|spice|mirch)\b|\b(?:costs?|costing|takes?) less\b|\blower (?:price|priced)\b|\bmore expensive\b|\baur (?:sast|teekh|tikh|jaldi|kam|spicy|halk)/;
+const goesOn = /\b(?:cheaper|costlier|spicier|milder|quicker|faster|sooner|closer|nearer|better|same|still|ones?|it|them|these|those|wal[aei]|wahi|inme(?:in)?|isse|usse|is se|us se)\b|\bless (?:spicy|expensive|hot|costly|money|time|spice|mirch)\b|\b(?:costs?|costing|takes?) less\b|\blower (?:price|priced)\b|\bmore expensive\b|\baur (?:sast|teekh|tikh|jaldi|kam|spicy|halk)/;
 const leavesIt = /\b(?:forget|instead|actually|new|start (?:over|again)|never ?mind|leave (?:it|that|this)|rehne do|ja+ne do|chh?odo|chh?od do)\b|\b(?:something|anything|kuch) (?:else|different|alag|aur(?! (?:sast|teekh|tikh|jaldi|kam|spicy|halk)))/;
 const startsNew = /\b(?:something|anything|everything|all|some|kuch|koi|sab|food|khana|khane|eat|dish(?:es)?|items?|options?|meals?|menu|things?|want|need|looking|craving|feel|mood|hungry|bhook|chahiye|have|got|sell|breakfast|lunch|dinner|snacks?|supper)\b/;
 /**
@@ -77,7 +77,9 @@ export function onTop(raw: string, plan: Find, before: SearchInput, parts: Asked
   const food = (s: SearchInput) => !!s.cuisine || !!s.restaurant_id || [...s.with ?? [], ...s.with_any ?? []].some(word => !['mark', 'size'].includes(meaningOf(word).is));
   const picked = narrows.test(text) && !parts?.length;
   if (plan.more || plan.parts || plan.always || (food(plan.search) && !picked) || !(plan.free.length || Object.values(plan.search).flat().length)) return plan;
-  if (leavesIt.test(text) || (startsNew.test(text) && !goesOn.test(text))) return plan;
+  // Whoever lifts a limit goes on, and "kuch bhi ho" is no wish for something.
+  const lifts = plan.free.length > 0 && !Object.values(plan.search).flat().length;
+  if (leavesIt.test(text) || (startsNew.test(text) && !goesOn.test(text) && !lifts)) return plan;
   const wished = terms.filter(({ meaning, wants }) => wants !== false && !!meaning && ['name', 'cuisine', 'allergen'].includes(meaning.is));
   if (kitchenWishes(raw).some(({ wants }) => wants) || (wished.length && !picked)) return plan;
   if (parts?.length) return { ...plan, parts };
@@ -171,9 +173,10 @@ export function inTheirWords(text: string, asked: Asked, hi: boolean, free: Find
   }
   doubt = doubts(text, search, asked.parts, free);
   const now = { ...asked, search };
-  const [turned] = doubt.turned;
-  if (turned) {
-    const question = either({ ...now, search: plus(minus(search, turned), turned, turned.wants !== false) }, { ...now, search: plus(minus(search, turned), turned, turned.wants === false) }, hi);
+  if (doubt.turned.length) {
+    // Their words first, and then what the model makes of them.
+    const read = (theirs: boolean): Asked => ({ ...now, search: anyOfThese(text, doubt.turned.reduce((all, term) => plus(minus(all, term), term, (term.wants !== false) === theirs), search)) });
+    const question = either(read(true), read(false), hi);
     if (question) return { ...now, question };
   }
   const [missing] = doubt.missing;

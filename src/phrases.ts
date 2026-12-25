@@ -11,15 +11,15 @@ import { countOf, isKitchen, isManner, listed, meaningOf, oneName, present, sort
 
 /** Words for an order: whoever says "cheap" wants the cheapest first. */
 export const orders = new Map(([
-  ['total_inr', false, 'cheap,cheaper,cheapest,sasta,saste,sasti,affordable,lowest price,low price,lower price,lowest priced,lower priced,least expensive,less expensive,costs less,cost less,costing less,less money,budget friendly,kam daam,kam paise,kam keemat'],
+  ['total_inr', false, 'by price,price wise,cheap,cheaper,cheapest,sasta,saste,sasti,affordable,lowest price,low price,lower price,lowest priced,lower priced,least expensive,less expensive,costs less,cost less,costing less,less money,budget friendly,kam daam,kam paise,kam keemat'],
   ['total_inr', true, 'expensive,costly,costliest,priciest,most expensive,mehnga,mehenga,mehngi,mahanga'],
-  ['eta_minutes', false, 'quick,quicker,quickest,fast,faster,fastest,soonest,sooner,less time,kam time,asap,jaldi,turant,earliest'],
+  ['eta_minutes', false, 'by time,sabse pehle aa,sabse pehle aaye,sabse pehle aayega,sabse pehle aayegi,sabse pehle pahunche,sabse pehle pahunchega,sabse pehle mile,sabse pehle mil,quick,quicker,quickest,fast,faster,fastest,soonest,sooner,less time,kam time,asap,jaldi,turant,earliest'],
   ['eta_minutes', true, 'slow,slowest'],
-  ['dish_rating', true, 'best,top rated,best rated,better rated,highest rated,higher rated,well rated,high rated,highly rated,top,sabse accha,sabse achha,sabse acchi,sabse achhi,sabse badhiya'],
+  ['dish_rating', true, 'rating sabse zyada,rating sabse achhi,rating sabse acchi,rating sabse upar,by rating,by ratings,rating wise,best,highest rating,best rating,top rating,most stars,sabse achhi rating,sabse acchi rating,sabse zyada rating,top rated,best rated,better rated,highest rated,higher rated,well rated,high rated,highly rated,top,sabse accha,sabse achha,sabse acha,sabse acchi,sabse achhi,sabse achi,sabse acche,sabse achhe,sabse ache,sabse badhiya'],
   ['dish_rating', false, 'worst,worst rated,lowest rated'],
   ['spice_level', false, 'least spicy,least spice,mildest,milder,less spicy,less spice,kam teekha,kam teekhi,kam teekhe,kam tikha,kam mirch,kam spicy,sabse kam teekha,sabse kam spicy'],
-  ['spice_level', true, 'spicier,spiciest,most spicy,most spice,hottest,sabse teekha,sabse tikha,sabse spicy,zyada teekha,zyada spicy'],
-  ['distance_km', false, 'near,nearest,nearer,nearby,closest,closer,close by,nazdeek,sabse paas'], ['distance_km', true, 'farthest,furthest'],
+  ['spice_level', true, 'spicier,hotter,spiciest,most spicy,most spice,hottest,sabse teekha,sabse tikha,sabse spicy,zyada teekha,zyada spicy'],
+  ['distance_km', false, 'by distance,near,nearest,nearer,nearby,closest,closer,close by,nazdeek,sabse paas,zyada paas,sabse nazdeek,zyada nazdeek'], ['distance_km', true, 'farthest,furthest'],
 ] satisfies [Field, boolean, string][]).flatMap(([by, down, words]) => words.split(',').map(word => [word, { by, down }] as const)));
 
 /** More of them, for a phrase that somebody searches for. In a message, "my budget is 500" asks for no order at all. */

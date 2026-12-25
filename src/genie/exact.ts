@@ -1,9 +1,10 @@
 import { inName } from '../close.ts';
 import { goesBy, onTheMenu, plainWords } from '../names.ts';
-import { isKitchen, kitchensIn, listed, meaningOf } from '../wants.ts';
+import { isKitchen, listed, meaningOf } from '../wants.ts';
 import { partName } from './baskets.ts';
 import { which } from './change.ts';
 import { allergiesIn, anyKitchen, eats, termsIn, type Term } from './heard.ts';
+import { kitchensIn } from './kitchens.ts';
 import type { Inquiry } from './look.ts';
 import type { Change, Find, Plan } from './plan.ts';
 import { dishWords, hasSpareNumber, it, labelsIn, numberIn, ofKitchen, onlyPoints, placesIn, questionIn, tidy, count } from './read.ts';
@@ -19,7 +20,7 @@ export type Sure =
   | { does: 'agree' }
   | { does: 'refuse' }
   /** "Any price is fine", "no hurry", "any spice is fine". */
-  | { does: 'widen'; price: boolean; minutes: boolean; taste?: boolean }
+  | { does: 'widen'; price: boolean; minutes: boolean; taste?: boolean; stars?: boolean }
   | { does: 'anywhere' }
   /** "Eggs are fine", or only eggs and no meat. */
   | { does: 'eggs'; only: boolean }
@@ -37,8 +38,9 @@ const nevermind = (what: string) => `(?:don'?t|do not) (?:really )?(?:mind|care)
   `(?:${what})(?: (?:it|is|level|se|ka|ki|ke|mein))* (?:(?:koi )?(?:fara?k|parwah|parvah|chinta|fikar|tension|dikkat)(?: hi)? (?:nahi|nahin)(?: padta| hai| hain)?|kuch bhi)`;
 const anyPrice = new RegExp(String.raw`\b(?:${nevermind(String.raw`price|money|cost(?:s|ing)?|budget|pais[ae]|daam|expensive|mehng[aei]|paying|much (?:it|they|this|that) costs?`)}|any price|(?:price|money|cost|budget) (?:doesn'?t|does not|isn'?t|is not|is no) (?:matter|a problem|an issue|important|bar|problem|issue|object)|(?:forget|ignore|remove|drop|lift|skip|clear|no more|without a|without any) (?:the |my |about |about the |about my |any )*(?:budget|price|cap|price limit|price cap|spending limit)|no (?:budget|price limit|price cap|limit on (?:the )?price)|(?:budget|paise|paiso|price|daam) (?:ki|ka) (?:koi )?(?:chinta|baat|tension|fikar|problem|limit|fark) (?:nahi|nahin|mat)|kitne (?:ka|ke|ki)? ?bhi (?:ho|chalega|chalegi)|koi bhi (?:price|daam|budget)|budget (?:hata|hatao|hata do|bhool jao))\b`);
 const anyTime = new RegExp(String.raw`\b(?:${nevermind(String.raw`time|wait(?:ing)?|long it takes|slow|late|delivery time|der`)}|no (?:hurry|rush)|not in (?:a |any )?(?:hurry|rush)|any ?time (?:is |will be )?(?:fine|ok|okay|works)|(?:time|delivery time) (?:doesn'?t|does not|isn'?t|is not|is no) (?:matter|a problem|an issue|important|problem|issue)|take your time|(?:forget|ignore|remove|drop|lift|skip|clear|no) (?:the |my |about |about the |any )*(?:time limit|delivery time|minutes limit|time)|i can wait|(?:koi )?jaldi nahi(?:n)?|aaram se|kitn[ai] bhi (?:der|time)|time ki koi (?:chinta|baat|limit) nahi)\b`);
-const anySpice = new RegExp(String.raw`\b(?:${nevermind(String.raw`spic(?:e|y|iness)|hot|heat|mirch\w*|teekh[aei]|tikh[aei]`)}|any (?:spice|spice level|level of spice|taste|kind of spice)|(?:spice|spiciness|taste)(?: level)? (?:doesn'?t|does not|isn'?t|is not|is no) (?:matter|a problem|an issue|important|problem|issue)|(?:kitna|jitna|kaisa) bhi (?:teekha|tikha|spicy)|(?:teekha|tikha|spicy|mild) (?:ya|or) (?:mild|spicy|not|teekha|halka)|koi bhi (?:spice|taste))\b`);
-const okay = '(?:(?:is|are|r|would be|should be|bhi|also|too) )*(?:ok|okay|fine|allowed|alright|all right|good|no problem|not a problem|chalega|chalegi|chalta hai|chalte hain|theek hai|thik hai|kha (?:leta|leti|sakta|sakti)|khata|khati)';
+const anyStars = new RegExp(String.raw`\b(?:${nevermind(String.raw`rat(?:ed|ings?)|stars?|reviews?`)}|any ratings?|(?:ratings?|stars?|reviews?) (?:doesn'?t|don'?t|does not|do not|isn'?t|is not|is no) (?:matter|important|an issue|issue)|(?:forget|ignore|remove|drop|lift|skip|clear|no more) (?:the |my |about |about the |any )*(?:ratings?|stars?|reviews?)(?: limit)?)\b`);
+const anySpice = new RegExp(String.raw`\b(?:${nevermind(String.raw`spic(?:e|y|iness)|hot|heat|mirch\w*|teekh[aei]|tikh[aei]`)}|any (?:(?:spice|mirch|spiciness|taste)(?: levels?)?|(?:level|kind) of spice)|(?:spice|spiciness|taste)(?: level)? (?:doesn'?t|does not|isn'?t|is not|is no) (?:matter|a problem|an issue|important|problem|issue)|(?:kitna|jitna|kaisa) bhi (?:teekha|tikha|spicy)|(?:teekha|tikha|spicy|mild) (?:ya|or) (?:mild|spicy|not|teekha|halka)|koi bhi (?:spice|taste))\b`);
+export const okay = '(?:(?:is|are|r|would be|should be|bhi|also|too) )*(?:ok|okay|fine|allowed|alright|all right|good|no problem|not a problem|chalega|chalegi|chalta hai|chalte hain|theek hai|thik hai|kha (?:leta|leti|sakta|sakti)|khata|khati)';
 const eggWords = "(?:eggs?|and[ae])";
 const eggsFine = new RegExp(`\\b${eggWords} ${okay}\\b|\\bi (?:do |can |also )*(?:eat|have) eggs?\\b|\\b(?:allow|include) eggs?\\b|\\beggetarian\\b|\\bwith eggs? (?:is|are) (?:ok|okay|fine)\\b`);
 const eggsOnly = /\beggetarian\b|\b(?:no|not|but no|without|nahi) (?:meat|chicken|non ?-?veg)\b|\b(?:veg|vegetarian)\w* (?:and|plus|with|aur|\+) (?:eggs?|and[ae])\b/;
@@ -53,7 +55,7 @@ const oneOfTwo = new RegExp(`^(?:the )?${place}${one}(?:,? (?:or|ya) (?:the )?${
 const liking = /\b(?:i (?:really )?(?:like|love|prefer|fancy)|looks? (?:good|nice|great|tasty|yummy)|sounds? (?:good|nice|great|tasty|yummy)|(?:mujhe )?.*(?:pasand (?:hai|aaya|aayi)|(?:accha|acha|achha|acchi) (?:lag|hai)))\b/;
 
 const aboutEggs = new Set('but and or par lekin egg anda ande eggetarian eggitarian veg vegetarian meat nonveg non chicken fish maas eat have take allow include also only khata khati khate hoon hu hun hai hain chalta'.split(' '));
-const small = new Set('fine okay works ok great cool budget price cap limit money matter hurry rush wait chinta tension fikar baat bar problem issue anytime chalega chalegi karo se try guys mate thanks thank after anymore anyway really actually though then now today'.split(' '));
+const small = new Set('ab abhi fine okay works ok great cool budget price cap limit money matter hurry rush wait chinta tension fikar baat bar problem issue anytime chalega chalegi karo se try guys mate thanks thank after anymore anyway really actually though then now today'.split(' '));
 
 /** Words around the name of a dish that they choose. */
 const picking = new Set('the one ones please pls ok okay yes add take get give me i want would like will have go with for that this it size portion dish wala wali wale waala karo kar do de dena haan'.split(' '));
@@ -69,12 +71,13 @@ export function sureOf(raw: string, offered: boolean): Sure | null {
   // "Something with egg or dairy, either is fine" is a wish, and lifts nothing.
   const wish = /\b(?:something|anything|some|show|find|get|give|need|craving|kuch|koi|dikhao|dikha)\b/.test(text);
   // Whatever is left once these wishes are taken out. Anything that still says something is for others to read.
-  const rest = dishWords(text.replace(anyPrice, ' ').replace(anyTime, ' ').replace(anySpice, ' ').replace(anyKitchen, ' ')).split(' ').filter(word => word && !small.has(word));
+  const rest = dishWords([anyPrice, anyTime, anySpice, anyStars, anyKitchen].reduce((left, says) => left.replace(new RegExp(says, 'g'), ' '), text)).split(' ').filter(word => word && !small.has(word));
   const price = anyPrice.test(text);
   const minutes = anyTime.test(text);
   if (/\d/.test(text) && !choosing.test(text)) return null;
   const taste = anySpice.test(text);
-  if ((price || minutes || taste) && !labels.length && !rest.length) return { does: 'widen', price, minutes, ...(taste && { taste }) };
+  const stars = anyStars.test(text);
+  if ((price || minutes || taste || stars) && !labels.length && !rest.length) return { does: 'widen', price, minutes, ...(taste && { taste }), ...(stars && { stars }) };
   if (anyKitchen.test(text) && !labels.length && !rest.length) return { does: 'anywhere' };
   // "Gulab jamun, I'm eggetarian" asks for a dish as well.
   if (!wish && eggsFine.test(text) && rest.every(word => aboutEggs.has(word)) && !/\b(?:no|not|without|don'?t|nahi) (?:eat |have |any )*eggs?\b|\b(?:and[ae]|eggs?) (?:is |are )?(?:not|nahi)\b/.test(text)) return { does: 'eggs', only: eggsOnly.test(text) };
@@ -230,6 +233,8 @@ type Around = {
   /** The page of a dish is open. */
   open?: boolean;
 };
+/** Genie has just spoken of every kitchen in the city. */
+const allKitchens = /\b(?:first|last|every|no|one|\d+|pehla|aakhri|sab|koi|ek) kitchens?\b/i;
 /** What a whole message means, when nothing in it leaves room for doubt. */
 export function certainly(raw: string, previous: State, rules: { affirmative: boolean; clear: boolean; approved?: object; saveLabels?: string[] }, { alone = false, open = false }: Around = {}): Certain | null {
   const text = tidy(raw).replace(/[.!]+$/, '');
@@ -267,11 +272,13 @@ export function certainly(raw: string, previous: State, rules: { affirmative: bo
   if (someKitchen(raw)) {
     // Once they say its name, that is enough for an answer.
     const asked = questionIn(withTheirName(raw, 'Dosa Point 1'));
+    // Right after "the first kitchen in Pune opens at 10:00 am", "when do they open tomorrow?" is about every kitchen there.
+    if (asked?.about.join() === 'hours' && allKitchens.test(previous.dialogue?.at(-1)?.[1] ?? '')) return { by: 'question', question: { ...asked, at: ['kitchens'] } };
     return { by: 'whose', ...(asked && ofKitchen(asked) && { question: { ...asked, at: [] } }) };
   }
   if (aboutGenie.test(total) && !termsIn(raw).length && !placesIn(text, 6).length && !allergiesIn(raw).declared) return plan({ do: 'talk', about: 'help' });
   // "Whatever it costs" asks for no price.
-  const letsGo = [anyPrice, anyTime, anySpice].some(pattern => pattern.test(text)) && !/[?？]/.test(text);
+  const letsGo = [anyPrice, anyTime, anySpice, anyStars].some(pattern => pattern.test(text)) && !/[?？]/.test(text);
   const question = letsGo ? null : questionIn(raw) ?? (pending?.kind === 'about' && !wantsNo.test(text) ? answered(pending.question, raw, previous) : null);
   // Only a model can tell what "4 or more" is about. Without one, the facts are still an answer, but a test that leaves out the four is a wrong one.
   const loose = question && !question.about.includes('label') && hasSpareNumber(raw, question);

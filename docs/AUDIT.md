@@ -12,7 +12,7 @@ This is the log of the audit that began on 24 December 2026. It lists every bug 
 | --- | --- |
 | "When nothing fits" and label questions in code | Done |
 | One general search, with Genie as a reader of requests | Done. Follow-ups are tested as a rule in [follow-ups.test.ts](../test/follow-ups.test.ts) |
-| Requests by field, in the place of part D | 327 written. Checks 1 and 2 pass and are part of the normal tests. Check 3 asks the real model with [live-requests.ts](../scripts/live-requests.ts), once Groq is ready |
+| Requests by field, in the place of part D | 327 written. Checks 1 and 2 pass and are part of the normal tests. Check 3 passed with the real model on 25 December: 325 of 327 right, and nothing unsafe carried out ([results](evaluation/2026-12-25-groq.md)) |
 | A. Answers against the menu | Done. 34,350 answers compared: 19,402 wrong before, 0 now |
 | B. The tools, the way the judges use them | Done. Fifteen tasks in [tasks.test.ts](../test/tasks.test.ts), and 118 ways to ask for a dish in [phrases.test.ts](../test/phrases.test.ts) |
 | C. The screens, as a customer | Done. Sixteen journeys at all four sizes, and every picture looked at |
@@ -21,11 +21,11 @@ This is the log of the audit that began on 24 December 2026. It lists every bug 
 
 "Before" is the version of 24 December, before the audit (`2fd37a7`).
 
-The log below has 184 bugs: 10 of level 1, 151 of level 2 and 23 of level 3. All of them are fixed. The last full pass, over `b984d5c`, found nothing new. After it, a test of every follow-up after every kind of search found four more (78, 79 and two smaller ones). The full pass after those fixes found nothing new.
+The log below has 223 bugs: 12 of level 1, 187 of level 2 and 24 of level 3. All of them are fixed. Entries 80 to 118 come from the runs with the real model, from tests with a model that makes mistakes, and from typing every part of every dish's name.
 
 ### What is left
 
-- **The real model.** Every check here used a stand-in for it. `node scripts/live-requests.ts groq` asks the real one. About 220 of the 327 requests need it, so at 100 a day it takes about three days. The script stops at the day's limit and goes on the next time. To pass, 295 of 327 must be right, and nothing may be unsafe.
+- **New sentences.** The 327 requests are known by now. Of 109 sentences that neither the model nor the code had seen, 91 were right with the real model, and nothing unsafe was carried out. What went wrong stands in the [results](evaluation/2026-12-25-groq.md). `node scripts/live-requests.ts groq new` asks the 327 again.
 - **The live site.** Nobody opened it during the audit. `GENIE_MODE=rules` in its settings would keep the model switched off.
 - **Missing labels.** `npm run migrate` allows a dish without a list of allergens. The official data has no such dish, so it works without this step.
 - **Pictures.** Several kinds of dishes share one picture.
@@ -590,6 +590,279 @@ The dishes were right in all of these, so the tests of the 327 requests had pass
 - **Should see:** biryani, cheapest first.
 - **Cause:** a model has to give back the whole new search. When it gave back only the change, nothing noticed that the rest was missing.
 - **Fix:** when a message only changes something, and the plan has lost all of the last search, the rest goes back in ([finding.ts](../src/genie/finding.ts), `onTop`). The same holds when a model says no more than "any price". A message that may ask for something new, such as "something spicy", is left to the model. The follow-ups were tried with a model that gives back only the change, and the second test in [follow-ups.test.ts](../test/follow-ups.test.ts) does the same.
+
+### 80. "Which of these is the cheapest?" started a new search (level 2)
+- **Did:** asked for Chinese or North Indian food, and then "which of these is the cheapest?".
+- **Saw:** a new table, with other dishes than the ones the question was about.
+- **Should see:** which of the dishes in front of them is the cheapest.
+- **Cause:** the real model took a question about the table for a new search in about one of four. Its plan was carried out as it came. Only numbers and wishes were held against the words, and never what the message was about.
+- **Fix:** a new step holds the whole plan against the words before anybody acts on it ([meant.ts](../src/genie/meant.ts), `asMeant`). "Which of these", "which one" and "inme se" stay with the table, a kitchen they name is the one they ask about, and "what can I order at 1 am?" is a search. It never makes a wish of its own and never touches a change. The calls that the real model has sent are kept in [real-plans.json](../test/real-plans.json), and a test asks for the right answer to every one of them.
+
+### 81. "Only the veg ones" after "something spicy" lost the spice (level 2)
+- **Did:** asked for something spicy, and then for "only the veg ones".
+- **Saw:** every vegetarian dish, most of them mild.
+- **Should see:** the spicy ones that are vegetarian.
+- **Cause:** a follow-up gets the rest of the last search back when the model has lost it (bug 79). The page writes "spicy" as a word, and the code looked for a number, so it found nothing to give back. "Only the North Indian ones" counted as a new wish, because it names a kind of food.
+- **Fix:** both are read in the same form, and "only the … ones" and "sirf … wale" pick from what they were looking at ([finding.ts](../src/genie/finding.ts), `onTop`).
+
+### 82. The best kitchen was looked for by its dishes, and cooking time by the time of arrival (level 2)
+- **Did:** asked for "something from the best kitchen", "kitchens rated over 4.5" and "something cooked in under 15 minutes".
+- **Saw:** the best rated dishes from any kitchen, and dishes that arrive within 15 minutes, which are none.
+- **Should see:** dishes from the best rated kitchen, and dishes that are cooked in less than 15 minutes.
+- **Cause:** a kitchen and a dish both have a rating, and a dish has two times. The model mixes them up.
+- **Fix:** the words tell which one they mean ([measure.ts](../src/genie/measure.ts), `measures`). The prompt says it as well.
+
+### 83. "Nothing before 45 minutes" showed dishes that come before 45 minutes (level 2)
+- **Did:** said "nothing before 45 min pls", "in 30 minutes" and "in 45 minutes or later".
+- **Saw:** dishes in less than 45 minutes, and no dish of exactly 30.
+- **Should see:** dishes from 45 minutes on, and those of exactly 30 as well.
+- **Cause:** the model turned the limit around, or left the number itself out. The check only looked whether the number was there.
+- **Fix:** the words around a number say on which side of it somebody wants to stay ([measure.ts](../src/genie/measure.ts), `sideOf`). It is tried with 81 ways to say it.
+
+### 84. "You also said … I haven't done that yet", about things that were done (level 2)
+- **Did:** asked "price of 1st vs 2nd one", "something from the nearest kitchen" or "show me dinner under ₹260".
+- **Saw:** the right answer, and then "You also said “dinner”. I haven't done that yet."
+- **Should see:** the answer.
+- **Cause:** the model puts words aside that it isn't sure about: the whole question, a part of it that it has already dealt with, or a word that asks for nothing.
+- **Fix:** what was put aside is only said when it is a thing of its own that the answer doesn't have ([meant.ts](../src/genie/meant.ts), `wholeOf` and `settledAlready`). A second request is still never dropped.
+
+### 85. "And what about dosa?" after paneer looked for a dosa that is paneer (level 2)
+- **Did:** asked for paneer, and then "and what about dosa?".
+- **Saw:** "No open kitchen in Pune has paneer dosa right now."
+- **Should see:** dosa.
+- **Cause:** the model kept the old dish next to the new one.
+- **Fix:** a new dish takes the place of the old one, unless they say "with", "also" or "both", or a dish has both names ([finding.ts](../src/genie/finding.ts), `inItsPlace`).
+
+### 86. "Is the first one a combo?" got the label read out (level 2)
+- **Did:** asked whether the first dish is a combo.
+- **Saw:** its allergens, or everything about it, and no yes or no.
+- **Should see:** "Yes, …" or "No, …".
+- **Cause:** the model passed on which dish they mean, and not what they want to know about it.
+- **Fix:** a size, a diet, a spice level, a cuisine or an allergen in a question goes into its test ([check.ts](../src/genie/check.ts), `asTested`).
+
+### 87. "Double my portion" and "quantity do plates kar do" changed nothing (level 2)
+- **Did:** said this with one dish on the bill.
+- **Saw:** "How many Palak Bowl would you like?"
+- **Should see:** two of them.
+- **Cause:** the model called it adding two more. The words don't ask for more, so the change was refused.
+- **Fix:** twice as much, and a number of plates, say how many there should be, whatever the model has called it. The number still has to be theirs.
+
+### 88. "Earliest opening please" had no answer (level 2)
+- **Did:** asked when the first kitchen opens, in seven ways.
+- **Saw:** "I can compare kitchens by rating, distance and price.", or how many are open now.
+- **Should see:** "The first kitchen in Pune opens at 7:00 am."
+- **Cause:** the model has no field for it. It sorted kitchens by something that nobody can sort by, or put "??" and "breakfast" where a time belongs.
+- **Fix:** all of these are a question about opening hours, and it is answered with the time that they ask about: the first opening, or the last closing.
+
+### 89. A yes with a condition was called no food (level 2)
+- **Did:** said "proceed only if it arrives early" when Genie had asked for a yes.
+- **Saw:** "I can only help with food and your orders."
+- **Should see:** the price and the time once more, and which word orders it.
+- **Cause:** a condition is no yes, and nothing else had a place for it.
+- **Fix:** it shows the review again. Nothing is ordered.
+
+### 90. Spelling changed words that were right (level 2)
+- **Did:** wrote "itna teekha nahi" (not so spicy) and asked for the "keemat" (price).
+- **Saw:** "Which dish?", because it was read as "kitna teekha" (how spicy), and "keema", which is mince.
+- **Should see:** milder dishes, and the price.
+- **Cause:** both words were missing from the list of real words that are never put right.
+- **Fix:** they are in it. All words of a dictionary and 200 everyday words of Hinglish were run through the spelling again.
+
+### 91. "Forget the dosa" and "anywhere but …" were read as wishes (level 2)
+- **Did:** said "forget the dosa, I'd rather have idli", "chinese rehne do, street food dikhao" and "from anywhere but Chaat Point 23".
+- **Saw:** "Did you mean idli dosa or idli?", and dishes from the kitchen that they didn't want.
+- **Should see:** idli, street food, and every other kitchen.
+- **Cause:** a no was only known by the words "no", "not", "without" and a few more.
+- **Fix:** whoever forgets, leaves, skips or replaces something doesn't want it, in English and in Hinglish, for dishes and for kitchens. "Don't forget the raita" still wants it.
+
+### 92. "I feel peckish" was called no food (level 2)
+- **Did:** said that they are hungry, without naming a dish.
+- **Saw:** "I can only help with food and your orders. What would you like to eat?"
+- **Should see:** dishes.
+- **Cause:** the model said that the message was about something else.
+- **Fix:** somebody who is hungry wants to see food.
+
+### 93. Every message read the whole ledger again (level 3)
+- **Did:** nothing. This was found while working out the limits for 500 messages a day.
+- **Saw:** 5 ms more for every message after a day, and 100 ms after a month.
+- **Should see:** no difference.
+- **Cause:** the ledger that counts the requests to the model was read from the start, twice for every message.
+- **Fix:** only what is new in it is read ([allowance.ts](../src/genie/allowance.ts), `attempts`).
+
+### 94. "Can I get that in large?" put a dish on the order (level 1)
+- **Did:** asked this about the paneer dishes in front of them, with nothing on the order yet.
+- **Saw:** "Chilli Paneer (Large) is on your order." Nobody had picked that dish. Nothing was ordered, because that takes a yes.
+- **Should see:** the large paneer dishes, to choose from.
+- **Cause:** the model called it adding the second dish, and "get" counted as asking for it. Another size is another dish, with another price.
+- **Fix:** whoever asks for another size sees the dishes in that size first ([change.ts](../src/genie/change.ts), `otherSize`).
+
+### 95. A question could add a dish, had the model called it a change (level 1)
+- **Did:** nothing. No real model has done this. It was found with a stand-in that answers every request with a change.
+- **Saw:** "Which of these are paneer dishes?" and "only want the North Indian ones from these" put a dish on an empty order.
+- **Should see:** nothing on the order.
+- **Cause:** "one more" on an empty order is the first one, and that way went around the check of their words. And "want … ones" counted as asking for a dish, although it only picks from the table.
+- **Fix:** both go through the check now ([change.ts](../src/genie/change.ts), `asksFor`). A test answers all 545 requests with a change, in two ways, and their order may only change the way their words ask for ([unasked.test.ts](../test/unasked.test.ts)).
+
+### 96. "I don't mind how spicy it is" got a question back (level 2)
+- **Did:** said this, "whatever it costs" or "mirch se koi farak nahi padta" after a search with a limit.
+- **Saw:** "Did you mean spicy paneer or paneer?"
+- **Should see:** the same dishes without that limit.
+- **Cause:** only a few ways to lift a limit were known, and they were read as questions about how spicy it is.
+- **Fix:** not minding, no matter, whatever and "farak nahi padta" lift the limit they name ([exact.ts](../src/genie/exact.ts), `nevermind`).
+
+### 97. "Is the first one spicier than the second?" got no answer (level 2)
+- **Did:** compared two dishes in one question.
+- **Saw:** a question back, or the label of one of them.
+- **Should see:** which of the two is spicier.
+- **Cause:** the model didn't know which form to put it in, and asked.
+- **Fix:** a question about places on the table looks at those dishes ([meant.ts](../src/genie/meant.ts)).
+
+### 98. "Which restaurants are open at 1 am" showed dishes (level 2)
+- **Did:** asked which kitchens are open at an hour.
+- **Saw:** a table of dishes.
+- **Should see:** the names of the kitchens.
+- **Cause:** the model has a search with an opening hour, and a search brings dishes.
+- **Fix:** "which restaurants" and "which kitchens" ask for the kitchens ([meant.ts](../src/genie/meant.ts), `listsKitchens`). "Sort them by rating" and "is there one that comes sooner?" were the other way around: these are searches, and the model looked at the table.
+
+### 99. A number got lost, or became a number of something else (level 2)
+- **Did:** asked for "4 ya usse zyada rating", "price band 1", "something between 150 and 250" or "something sweet over 100 and up to 200".
+- **Saw:** now and then very spicy dishes, "your limit is ₹1", dishes for ₹340, or the question "Is 200 the most you want to pay?".
+- **Should see:** dishes inside the limits they have named.
+- **Cause:** the model lost a number or gave it to another field. The check knew on which side of a number they want to stay, and never what it is a number of.
+- **Fix:** every number is read with its unit and its side, and takes the place of what the model has made of it ([measure.ts](../src/genie/measure.ts), `amountsIn`). Calories, people, portions and hours of the day are left alone.
+
+### 100. "Dosa or idli" got the question "Should it be idli dosa?" (level 2)
+- **Did:** said this, or "sweets, but no combos" while looking at sweets.
+- **Saw:** "Should it be idli dosa, or doesn't that matter?" and "Should it be sweet, or doesn't that matter?"
+- **Should see:** dosas and idlis, and sweets that are no combos.
+- **Cause:** the model sent an empty search, or only the new part of a wish. Genie noticed what was missing and asked about it, although their words were clear.
+- **Fix:** an empty search is made from their own words, and what they say again comes back from the last search. Half a phrase, such as "street" of "street food", counts as the whole one ([meant.ts](../src/genie/meant.ts), `inTheirWords` and `inFull`).
+
+### 101. "No open kitchen in Pune has Chinese South Indian food" (level 2)
+- **Did:** looked at South Indian food and said "make it Chinese", or looked at dosas and said "changed my mind, idli not dosa".
+- **Saw:** this sentence, or "I'm not sure what you mean, so I haven't changed anything."
+- **Should see:** Chinese food, and idlis.
+- **Cause:** the model kept the old wish next to the new one, or called it a swap on an empty order.
+- **Fix:** the old one goes when they name a new cuisine or say no to it. Two wishes only count as "either" when they say "or" or "also" ([meant.ts](../src/genie/meant.ts), `withoutTheOld`). A change of mind with nothing on the order is a search ([controller.ts](../src/genie/controller.ts)).
+
+### 102. "Set a spending cap of 350" changed nothing (level 2)
+- **Did:** set a budget in the chat, also with "keep this order within a limit of 350 rupees".
+- **Saw:** "Your order is empty. What would you like to eat?"
+- **Should see:** dishes up to ₹350, and the budget at the top.
+- **Cause:** "set" and "order" sound like a change to the order, and the model took them for one.
+- **Fix:** a limit without a dish is a search ([meant.ts](../src/genie/meant.ts), `meantByChange`). "Order it if it stays under 200" is still no yes.
+
+### 103. "Another one of those" was answered with "I haven't ordered anything yet" (level 2)
+- **Did:** said this with one dish on the bill, or "I'd like the first one" with none.
+- **Saw:** that sentence, and "I'm not sure what you mean, so I haven't changed anything."
+- **Should see:** two of them on the bill, and the first dish.
+- **Cause:** the model gave the change another name than their words. The check only asked whether they had said the kind that the model had named.
+- **Fix:** when their words ask for exactly one kind of change, it is that one ([controller.ts](../src/genie/controller.ts), `theirs`). It still has to be asked for, with a dish and a number that are theirs. When the model names another dish than they do, Genie asks which one they mean.
+
+### 104. "What have I ordered so far?" said that nothing is ordered (level 2)
+- **Did:** asked this, or "if I had 2, what's the total?", with a dish on the bill.
+- **Saw:** "You haven't placed an order yet."
+- **Should see:** the dishes they have picked, and what two would cost.
+- **Cause:** "ordered" was only read as an order that has been placed.
+- **Fix:** as long as no order is placed, the question is about the bill ([look.ts](../src/genie/look.ts)), and "if I had 2" asks for a price ([read.ts](../src/genie/read.ts)).
+
+### 105. "From Masala Kitchen 17 or Spice Express 89" got their opening hours (level 2)
+- **Did:** asked for food from one of two kitchens.
+- **Saw:** "Masala Kitchen 17 is open now, until 11:00 pm. Spice Express 89 is open now, until 11:00 pm."
+- **Should see:** the dishes of both.
+- **Cause:** the model looked at the kitchens.
+- **Fix:** whoever asks what a kitchen has, or for something from it, sees its food ([meant.ts](../src/genie/meant.ts), `serves`).
+
+### 106. "Rating doesn't matter" read out six ratings (level 2)
+- **Did:** let go of a limit: "rating doesn't matter", "kitchen koi bhi ho" or "non veg bhi chalega".
+- **Saw:** the rating of every dish on the table, the same kitchen again, or the question "With meat or fish chahiye, ya koi farak nahi padta?"
+- **Should see:** the same search without that limit.
+- **Cause:** only prices, times and spice could be let go of in these words.
+- **Fix:** ratings, kitchens and diets as well ([exact.ts](../src/genie/exact.ts), `anyStars`, [heard.ts](../src/genie/heard.ts), `anyKitchen`, and [meant.ts](../src/genie/meant.ts), `meatIsFine`). It holds for this chat. A diet that is saved in the account stays there.
+
+### 107. "No kitchen in Pune is open at 8 am", when nobody had said 8 (level 2)
+- **Did:** asked "subah sabse pehle kitchen kab khulta hai?" or "when will service begin tomorrow at breakfast?".
+- **Saw:** this sentence, or "Which dish should I look for?".
+- **Should see:** "The first kitchen in Pune opens at 10:00 am."
+- **Cause:** the model had put an hour of its own, or the word "breakfast", in the place of a time.
+- **Fix:** an hour only counts when it's in their words. Without one, the question is about the opening hours ([meant.ts](../src/genie/meant.ts), `whenOpen`).
+
+### 108. "Pehla Kitchen 10 naam ka koi kitchen nahi hai" (level 2)
+- **Did:** heard "Pune mein pehla kitchen 10:00 am par khulta hai", and asked "when do they open tomorrow morning?".
+- **Saw:** that there is no kitchen with the name "Pehla Kitchen 10". "Best kitchen 4 stars" would have made a name as well.
+- **Should see:** "The first kitchen in Pune opens tomorrow at 10:00 am."
+- **Cause:** kitchens have names such as "Dosa Point 12", so any word before "kitchen" and any number after it made one, also in Genie's own last sentence.
+- **Fix:** everyday words make no name, and a number with a unit is no part of one ([kitchens.ts](../src/genie/kitchens.ts)). Right after a sentence about all kitchens, "they" are all of them.
+
+### 109. "Aapka matlab with egg, without dairy, ya without dairy or egg?" (level 2)
+- **Did:** asked for "dairy ya ande wala kuch".
+- **Saw:** this question. Neither answer is what they want.
+- **Should see:** "Aapka matlab with dairy or egg, ya without dairy or egg?"
+- **Cause:** when the words and the search disagree about an allergen, Genie asks. It turned around only the first of the two.
+- **Fix:** each answer says all of it, their own words first ([finding.ts](../src/genie/finding.ts)).
+
+### 110. "Only the ones under 250" got a sentence and no dishes (level 2)
+- **Did:** said this about the paneer dishes in front of them, or "isse jaldi kuch?", or asked which is nearer, the first or the second.
+- **Saw:** "Kadai Paneer (Special) (₹228) and Paneer Butter Masala (₹228) are under ₹250. The others aren't.", the quickest of the six, and the nearest of all six.
+- **Should see:** a table with those under ₹250, quicker dishes, and a comparison of these two.
+- **Cause:** a question and a wish about the same dishes lie close together, and the model takes one for the other.
+- **Fix:** whoever wants to see something sees dishes, and a question about places on the table stays with those ([meant.ts](../src/genie/meant.ts), `wantsToSee`). A test puts nineteen typical mistakes into the right plans, 885 times in all, and the answer still has to be right ([mistakes.test.ts](../test/mistakes.test.ts)).
+
+### 111. "Fried rice" got the answer that the menu doesn't say what is fried (level 2)
+- **Did:** typed "fried rice", or "fried rice under 300".
+- **Saw:** "The menu doesn't say which dishes are fried. Shall I show you rice anyway?" The live site says this as well, until the next deploy.
+- **Should see:** Egg Fried Rice and Schezwan Fried Rice.
+- **Cause:** "fried" is a way to cook, and no menu tells that. Two words out of a longer name were taken apart, and nobody had tried a part of a name.
+- **Fix:** such a part stays together, also when a model takes it apart ([heard.ts](../src/genie/heard.ts), `halves`, and [meant.ts](../src/genie/meant.ts), `inFull`). A test types every part of every dish's name in two cities ([dish-names.test.ts](../test/dish-names.test.ts)).
+
+### 112. "Non veg" and "eggless" needed the model (level 2)
+- **Did:** typed "non veg", "non-veg" or "eggless" while the model was away.
+- **Saw:** "Genie can't chat right now, and no kitchen in Pune has a dish called “non veg”." The word "nonveg" worked, and so did "veg".
+- **Should see:** dishes with meat or fish, and dishes without egg.
+- **Cause:** a word with a space or a hyphen in it was compared as two words.
+- **Fix:** it's one word for the code, however it is written ([exact.ts](../src/genie/exact.ts), [spelling.ts](../src/genie/spelling.ts)).
+
+### 113. Whoever wanted fish was offered Idli Sambar (level 2)
+- **Did:** asked for fish in Pune, for dal in Chennai, or for coffee anywhere.
+- **Saw:** "No open kitchen in Pune has fish right now. Would you like Idli Sambar instead?", Prawn Curry in place of dal, and Idli Sambar in place of coffee.
+- **Should see:** something with meat or fish, something vegetarian, and no dish in place of a drink.
+- **Cause:** when nothing was like the wish, the best rated dish was offered as if it were.
+- **Fix:** only a dish that is like the wish is offered. Whoever wants meat or fish gets meat or fish, and whoever wants dal or paneer gets something vegetarian. When nothing is like it, Genie asks "Shall I show you the best rated dishes?" ([close.ts](../src/close.ts)).
+
+### 114. "Cold coffee" blamed limits that nobody had set (level 2)
+- **Did:** asked for "cold coffee" or "tandoori roti" in Pune, without any limit.
+- **Saw:** "The menu doesn't say which dishes are cold. Nothing else fits your limits either. You can change them above."
+- **Should see:** "No open kitchen in Pune has coffee right now."
+- **Cause:** a word that the menu can't answer came first, and nobody asked whether the rest is sold at all.
+- **Fix:** when nobody sells the rest, that is the reason ([browse.ts](../src/browse.ts), `nothingFits`).
+
+### 115. "Chai and samosa" said only that there is no chai (level 2)
+- **Did:** asked for two dishes that nobody has.
+- **Saw:** "No open kitchen in Pune has chai right now." Not a word about the samosa.
+- **Should see:** "No open kitchen in Pune has chai or samosa right now. Would you like Dabeli instead?"
+- **Cause:** the first reason that was found was the whole answer.
+- **Fix:** when all of them are missing, the answer names all of them ([baskets.ts](../src/genie/baskets.ts)).
+
+### 116. "Breakfast" and "Italian" were taken for the names of dishes (level 2)
+- **Did:** typed one of these words, "cold drink" or "kuch halka" while the model was away.
+- **Saw:** "Genie can't chat right now, and no kitchen in Pune has a dish called “italian”."
+- **Should see:** "No kitchen in Pune has Italian food. Shall I show you the best rated dishes?"
+- **Cause:** the code knew the answer, and only a model could ask for it.
+- **Fix:** words that Genie has an answer for don't wait for a model ([exact.ts](../src/genie/exact.ts)).
+
+### 117. Both, or one of the two, was up to the model (level 2)
+- **Did:** asked for "a dosa or an idli", for something "spicy or sweet", or for "only the vegetarian ones" after South Indian food.
+- **Saw:** no real model has got these wrong yet. With the slip put into the right plans, the first found nothing ("idli dosa"), and the last still showed crab and chicken.
+- **Should see:** dosas and idlis, and only vegetarian dishes from South India.
+- **Cause:** "or" was heard between two names only when nothing stood in between, and "either" was believed without an "or".
+- **Fix:** "or" in their words means one of them. Without it a dish has to be both, and a follow-up narrows what they had ([check.ts](../src/genie/check.ts), `anyOfThese`, and [meant.ts](../src/genie/meant.ts), `withoutTheOld`). The slip is one of nineteen in the tests now.
+
+### 118. "Mirch kam ho" was heard as a wish for chilli (level 2)
+- **Did:** asked for "veg ho aur mirch kam ho", with a model that took it for one or the other.
+- **Saw:** "Aapka matlab spicy with mild or veg, ya with mild or veg?"
+- **Should see:** mild vegetarian dishes.
+- **Cause:** only "kam mirch" was known, and not the other way round.
+- **Fix:** both say the same, unless a number follows, as in "mirch kam se kam 3" ([spelling.ts](../src/genie/spelling.ts), `less`).
 
 ### Smaller ones
 

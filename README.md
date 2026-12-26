@@ -102,17 +102,14 @@ A token is valid for 24 hours. It is for `/mcp` only, because Genie talks to peo
 
 ```mermaid
 flowchart TD
-  you([You]) --> page[Web page]
-  page -->|what you type| genie[Genie]
-  genie <-->|what do they mean?| model[gpt-oss-120b]
-  genie -->|MCP| tools[Eight tools]
-  own([Your assistant]) -->|MCP| tools
-  page -->|buttons| checks[Checks: diet, allergies, budget, hours, your yes]
-  tools --> checks
-  checks --> data[(Menu, bills and orders)]
+  model[gpt-oss-120b] <--> genie[Genie]
+  you([You]) -->|words| genie
+  you -->|buttons| server[Eight tools<br>and all checks]
+  genie -->|MCP| server
+  own([Your assistant]) -->|MCP| server
 ```
 
-- One server in TypeScript, with PostgreSQL behind it and a React page in front.
+- One server in TypeScript has the tools and all checks. PostgreSQL keeps the menu, the bills and the orders. The page is made with React.
 - Genie uses the same MCP tools as any other assistant. It has no way around them.
 - The model only sorts out what you mean. Code searches, checks and writes the answer. Clear messages don't need the model at all: 47 of the 75 messages in the tasks below went without it.
 
@@ -122,8 +119,8 @@ More in [ARCHITECTURE.md](ARCHITECTURE.md) and the [developer guide](docs/develo
 
 - **It orders only after a clear yes.** The yes has to follow a bill with the total, and it counts for that bill only. Above ₹2,000 it takes a second yes.
 - **The server itself checks your diet, your allergies, your budget and the opening hours.** It does so when a dish is added, on the bill, and again when you order. This is code, so Genie can't talk its way around it.
-- **A test tried to break these rules on the live site**, directly at `/mcp`. All 10 attempts were stopped. [The script](qa/rules.mjs) shows each one.
-- **The model never gets your address or your email**, even if you type them.
+- **A test tried to break these rules on the live site**, directly at `/mcp`. None of the 16 attempts got through. [The script](qa/rules.mjs) shows each one.
+- **The model never sees your account.** It gets what you type and what is on the screen. Emails and the address you have saved are cut out first.
 
 ## The 40 official tasks
 
@@ -151,13 +148,13 @@ npm run build
 npm run demo
 ```
 
-Then open [127.0.0.1:3101](http://127.0.0.1:3101). This demo needs no key, because a simple stand-in takes the place of the model. For the real Genie, get a key from Groq and open [127.0.0.1:3100](http://127.0.0.1:3100) after this:
+Then open [127.0.0.1:3101](http://127.0.0.1:3101). This demo needs no key, because a simple stand-in takes the place of the model. It understands less than the real Genie. For the real one, get a key from Groq and open [127.0.0.1:3100](http://127.0.0.1:3100) after this:
 
 ```sh
 LLM_PROVIDER=groq GROQ_API_KEY=your-key npm start
 ```
 
-With the default limits, which suit a free key, Genie has to wait after two or three messages in a minute. The [developer guide](docs/development.md) says how to raise them. `npm test` runs the tests, and `npm run db:stop` stops the database.
+With the default limits, which suit a free key, Genie has to wait after two or three messages in a minute. The [developer guide](docs/development.md) says how to raise them. `npm run db:stop` stops the database.
 
 ## How I used AI
 

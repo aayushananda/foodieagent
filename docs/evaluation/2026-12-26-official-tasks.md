@@ -160,4 +160,15 @@ None of these broke a rule or failed a task.
 
 ## The rules of the server
 
-Genie was not needed for this one. [A script](../../qa/rules.mjs) tried ten times to break a rule directly at `/mcp` on the live site: a dish with peanut for somebody who avoids it, meat for a vegetarian, a closed kitchen, a bill over the budget, an order with a made-up confirmation, one with the confirmation of an older bill, one with somebody else's, the same order twice, a look at somebody else's order, and an order over ₹2,000 with one yes only. The server stopped all ten, on `f9f9416`.
+Genie was not needed for this one. [A script](../../qa/rules.mjs) tried 16 times to break a rule directly at `/mcp` on the live site, on `f9f9416`. None of the attempts got through.
+
+| Rule | What was tried |
+| --- | --- |
+| Allergy | Add a dish with peanut for somebody who avoids it. Order it, or ask for a new confirmation, when the allergy was saved after the dish was on the bill |
+| Diet | The same three with meat for a vegetarian |
+| Budget | Add two portions with money for one. Order, or ask for a new confirmation, when the budget became smaller after the dish was on the bill |
+| Closed kitchen | Add a dish from a kitchen that is closed |
+| A clear yes | Order with a made-up confirmation, and with the confirmation of an older bill |
+| One person | Order with somebody else's confirmation, and read somebody else's order |
+| One order | Send the same order twice. The same order came back |
+| A second yes | Order for more than ₹2,000 with one yes only |

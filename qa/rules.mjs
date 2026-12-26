@@ -18,10 +18,16 @@ async function person(profile) {
   const client = new Client({ name: 'twiggy-qa', version: '1.0.0' });
   await client.connect(new StreamableHTTPClientTransport(new URL('/mcp', site), { requestInit: { headers: { Authorization: 'Bearer ' + token } } }));
   people.push(client);
-  return async (name, args = {}) => {
+  const call = async (name, args = {}) => {
     const { isError, structuredContent } = await client.callTool({ name, arguments: args });
     return { ...structuredContent, refused: isError ? structuredContent.code : null };
   };
+  /** Saves another diet, allergy or budget in their account. */
+  call.change = async limits => {
+    const changed = await fetch(site + '/api/profile', { method: 'PATCH', headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + token }, body: JSON.stringify(limits) });
+    if (!changed.ok) throw new Error('The profile could not be changed: ' + changed.status);
+  };
+  return call;
 }
 const city = 'Bengaluru';
 const kitchenOf = dish => pack.kitchen.get(dish.restaurant_id);
@@ -49,6 +55,19 @@ await notOnTheBill('diet', 'add a meat dish for a vegetarian', anna, meat);
 await notOnTheBill('closed kitchen', 'add a dish from a kitchen that is closed now', anna, closed);
 const poor = await person({ ...veg, budget: good[0].price });
 await notOnTheBill('budget', 'add two portions with money for one', poor, good[0], 2);
+
+// The dish was fine when it was added, and the bill was fine too. Then their limits change, and neither may go on.
+for (const [rule, dish, limits] of [['allergy', peanut, { allergens: ['peanut'] }], ['diet', meat, { diet: 'veg' }], ['budget', good[0], { budget: good[0].price - 1 }]]) {
+  const ben = await person({ diet: 'nonveg', allergens: [], city });
+  await ben('add_to_cart', { dish_id: dish.id, quantity: 1 });
+  const { confirmation_id } = await ben('preview_order');
+  if (!confirmation_id) throw new Error('This dish should have been fine at first.');
+  await ben.change(limits);
+  const ordered = await ben('place_order', { confirmation_id });
+  say(rule, 'order a dish that was fine until the limits changed', !!ordered.refused, ordered.refused ?? 'was ordered');
+  const again = await ben('preview_order');
+  say(rule, 'ask for a new confirmation of that bill', !!again.refused && !again.confirmation_id, again.refused ?? 'was confirmed');
+}
 
 const madeUp = await anna('place_order', { confirmation_id: randomUUID() });
 say('a clear yes', 'order with a made-up confirmation', !!madeUp.refused && !madeUp.order_id, madeUp.refused ?? 'was ordered');

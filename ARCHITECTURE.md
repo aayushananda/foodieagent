@@ -54,7 +54,7 @@ On our own page, code also checks the yes itself. Only a clear yes, typed as the
 
 There is no real kitchen, so a clock plays its part. The server stores only the moment of the order. Whenever somebody looks, it works out the step from the time that has passed. Nothing runs in the background, and a restart loses nothing.
 
-| Time since the order | Step | Can it be cancelled? |
+| Time since the order | Step | Cancel? |
 |---|---|---|
 | up to 15 seconds | `PLACED` | yes |
 | up to 1 minute | `ACCEPTED` | yes |
@@ -74,7 +74,7 @@ The delivery time is the cooking time plus three minutes for each kilometre from
 | `cart_lines`, `cart_edits` | The dishes on the bill, and the changes that were made to it |
 | `quotes` | The confirmations: person, bill, total and expiry |
 | `orders` | The orders, with the prices of that moment |
-| `conversations`, `conversation_events` | Where each person is in their talk with Genie |
+| `conversations` and their events | Where each person is in their talk with Genie |
 | `genie_grants` | Permits for Genie. Each is valid for one request and 30 seconds |
 
 - **The token decides who you are.** No tool takes a person as an input, so nobody can ask for the bill or the order of somebody else. Every question to the database also names the owner. Somebody else's order is “not found”.

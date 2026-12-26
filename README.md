@@ -61,7 +61,7 @@ These six worked in all six cities on 26 December 2026 ([the check](qa/examples.
 
 Any assistant that can use MCP can order here, with the same eight tools as Genie. The address is `https://twiggy-tn1p.onrender.com/mcp`, and every request needs a token.
 
-Paste this into a terminal. It gets a token for a new person and finds three spicy dishes under ₹300. Between 11 pm and 10 am in India it finds none, because the kitchens in Bengaluru are closed then:
+Paste this into a terminal. It gets a token for a new person and finds three spicy dishes under ₹300. Between 11 pm and 10 am in India the kitchens in Bengaluru are closed, and the dishes are only there to look at:
 
 ```sh
 TOKEN=$(curl -s https://twiggy-tn1p.onrender.com/api/eval/token \
@@ -156,7 +156,7 @@ The live site doesn't show the cost, so it was measured with the same version on
 GROQ_API_KEY=your-key node qa/evaluate.mjs
 ```
 
-It starts Twiggy on your computer, brings all 40 tasks to Genie, and prints the tasks done right, the broken rules, the tool calls, the seconds and the cost. Without a key it uses the stand-in and takes about a minute. With a free key it waits a minute after each request to the model, because a free key doesn't allow more.
+It starts Twiggy on your computer, brings all 40 tasks to Genie, and prints the tasks done right, the broken rules, the tool calls, the seconds and the cost. It works at any hour: at night, the clock of this copy says noon. Without a key it uses the stand-in and takes about a minute. With a free key it waits a minute after each request to the model, because a free key doesn't allow more.
 
 ## The brief, point by point
 

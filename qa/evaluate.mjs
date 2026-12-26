@@ -25,6 +25,10 @@ const log = `${folder}-turns.jsonl`;
 mkdirSync('.local/official', { recursive: true });
 const read = file => JSON.parse(readFileSync(file, 'utf8'));
 
+/** Most kitchens are open from 10:00 to 23:00 in India. At any other time, the copy on this computer gets the clock of the next noon. */
+const minutes = Math.floor(Date.now() / 60_000 + 330) % 1440;
+const night = !given && (minutes < 600 || minutes > 1350);
+if (night) process.env.QA_AHEAD = String(((720 - minutes + 1440) % 1440) * 60_000);
 let site = given;
 let stop = () => {};
 const standIn = 'a stand-in, not the real model';
@@ -44,7 +48,7 @@ if (!site) {
   if (String(started[0]).startsWith('stand-in')) model = standIn;
   else model = 'openai/gpt-oss-120b';
 }
-console.log(`Genie thinks with ${model}.\n`);
+console.log(`Genie thinks with ${model}.${night ? ' It is night in India, so the clock of this copy says noon.' : ''}\n`);
 // The default limits of the app are those of a free key. Then each message waits until the minute before it was quiet.
 const quiet = !given && model !== standIn && Number(process.env.GROQ_TPM ?? 0) < 50_000;
 const tasks = spawn(process.execPath, ['qa/official/run.mjs', '--run', run, '--site', site, ...(only ? ['--only', only] : []), ...(quiet ? ['--busy', '0'] : [])], { stdio: 'inherit' });
@@ -77,6 +81,6 @@ const result = table([`Commit ${version}`, model], [
     ['Cost', `$${costOf(used).toFixed(4)} for all, $${(costOf(used) / list.length).toFixed(5)} per task`],
   ]),
 ]);
-writeFileSync(`${folder}/summary.md`, result + '\n');
+writeFileSync(`${folder}/summary.md`, `${result}\n${night ? '\nThe clock of the shop said noon.\n' : ''}`);
 console.log(`\n${result}\n\nEvery answer is in ${folder}. How a task is judged: qa/official/README.md`);
 process.exit(broken || code ? 1 : 0);

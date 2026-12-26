@@ -17,6 +17,8 @@ const { values: { site, run, only, limit, busy } } = parseArgs({ options: {
   limit: { type: 'string', default: '300' }, busy: { type: 'string', default: '40' },
 } });
 if (!/^[a-z0-9-]+$/.test(run ?? '')) throw new Error('Name the run, such as --run run1.');
+/** The clock of the site, if ../evaluate.mjs has put it forward. The live site has the real one. */
+const ahead = Number(process.env.QA_AHEAD ?? 0);
 const pack = readPack();
 const ids = only ? only.split(',').map(Number) : pack.tasks.map(t => t.id);
 // The answers hold the organisers' words, so they stay on this computer. The report has none of them.
@@ -41,7 +43,7 @@ async function play(id) {
     let step = { say: task.text };
     while (step.say) {
       await room();
-      const at = new Date().toISOString();
+      const at = new Date(Date.now() + ahead).toISOString();
       const heard = await page.ask(step.say);
       for (let i = 0; i < heard.model; i++) asked.push(Date.now());
       const data = await who.read();

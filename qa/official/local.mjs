@@ -6,6 +6,7 @@
 import { once } from 'node:events';
 import { createApp } from '../../src/app.ts';
 import { localPool } from '../../src/db.ts';
+import { databaseClock } from '../../src/policy.ts';
 import { loadServerConfig } from '../../src/genie/config.ts';
 import { offlinePlanner } from '../../scripts/offline-planner.ts';
 
@@ -21,7 +22,9 @@ if (mode !== 'offline') {
   else if (mode === 'groq') throw new Error('The model is not set up there.');
 }
 const db = localPool('twiggy_test');
-const { app, close } = createApp(db, undefined, provider);
+/** How far the clock of the shop is ahead, so that a test at night can happen at noon. Signing in keeps the real time. */
+const ahead = Number(process.env.QA_AHEAD ?? 0);
+const { app, close } = createApp(db, ahead ? async client => new Date((await databaseClock(client)).getTime() + ahead) : undefined, provider);
 const server = app.listen(port, '127.0.0.1');
 await once(server, 'listening');
 console.log(`${provider === offlinePlanner ? 'stand-in' : provider.label} on http://127.0.0.1:${port}`);

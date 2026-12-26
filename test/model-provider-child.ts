@@ -8,7 +8,8 @@ import { tools } from '../src/genie/plan.ts';
 import { decide, turnAllowance, type Facts } from '../src/genie/planner.ts';
 
 const secret = randomUUID();
-const provider = configuredProvider({ LLM_PROVIDER: 'groq', GROQ_API_KEY: secret });
+// Four calls within a minute, and none of them comes from the provider's cache.
+const provider = configuredProvider({ LLM_PROVIDER: 'groq', GROQ_API_KEY: secret, GROQ_TPM: '40000' });
 const context = {
   user: { city:'Pune', allergens:[], diet:'veg', budget_paise:50000, address:'private destination' },
   cart:{ lines:[], total_inr:0 }, search:{}, choices:[], orders:[], text:'Please help me choose. private destination',
@@ -25,8 +26,8 @@ globalThis.fetch = async (url, init) => {
   starts.add(JSON.stringify([body.messages[0], body.tools]));
   assert.equal(body.tool_choice, 'required');
   assert.equal(body.parallel_tool_calls, false);
-  assert.equal(body.reasoning_effort, 'low');
-  assert.equal(body.max_completion_tokens, 800);
+  assert.equal(body.reasoning_effort, 'medium');
+  assert.equal(body.max_completion_tokens, 2400);
   assert.ok(!JSON.stringify(body).includes(secret));
   assert.ok(!JSON.stringify(body).includes('private destination'));
   bodies.push(JSON.parse(body.messages[1].content));

@@ -13,6 +13,8 @@ export type Guard = {
   kitchens?: boolean;
   /** Dishes on the bill. Nobody needs one of these in the place of what they asked for. */
   besides?: string[];
+  /** They ask what goes with these. What people have with a dish comes first, and none of these comes again. */
+  goesWith?: string[];
   /** Say in Hinglish why nothing fits. */
   hi?: boolean;
   bound?: Bound; constraints?: Constraints; recover?: boolean;

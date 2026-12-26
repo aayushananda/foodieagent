@@ -11,11 +11,17 @@ const english = new Set(`a an the is are was does did have has can could would s
   up to then at by if so me you your we us go let say see tell know about here there now again just only also very much many lot any nice good great fine
   need want like love looking feel hungry food dish dishes eat vegetarian any instead actually doesnt dont`.split(/\s+/));
 
+/** Hindi words that people also put into an English sentence, and "door", which is far away in Hindi. One of these by itself says nothing. */
+const both = new Set(['door', 'bhai', 'bhaiya', 'yaar', 'acha', 'accha', 'achha', 'theek', 'bas', 'mat', 'ho']);
+
+/** Whether there is any Hindi in it. "Contact rider" has none, and "rider ko call" has. */
+export const hasHindi = (text: string) => text.toLowerCase().split(/[^\p{L}]+/u).some(word => hindi.has(word)) || /[\u0900-\u097f]/.test(text);
 /** The language to answer in. A dish or a kitchen by itself is no sign of either, so the last one stays. */
 export function language(text: string, last: Language = 'english'): Language {
   if (/[\u0900-\u097f]|\S\s+ya\s+\S/i.test(text)) return 'hinglish';
   const words = text.toLowerCase().normalize('NFKC').replace(/(?<=\p{L})['’](?=\p{L})/gu, '').split(/[^\p{L}]+/u);
-  if (words.some(word => hindi.has(word))) return 'hinglish';
-  return words.some(word => english.has(word)) ? 'english' : last;
+  const [own, plain] = [words.filter(word => hindi.has(word)), words.some(word => english.has(word))];
+  if (own.length && !(plain && own.every(word => both.has(word)))) return 'hinglish';
+  return plain ? 'english' : last;
 }
 export const hinglish = (text: string) => language(text) === 'hinglish';

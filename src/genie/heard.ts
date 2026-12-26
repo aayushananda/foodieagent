@@ -121,7 +121,7 @@ const dear = /^(?:expensive|costly|mehng\w|mehenga|mahanga|slow|spicier|hotter|z
 const kindOf = (term: Term) => term.sort ? 'sort' : term.meaning!.is;
 /** The words of the menu in a message, in the order in which they were said. */
 export function termsIn(raw: string): Term[] {
-  const text = yesAndNo(takenBack(eitherWay(withoutKitchens(raw).toLowerCase().normalize('NFKC').replace(/[’‘`´]/g, "'").replace(takenOut, 'without')))).replace(notAllergic, ' have ').replace(/n't\b/g, 'nt').replace(/\bnon[ -]?veg/g, 'nonveg').replace(/\b(vegetarian|vegan|jain|eggetarian)s\b/g, '$1');
+  const text = yesAndNo(takenBack(eitherWay(withoutKitchens(raw).toLowerCase().normalize('NFKC').replace(/[’‘`´]/g, "'").replace(takenOut, 'without')))).replace(/\bdaa+l(?= (?:do|de|dena|dein|dijiye\w*|lo|lena|kar\w*|dun|doon|sakt\w*|diy\w*)\b)/g, 'put').replace(noJoke, ' have $1 ').replace(notAllergic, ' have ').replace(/n't\b/g, 'nt').replace(/\bnon[ -]?veg/g, 'nonveg').replace(/\b(vegetarian|vegan|jain|eggetarian)s\b/g, '$1');
   const tokens = text.split(/([,;.!?:|]+|\s[-–]\s)/).flatMap((part, i) => (i % 2 ? [','] : plainWords(part).replace(names, name => name.replaceAll(' ', '_')).split(' ').filter(Boolean)));
   const found: (Term & { from: number; to: number })[] = [];
   const scale = measures(raw);
@@ -186,7 +186,7 @@ export function termsIn(raw: string): Term[] {
   return found.map(({ from, to: _to, ...word }, i) => {
     // "Without any spice" leaves none of it. "Not spicy" may still be mild.
     const term = word.wants === false && noSpice.test(word.said) ? { ...word, said: 'no spice', meaning: meaningOf('no spice'), wants: true } : word;
-    const link = i ? tokens.slice(found[i - 1]!.to, from).filter(token => !light.has(token)) : [];
+    const link = i ? tokens.slice(found[i - 1]!.to, from).filter(token => !light.has(token) && !/^(?:wa+l[aei]|ones?|dish(?:es)?)$/.test(token)) : [];
     return { ...term, ...(link.every(token => joins.has(token)) && link.some(token => token === 'or' || token === 'ya') && { or: true as const }) };
   });
 }
@@ -241,22 +241,29 @@ function direction(tokens: string[], from: number, to: number): boolean | null {
 /** Real allergies that the labels here know nothing about. Whoever wants to stay clear of these can't be told what is safe. */
 const unlabelled = /\b(?:sesame|til|mustard|sarson|celery|lupin\w*|sul(?:ph|f)ites?|mollus[ck]s?|squids?|mussels?|oysters?|clams?|kiwis?)\b/;
 /** Food that everybody knows is made of one of these. */
-const madeOf: [RegExp, string][] = [[/\b(?:paneer|kulfi|ice cream|rasmalai|custard)\b/, 'dairy'], [/\b(?:bread|roti|naan|chapati|maida)\b/, 'gluten']];
-export const allergic = /\b(?:allergic|allerg(?:y|ies)|intolerant|intolerance)\b/;
-const notAllergic = /\b(?:(?:not|no longer|never) allergic|no allerg(?:y|ies)|allergy nahi(?:n)?|allergic nahi(?:n)?)\b/;
+const coeliac = /\bc(?:oe|e|o|i)liacs?\b/;
+const madeOf: [RegExp, string][] = [[coeliac, 'gluten'], [/\b(?:paneer|kulfi|ice cream|rasmalai|custard)\b/, 'dairy'], [/\b(?:bread|roti|naan|chapati|maida)\b/, 'gluten']];
+export const allergic = /\b(?:allergic|allerg(?:y|ies)|intolerant|intolerance|c(?:oe|e|o|i)liacs?|anaphyla\w*|epi ?pens?)\b/;
+const notAllergic = /\b(?:(?:not|no longer|never) allergic|no allerg(?:y|ies)|allergy nahi(?:n)?|allergic nahi(?:n)?|allerg(?:y|ic)\b[^.,;!?]{0,20}\b(?:(?:was|is|were) (?:only |just |all )?(?:a |an )?(?:joke|lie|mistake|prank|excuse|wrong|gone|over)|mazaa?k|jhooth?))\b/;
 
+/** "The dairy allergy was a joke" takes it back, and Genie asks once more before it shows any dairy. */
+const noJoke = /\b(\w+(?: \w+)?) allerg(?:y|ies)\b[^.,;!?]{0,20}\b(?:(?:was|is|were) (?:only |just |all )?(?:a |an )?(?:joke|lie|mistake|prank|excuse|wrong|gone|over)|mazaa?k|jhooth?)\b/g;
+/** "Peanuts can kill me" says it without the word. */
+const deadly = /\b(?:(?:can|could|will|would|may|might) (?:literally |actually |even )?kill (?:me|him|her|us|my \w+)|(?:dangerous|deadly|fatal|lethal|poison) (?:for|to) (?:me|him|her|us|my \w+))\b/;
 /** What someone has to stay clear of. `unknown` is set for an allergy that no label here can answer. */
 export function allergiesIn(raw: string): { avoid: string[]; mentioned: string[]; declared: boolean; unknown: boolean } {
   const text = raw.toLowerCase().normalize('NFKC').replace(/[’‘`´]/g, "'");
-  const declared = allergic.test(text) && !notAllergic.test(text);
+  const declared = (allergic.test(text) || (deadly.test(text) && termsIn(text).some(term => term.meaning?.is === 'allergen'))) && !notAllergic.test(text);
   const terms = termsIn(text.replace(notAllergic, ' , ')).filter(term => term.meaning?.is === 'allergen');
   const labels = (some: Term[]) => [...new Set(some.flatMap(term => (term.meaning as Extract<Meaning, { is: 'allergen' }>).labels))];
   const avoid = labels(terms.filter(term => term.wants === false || (declared && term.wants === null)));
+  // Coeliac disease is about gluten, whatever else they name.
+  if (declared && coeliac.test(text) && !avoid.includes('gluten')) avoid.push('gluten');
   let unknown = false;
   // "Allergic to nuts and sesame": every part of the list needs a label that knows it.
   for (const group of declared ? text.matchAll(/\b(?:allergic|allerg(?:y|ies)|intolerant) (?:to|for|of) ([^.!?;]+)/g) : []) {
     for (const part of group[1]!.split(/\s*(?:,|&|\band\b|\bor\b|\baur\b|\bya\b)\s*/)) {
-      const words = part.replace(/^(?:all |any |the |to )+/, '').split(' ').slice(0, 3).join(' ');
+      const words = part.replace(/^(?:(?:all|any|the|to|every|each|both|sab|har|tarah|kisi|bhi|(?:kinds?|sorts?|types?|forms?)(?: of)?|ke|ki|ka) )+/, '').split(' ').slice(0, 3).join(' ');
       if (!words || /^(?:it|that|this|those|them|i|we|show|find|add|swap|please|so|what|which|can|is|but|my|also)\b/.test(words)) continue;
       const known = termsIn(words).filter(term => term.meaning?.is === 'allergen');
       const food = madeOf.filter(([word]) => word.test(words)).map(([, label]) => label);
@@ -306,6 +313,7 @@ export function minutesIn(raw: string) {
   const found = text.match(/(\d+)\s*-?\s*min/);
   if (found) return Number(found[1]);
   if (/\bhalf an? hour\b|\bhalf hour\b|\baadh[aei] ghant[aei]\b/.test(text)) return 30;
+  if (/\b(?:within|inside|in|under) the hour\b/.test(text)) return 60;
   const hours = text.match(/\b(\d|an|one|ek|two|do) (?:hours?|hrs?|ghant[aei])\b/)?.[1];
   return hours ? (/an|one|ek/.test(hours) ? 1 : /two|do/.test(hours) ? 2 : Number(hours)) * 60 : null;
 }

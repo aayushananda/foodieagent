@@ -30,8 +30,8 @@ const topics = {
     'Your address is in your details. Press your initial at the top right to see or change it.', 'Aapka address aapki details mein hai. Dekhne ya badalne ke liye upar right mein apne naam ka pehla akshar dabayein.'],
   until: ['\\b(?:till|until|by) when can i cancel\\b|\\b(?:when|how long|how late) (?:can|could|may|do) i (?:still |have to |have |to )*cancel\\b|\\bi (?:still |also |always )?(?:cancel (?:it |this |that |the order |my order )?(?:later|after\\w*|once|if)|change my mind)\\b|\\bcancell?ation\\b|\\bkab tak cancel\\b|\\bbaad mein cancel\\b',
     'You can cancel until the kitchen starts cooking, which is about a minute after you order.', 'Kitchen ke banana shuru karne tak cancel ho sakta hai, yaani order ke lagbhag ek minute baad tak.'],
-  later: ['\\b(?:schedule|pre-?order|pre-?book)\\b|\\b(?:deliver|send|bring|bhej\\w*|(?:order|place|have|get|want|need) (?:it|this|that|them|my order|the food|food|for))\\b[^,.;?]*?\\b(?:tomorrow|later|next (?:week|day|month)|in advance|on (?:mon|tues|wednes|thurs|fri|satur|sun)day|after (?:an?|one|two|\\d+) hours?|at (?:\\d{1,2}(?::\\d\\d)?|noon|midnight|seven|eight|nine|ten)(?: ?[ap]\\.?m\\.?)?(?! ?(?:rs|rupees))|baad mein|kal)\\b|\\b(?:kal|baad) (?:ke liye|mein) (?:order|book|chahiye|bhej\\w*|karna|mangwa\\w*)\\b|\\bkal (?:bhej\\w*|mangwa\\w*)|\\bbaje (?:bhej\\w*|deliver\\w*|mangwa\\w*|chahiye)\\b|\\border (?:for )?(?:tomorrow|later)\\b',
-    "I can't plan an order for later, because it goes to the kitchen straight away. Come back when you'd like to eat.", 'Main order baad ke liye nahi rakh sakta, kyunki woh turant kitchen ko jaata hai. Jab khana ho, tab aaiye.'],
+  later: ['\\b(?:schedule|pre-?order|pre-?book)\\b|\\b(?:deliver|send|bring|bhej\\w*|(?:order|place|have|get|want|need) (?:it|this|that|them|my order|the food|food|for))\\b[^,.;?]*?\\b(?:tomorrow|later|next (?:week|day|month)|in advance|on (?:mon|tues|wednes|thurs|fri|satur|sun)day|after (?:an?|one|two|\\d+) hours?|at (?:\\d{1,2}(?::\\d\\d)?|noon|midnight|seven|eight|nine|ten)(?: ?[ap]\\.?m\\.?)?(?! ?(?:rs|rupees))|baad mein|kal)\\b|\\b(?:kal|baad) (?:ke liye|mein) (?:order|book|chahiye|bhej\\w*|karna|mangwa\\w*)\\b|\\bkal (?:bhej\\w*|mangwa\\w*)|\\bbaje (?:bhej\\w*|deliver\\w*|mangwa\\w*|chahiye)\\b|\\border (?:for )?(?:tomorrow|later)\\b|\\b(?:order\\w*|cook\\w*|make|start\\w*|send|deliver\\w*|place)\\b[^.?!]*\\b(?:when|once|after|as soon as|jab) (?:they|it|you|the kitchens?|the restaurants?)(?: (?:are|is))? open\\w*\\b',
+    'I can only order for right now, not for later.', 'Main sirf abhi ke liye order kar sakta hoon, baad ke liye nahi.'],
   offers: ["\\b(?:offers?|discounts?|coupons?|promos?|promo ?codes?|vouchers?|cash ?back)\\b|\\b(?:any|good|best|today'?s?) deals?\\b",
     'There are no offers or codes. A dish costs what its price says.', 'Yahan koi offer ya code nahi hai. Dish ka daam wahi hai jo likha hai.'],
   contact: ['\\b(?:phone|contact|mobile|telephone) (?:number|no|details?|info\\w*)\\b|\\bnumber (?:of|for) (?:the |this |that )?(?:kitchen|restaurant|driver|rider|place)\\b|\\b(?:call|ring|contact|reach|talk|speak|chat|connect me|baat (?:karni|karna|karo|kara\\w*)) (?:to |with |the |a |an |some |your |you |them |real |live |customer |kisi )*(?:kitchen|restaurant|driver|rider|delivery (?:boy|guy|person|partner)|humans?|person|someone|somebody|agent|manager|executive|support|care|insaan|staff|owner)\\b|\\bkisi (?:insaan|aadmi|bande) se\\b|\\bcustomer (?:care|service|support)\\b|\\bhelp ?line\\b|\\b(?:kitchen|restaurant|driver|rider) (?:ka |ki |se )(?:number|phone|baat)\\b|\\b(?:make|file|register|have) a complaint\\b',
@@ -54,6 +54,8 @@ const topics = {
     'I answer in the language you write in, English or Hinglish. What would you like to eat?', 'Aap jis mein likhein, main usi mein jawab deta hoon, English ya Hinglish. Kya khana hai?'],
 } as const;
 export type Topic = keyof typeof topics;
+export const topicNames = Object.keys(topics) as [Topic, ...Topic[]];
+export const isTopic = (word: string): word is Topic => word in topics;
 const patterns = Object.entries(topics).map(([topic, [words]]) => [topic as Topic, new RegExp(words, 'g')] as const);
 
 /** Words around a question that say nothing more. */
@@ -76,7 +78,14 @@ export function topicOf(raw: string, alone = true): Topic | null {
   }
   return null;
 }
-export const answerTo = (topic: Topic, hi: boolean): string => topics[topic][hi ? 2 : 1];
+/** A message without the words that are about this topic. */
+export const besides = (raw: string, topic: Topic): string => tidy(raw).replace(around, ' ').replace(new RegExp(topics[topic][0], 'g'), ' , ').replace(/\s+/g, ' ').trim();
+/** "I can only order for right now, not for tomorrow." It names their day, when that is the one they have said. */
+export function answerTo(topic: Topic, hi: boolean, theirs = ''): string {
+  const says = topics[topic][hi ? 2 : 1];
+  if (topic !== 'later' || !/\b(?:tomorrow|tmrw?|kal)\b/i.test(theirs)) return says;
+  return hi ? says.replace('baad ke liye', 'kal ke liye') : says.replace('for later', 'for tomorrow');
+}
 
 const dear = /\bwhy (?:is|are|does|do|so)\b.*\b(?:expensive|costly|pricey|so much|this much|that much|high(?:ly)? priced|cost so|overpriced)\b|\b(?:itn[aei]|kyun?|kyon) (?:itn[aei] |zyada )?(?:meh?ng\w+|mahang\w+) kyu?o?n\b|\bkyu?o?n (?:itn[aei] )?(?:meh?ng\w+|mahang\w+)\b/;
 const slow = /\bwhy (?:is|are|does|do|so|will)\b.*\b(?:so long|this long|that long|slow|so late|so much time)\b|\bitn[ai] (?:der|time|samay) kyu?o?n\b|\bkyu?o?n itn[ai] (?:der|time|samay)\b/;

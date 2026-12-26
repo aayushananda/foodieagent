@@ -2,6 +2,7 @@ import type { PoolClient } from 'pg';
 import { cityDishes, menu, nearest, nothingFits, quickest, sift, type Row } from '../browse.ts';
 import type { Restaurant } from '../catalog.ts';
 import type { SearchOutput } from '../contract.ts';
+import { inCourses, sameKind } from '../course.ts';
 import { isOpen, kitchenFacts, mealFacts, nextOpening, type Clock } from '../policy.ts';
 import { stricter, type Principal } from '../profile.ts';
 import type { Why } from '../why.ts';
@@ -45,6 +46,8 @@ export type Want = {
   first?: string[]; skip?: string[];
   /** They write Hinglish. */
   hi?: boolean;
+  /** They want to know what goes with these. None of them comes again. */
+  beside?: string[];
 };
 /** Why none of these can be ordered, and the one thing that would help. */
 export type Reason = {
@@ -67,10 +70,13 @@ export async function lay(db: PoolClient, clock: Clock, user: Principal, want: W
     // One that has been switched off has hours too, but it doesn't open again by itself.
     const opens = kitchen.is_open ? null : nextOpening((await db.query<Restaurant>('SELECT is_open, open_hours FROM restaurants WHERE id=$1', [want.kitchen])).rows, now);
     // The whole menu. The page picks what they asked for and puts it in order, because that depends on limits they change by hand.
-    const front = first.flatMap(id => dishes.filter(dish => dish.dish_id === id));
+    const others = want.beside ? dishes.filter(dish => !want.beside!.some(name => sameKind(name, dish.dish_name))) : dishes;
+    const front = first.flatMap(id => others.filter(dish => dish.dish_id === id));
+    const rest = others.filter(dish => !front.includes(dish)).map(dish => ({ ...kitchen, ...dish }));
     return {
-      dishes: [...front, ...dishes.filter(dish => !front.includes(dish))].map(dish => plate({ ...kitchen, ...dish })),
-      fixed: 0, kitchen: { id: kitchen.restaurant_id, name: kitchen.restaurant_name },
+      dishes: [...front.map(dish => ({ ...kitchen, ...dish })), ...(want.beside ? inCourses(rest.sort((a, b) => b.dish_rating - a.dish_rating)) : rest)].map(plate),
+      // What goes with a dish has its own order, and the page keeps it.
+      fixed: want.beside ? others.length : 0, kitchen: { id: kitchen.restaurant_id, name: kitchen.restaurant_name },
       topic, checked: dishes.length, more: false, closed: !kitchen.is_open, opens: opens?.toISOString() ?? null, why: null as Reason | null,
     };
   }

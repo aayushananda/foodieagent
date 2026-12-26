@@ -480,7 +480,7 @@ export function foundFrom(s: Pick<State, 'mine'>, laid: Laid, { limits, topic }:
   const all = laid.dishes.map(dishFrom);
   const whole = !!laid.kitchen;
   return {
-    dishes: arrange(whole ? all.filter(isAsked(topic, limits.taste)) : all, { ...both, portions: topic.quantity }, whole, sortOf(topic)), page: 0, more: laid.more,
+    dishes: arrange(whole ? all.filter(isAsked(topic, limits.taste)) : all, { ...both, portions: topic.quantity }, whole, sortOf(topic), laid.fixed > 0), page: 0, more: laid.more,
     kitchen: laid.kitchen, closed: laid.closed ? { opens: laid.opens } : null,
     why: laid.why && { ...laid.why, instead: laid.why.instead && dishFrom(laid.why.instead) }, about: spelled(both), ...UNSAID,
   };

@@ -60,13 +60,15 @@ export type State = {
   each?: boolean;
   /** The name of the kitchen whose menu is on the table. */
   kitchen?: string;
+  /** The table shows what goes with this dish: other dishes of its kitchen. */
+  beside?: { name: string; kinds: string[]; order?: true };
   /** What the last message was, as far as the screens show something else for it. */
   turned?: 'fresh' | 'more' | 'orders';
   /** Their last question and what it was about, until the next message. "Really?" asks it again. */
   asked?: { question: Inquiry; text: string; open?: string; focus?: string };
   /** Words of the last search that no menu had an answer for. They have heard so, and the next search does without them. */
   silent?: string[];
-  /** What they also asked for in their last message, in their own words. It waits as a button. */
+  /** What they also asked for in their last message, in their own words. Genie goes on with it as soon as they have answered its question. */
   rest?: string;
   dialogue?: [string,string][];
   approved?: Write; saveLabels?: string[];

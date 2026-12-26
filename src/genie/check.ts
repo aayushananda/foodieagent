@@ -91,8 +91,13 @@ export function doubts(text: string, search: SearchInput, parts?: Requirement[],
   const turned: Term[] = [];
   // "The spice doesn't matter" is about spice, and asks for none of it.
   const lifted = (term: Term) => free.some(name => (term.sort ? name !== 'diet' && fieldOf[name] === term.sort.by : name === { taste: 'spice', mark: 'diet' }[term.meaning!.is as string]));
-  for (const term of termsIn(text)) {
+  const terms = termsIn(text);
+  for (const term of terms) {
     if (lifted(term)) continue;
+    // "Too heavy" says why, and nobody looks for heavy food with it.
+    if (term.meaning?.is === 'unsaid' && new RegExp(`\\bto+ ${term.said}\\b`).test(plainWords(text))) continue;
+    // "Dal makhani, and I don't eat bad dal": the dal is a part of what they want, and nothing to stay clear of.
+    if (term.wants === false && term.meaning?.is === 'name' && terms.some(other => other !== term && other.wants !== false && other.said !== term.said && ` ${other.said} `.includes(` ${term.said} `))) continue;
     const has = inSearch(term, search, parts);
     // "The hottest" is the first in an order. Food that is spicy enough isn't that yet.
     if (has === null || (has && term.sort && isFirst(term.said, text) && !inOrderOf(term.sort.by, search.sort_by))) missing.push(term);
@@ -205,11 +210,11 @@ export function allOfThese(text: string, search: SearchInput, last: SearchInput 
   return kinds.includes(undefined) || new Set(kinds).size < kinds.length || (foods > 1 && added.test(text)) ? search : settled({ ...rest, with: [...rest.with ?? [], ...any] });
 }
 /** "Idli or prawns" asks for one of the two. A model may have asked for both at once, and then nothing fits. */
-export function anyOfThese(text: string, asked: SearchInput): SearchInput {
+export function anyOfThese(text: string, asked: SearchInput, looks = false): SearchInput {
   const search = allOfThese(text, asked);
   const groups: Term[][] = [];
   for (const term of termsIn(text)) if (term.or) groups.at(-1)?.push(term); else groups.push([term]);
-  const [group, ...others] = groups.filter(group => group.length > 1 && group.every(term => term.wants !== false && ['name', 'allergen', 'cuisine', 'size', 'taste'].includes(term.meaning?.is ?? '')));
+  const [group, ...others] = groups.filter(group => group.length > 1 && group.every(term => term.wants !== false && ['name', 'allergen', 'cuisine', 'size', 'taste', ...(looks ? ['diet', 'mark'] : [])].includes(term.meaning?.is ?? '')));
   if (!group || others.length) return search;
   const wants = (word: string) => group.some(term => plainWords(word) === term.said || meets(term.meaning!, meaningOf(word)));
   const one = search.cuisine && wants(search.cuisine) ? undefined : search.cuisine;

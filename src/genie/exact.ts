@@ -2,14 +2,15 @@ import { inName, isDrink } from '../close.ts';
 import { goesBy, onTheMenu, plainWords } from '../names.ts';
 import { isKitchen, listed, meaningOf } from '../wants.ts';
 import { partName } from './baskets.ts';
-import { which } from './change.ts';
+import { asksFor, which } from './change.ts';
 import { allergiesIn, anyKitchen, eats, kitchenWishes, termsIn, withoutKitchens, type Term } from './heard.ts';
 import { kitchensIn } from './kitchens.ts';
 import type { Inquiry } from './look.ts';
 import type { Change, Find, Plan } from './plan.ts';
-import { dishWords, hasSpareNumber, it, labelsIn, numberIn, ofKitchen, onlyPoints, placesIn, questionIn, tidy, withoutHelp, count } from './read.ts';
+import { dishWords, hasSpareNumber, it, labelsIn, numberIn, ofKitchen, onlyPoints, partsOf, placesIn, questionIn, tidy, withoutHelp, count } from './read.ts';
 import { elsewhere, isQuality } from '../silent.ts';
-import { someKitchen, tooMuch, topicOf, unhappy, whyShut, whySo, withTheirName, type Topic } from './service.ts';
+import { besideIn, type Beside } from './beside.ts';
+import { besides, someKitchen, tooMuch, topicOf, unhappy, whyShut, whySo, withTheirName, type Topic } from './service.ts';
 import type { Option, State } from './store.ts';
 
 // What needs no model: buttons, exact commands, the name of a dish or a kitchen, an allergy, and any question about a label.
@@ -127,7 +128,8 @@ export type Certain =
   | { by: 'yes' } | { by: 'no' }
   /** "Yes, but not now" to a review. Only a plain yes places an order. */
   | { by: 'yet' }
-  | { by: 'question'; question: Inquiry }
+  /** `more` when they also say something that code can't read. */
+  | { by: 'question'; question: Inquiry; more?: true }
   | { by: 'sure'; sure: Sure }
   /** An allergy or something else to leave out from now on, and nothing more. */
   | { by: 'allergy' }
@@ -151,6 +153,8 @@ export type Certain =
   | { by: 'best' }
   /** "What else do they have?", and nobody knows who they are. */
   | { by: 'whose'; question?: Inquiry }
+  /** "What goes with it?" Other dishes of the same kitchen. */
+  | { by: 'beside'; beside: Beside }
   /** "That's not what I asked for." */
   | { by: 'sorry' }
   /** The order that Genie has asked about, out of several. */
@@ -294,12 +298,18 @@ export function certainly(raw: string, previous: State, rules: { affirmative: bo
   }
   if (rules.clear) return { by: 'forget' };
   const topic = topicOf(raw);
-  if (topic) return { by: 'service', topic };
+  // "One more of that, and how do I pay?" is more than a question about Twiggy. Without a model, half an answer is better than none.
+  // "I need a GST bill for my company" asks for more than the word "GST" tells.
+  if (topic && (alone || (partsOf(raw).every(part => topicOf(part, false) || plainWords(part).split(' ').length < 3) && !unread(besides(raw, topic)).length))) return { by: 'service', topic };
+  // "Sides for this": every word of it is known, so nobody has to ask a model.
+  const beside = besideIn(raw);
+  if (beside?.sure && !asksFor(raw, 'add') && partsOf(text.replace(/\baur (?=ky?a\b|kuch\b|koi\b)/g, '')).length < 2 && !/\d/.test(beside.wish) && !unread(beside.wish.replace(/\bdrinks\b/g, ' ')).length) return { by: 'beside', beside };
   const why = whyShut(raw) ? 'lid' : whySo(raw);
   if (why) return { by: 'why', of: why };
   const less = tooMuch(raw);
   if (less) return { by: 'less', of: less };
-  if (unhappy(raw)) return { by: 'sorry' };
+  // "Wrong dish, clear it" says what to do about it.
+  if (unhappy(raw) && !(['remove', 'empty', 'swap', 'set', 'less', 'add'] as const).some(kind => asksFor(raw, kind))) return { by: 'sorry' };
   const total = text.replace(/[?.! ]+$/, '');
   if (contents.test(total)) return plan({ do: 'look', at: ['bill'], about: ['total'], test: null, sort: null });
   const offer = pending && (['widen', 'instead', 'add', 'switch'].includes(pending.kind) || (pending.kind === 'change' && !!pending.all));
@@ -317,7 +327,7 @@ export function certainly(raw: string, previous: State, rules: { affirmative: bo
   // Only a model can tell what "4 or more" is about. Without one, the facts are still an answer, but a test that leaves out the four is a wrong one.
   const loose = question && !question.about.includes('label') && hasSpareNumber(raw, question);
   // "What is the cheapest without dairy?" is more than a question about a label. To compare two labels is to read both.
-  if (question && (!loose || (alone && !question.test)) && (question.sort || !termsIn(raw).some(term => term.sort)) && !/\b(?:better|than|except)\b/.test(text) && (question.about.includes('label') || !/\b(?:compare|difference|vs|versus|between)\b/.test(text))) return { by: 'question', question };
+  if (question && (!loose || (alone && !question.test)) && (question.sort || !termsIn(raw).some(term => term.sort)) && !/\b(?:better|than|except)\b/.test(text) && (question.about.includes('label') || !/\b(?:compare|difference|vs|versus|between)\b/.test(text))) return { by: 'question', question, ...(!alone && (unread(raw, previous.choices).length > 0 || deeper.test(text) || saysMore(raw) || (!!previous.orders?.length && question.about.includes('minutes') && /\b(?:my|mera|meri|mere|hamara)\b/.test(text) && termsIn(raw).length > 0)) && { more: true }) };
   // With an allergy, "can I have the second one?" asks whether it's safe.
   if ((previous.allergic || previous.filters?.exclude_allergens?.length) && /\b(?:can|could|may) (?:i|we) (?:please |just |also )?have (?:it|this|that|the)\b/.test(text) && sureOf(raw, false)?.does === 'choose') return { by: 'question', question: { at: [], about: ['label'], test: null, sort: null, safe: true } };
   const sure = sureOf(raw, !!offer);
@@ -381,6 +391,29 @@ export function certainly(raw: string, previous: State, rules: { affirmative: bo
   }
   return null;
 }
+/**
+ * Words that code has no meaning for, such as "protein", "the same wok" or "for my company". Whoever answers without them answers
+ * something else.
+ */
+export function unread(raw: string, dishes: { dish_name: string }[] = []): string[] {
+  const text = tidy(withoutKitchens(raw));
+  const known = new Set([...termsIn(text).flatMap(term => term.said.split(' ')), ...dishes.flatMap(dish => plainWords(dish.dish_name).split(' '))]);
+  return plainWords(dishWords(text)).split(' ').filter(word => word.length > 2 && !/^\d/.test(word) && !known.has(word) && !inName(word) && !common.has(word) && !asksToSee.has(word) && !ofQuestions.has(word));
+}
+/** "Do they all cost the same?" and "which one is here first?" compare dishes, and "what is left for me?" looks for some. */
+const deeper = /\b(?:comes? with|served with|(?:ke |iske |uske )?saath (?:mein |me )?(?:kya|kaun\w*|aat\w*|milt\w*)|same|similar|different|left|pehle (?:kaun\w*|pahunch\w*|aay\w*)|kaun\w* (?:sabse )?pehle|which (?:one |dish )?(?:comes|arrives|gets here|is here|will be here|reaches) (?:me )?first)\b/;
+/** "I can't have dairy. Which salads can I take?" has a wish in front of the question. */
+const saysMore = (raw: string) => {
+  const sentences = raw.split(/(?<=[.!?])\s+/).filter(part => part.trim());
+  return sentences.length > 1 && sentences.slice(0, -1).some(part => !part.includes('?') && termsIn(part).some(term => !term.sort));
+};
+/** Words that only make a question of it. */
+const ofQuestions = new Set(('dene dena deni denge kaise ' + 'dish dishes food item items meal meals label labels allergen allergens allergy allergies allergic ingredient ingredients contain contains containing contained inside include includes included safe okay eat eaten eating free friendly suitable milk please check read list listed content contents ' +
+  'minute minutes hour hours long wait arrive arrives arrival reach reaches deliver delivered delivery away far near nearest distance rating ratings rated star stars spice spicy level heat mild price prices cost costs costing pay total amount bill open opens opening close closes closing closed until till today tomorrow tonight timing timings ' +
+  'khana khaana khaani khaate khata khati khaa sakta sakti sakte hota hoti hote milta milti andar daala daali dala wajah itna itni kitna baje khulta khulega band dekho dekh padho padhkar batana bataiye bataye bataaye lagega lagegi lagta lagti aayega aayegi pahunchega pahunchegi ' +
+  'compare compared difference diff differ between kis kiski kiska kiske khula khuli khule door cheez cheezein travel well kid sister brother friend friends guest guests log burn mouth tongue try tried asking wondering wonder avoid avoids avoiding skip took take taking doubled double twice lun loon banega bana bani mili mila maine kiya ' +
+  'jain jains frndly rite right ther digest ordered forgot forget say said tell told left leave everyone someone somebody person myself lower higher same similar different names name called ' +
+  'order orders placed status where when much many whether anything something nothing people person kids child children son daughter wife husband mother father mom dad baby').split(' '));
 const either = new Set('or and aur ya either whichever whatever both bhi doesnt dont isnt matter mind care farak nahi padta chalega chalegi fine toh portion portions plate plates serving servings size'.split(' '));
 /** Whether a message has nothing in it but wishes that a menu can answer: "large or special, doesn't matter". No model can say that it's about something else. */
 export function onlyWishes(raw: string): boolean {

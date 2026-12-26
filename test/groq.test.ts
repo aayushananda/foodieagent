@@ -15,6 +15,12 @@ test('Groq minute and day budgets, in-flight usage, settings and the exact 8 s r
   await promisify(execFile)(process.execPath, [resolve('test/groq-sandbox.ts')], { cwd: dir, env: {} });
 });
 
+test('a full minute is waited for, up to five seconds, and what the provider has kept is not counted again', async t => {
+  const dir = await mkdtemp('.local/wait-');
+  t.after(() => rm(dir, { force: true, recursive: true }));
+  await promisify(execFile)(process.execPath, [resolve('test/wait-sandbox.ts')], { cwd: dir, env: {} });
+});
+
 for (const mode of ['available','disabled','busy','daily']) {
   test('Genie ' + mode + ' — a complete basket, approval and tracking use no extra inference', async t => {
     let calls = 0;

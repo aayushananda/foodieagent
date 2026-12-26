@@ -42,6 +42,8 @@ export type Told = {
   focus?: string;
   /** Nobody can tell which dish they mean, so the answer has to wait. */
   waits?: true;
+  /** Nobody here has the dish that this is about, so no label was read. */
+  missed?: true;
   /** It can only be answered with dishes, so it is a search after all. */
   search?: SearchInput;
   /** Amounts that were worked out here from what the tools said. */
@@ -208,7 +210,7 @@ export async function look(api: Gateway, asked: Inquiry, text: string, at: Askin
   if (their && !theirOthers.length && q.test && !q.sort) {
     const { rating: _rating, distance_km: _km, price_band: _band, ...food } = settled(q.test).ranges ?? {};
     const own = present({ ...settled(q.test), ranges: Object.keys(food).length ? food : undefined }) as SearchInput;
-    if (Object.keys(own).length) return { says: aboutMenu(their, own, [...(await rowsOf(api, cart, [their.restaurant_id], [])).values()], hi) };
+    if (Object.keys(own).length) return { says: aboutMenu(their, own, [...(await rowsOf(api, cart, [their.restaurant_id], [])).values()], hi, text) };
   }
   if (place.length) return aboutKitchens(await kitchensOf(api, cart), q, place, at, text);
   // A name that nobody has. The hours of all the others are no answer.
@@ -222,7 +224,7 @@ export async function look(api: Gateway, asked: Inquiry, text: string, at: Askin
 
   // "How much is the butter chicken from Dosa Point 12?" is about that kitchen's menu, whatever is on the table.
   const [from, ...more] = kitchensIn(text);
-  const theirDish = from && !more.length && q.about.some(topic => topic !== 'kitchen') && !placesIn(tidy(text), 6).length ? dishName(text) : '';
+  const theirDish = from && !more.length && !spots('S', choices.length).length && q.about.some(topic => topic !== 'kitchen') && !placesIn(tidy(text), 6).length ? dishName(text) : '';
   if (from && theirDish) {
     const kitchen = (await kitchensOf(api, cart)).kitchens.find(k => sameName(k.restaurant_name, from));
     if (!kitchen) return says(`There's no kitchen called ${kitchenName(from)} in ${user.city}. Please check the name.`, `${user.city} mein ${kitchenName(from)} naam ka koi kitchen nahi hai. Naam check kar lein.`);
@@ -252,11 +254,18 @@ export async function look(api: Gateway, asked: Inquiry, text: string, at: Askin
   // And "crispy or fried" is no dish either, although a fried rice is one.
   const tested = [q.test?.with, q.test?.with_any, q.test?.without].flatMap(list => list ?? []).filter(word => has('table', 'these') || unsaid(word)).flatMap(word => plainWords(word).split(' '));
   const words = (named.map(dishName).find(Boolean) || dishName(text)).split(' ').filter(word => word && !tested.includes(plainWords(word))).join(' ');
-  const elsewhere = !!words && !pointed.dishes.length;
+  // "Is the chole cheaper than the dal?" names two dishes by a part of their names, and a model has found them on the table.
+  const picked = spots('S', choices.length).map(i => plainWords(choices[i]!.dish_name).split(' '));
+  const theirs2 = picked.length > 0 && words.split(' ').some(word => picked.some(name => name.includes(plainWords(word)) || name.includes(plainWords(word).replace(/s$/, ''))));
+  const elsewhere = !!words && !pointed.dishes.length && !theirs2;
   const hinted: Labelled[] = elsewhere ? [] : [...spots('S', choices.length).map(i => choices[i] as Labelled), ...lines, ...(has('table', 'these') || (!labels.length && (q.sort || q.test) && !pointed.dishes.length && !it.test(tidy(text))) ? choices as Labelled[] : [])];
-  const own = pointed.dishes as Labelled[];
+  // "The roll on my order" is that one, and not the other roll on the table.
+  const theirOrder = /\b(?:in|on) (?:my|the|our) (?:order|cart|basket|bill)\b|\b(?:order|cart|basket|bill) (?:mein|me|main|par|wal[aei])\b|\b(?:i|we)(?:'ve| have)? ordered\b/.test(tidy(text)) ? (pointed.dishes as Labelled[]).filter(dish => cart.lines.some(line => line.dish_id === dish.dish_id)) : [];
+  const own = theirOrder.length ? theirOrder : pointed.dishes as Labelled[];
   const agree = own.every(dish => hinted.some(other => other.dish_id === dish.dish_id));
-  const dishes = own.length && pointed.by !== 'all' && !agree ? own : hinted.length ? hinted : own;
+  // "The rasmalai is there twice. Which kitchen is the near one from?" A model has found out which of the two they mean.
+  const closer = !agree && hinted.length > 0 && hinted.length < own.length && hinted.every(dish => own.some(other => other.dish_id === dish.dish_id)) && !labelsOf(q).labels.length && !q.about.includes('label');
+  const dishes = own.length && pointed.by !== 'all' && !agree && !closer ? own : hinted.length ? hinted : own;
   if (dishes.length) {
     const wantedIds = new Set(dishes.flatMap(dish => (dish as Choice).items?.map(item => item.dish_id) ?? [dish.dish_id]));
     // Read the menu again. What it says now is what counts.
@@ -269,7 +278,8 @@ export async function look(api: Gateway, asked: Inquiry, text: string, at: Askin
     // "Is this the cheapest?" is about one dish next to all the others.
     const all = q.sort && found.length === 1 && choices.length > 1 ? [...(await rowsOf(api, cart, [...new Set(shown.map(dish => dish.restaurant_id))], shown)).values()].filter(row => shown.some(dish => dish.dish_id === row.id)) : found;
     const { says: told, best = found.length === 1 ? found[0] : undefined } = answer(q, found, at, all);
-    return { says: told, ...times(q, found), ...(best && { focus: best.id }) };
+    const gap = apart(q, found, text, hi);
+    return { says: told + gap.says, ...(gap.worked.length && { worked: gap.worked }), ...times(q, found), ...(best && { focus: best.id }) };
   }
   if (words) {
     // A question about many dishes is answered with dishes.
@@ -279,7 +289,7 @@ export async function look(api: Gateway, asked: Inquiry, text: string, at: Askin
     const kinds = Map.groupBy(catalog?.labels ?? [], label => kindOf(label.dish_name));
     const rows = [...kinds].map(([name, all]) => summary(name, all));
     if (rows.length) return { says: answer(q, rows, at).says, ...times(q, rows) };
-    return says(`No kitchen in ${user.city} has ${words}, so I can't read its label.`, `${user.city} mein kisi kitchen mein ${words} nahi hai, isliye label nahi dekh sakta.`);
+    return { ...says(`No kitchen in ${user.city} has ${words}, so I can't read its label.`, `${user.city} mein kisi kitchen mein ${words} nahi hai, isliye label nahi dekh sakta.`), missed: true };
   }
   // With nothing in front of them, "which dishes have dairy?" is about the whole menu.
   if (!choices.length && !cart.lines.length && (q.test || q.sort) && manyDishes.test(tidy(text)) && !it.test(tidy(text))) return { says: '', search: { ...q.test, ...(q.open_at && { open_at: q.open_at }), ...(q.sort && { sort_by: q.sort.by, sort_order: q.sort.down ? 'desc' : 'asc' }) } };
@@ -287,6 +297,14 @@ export async function look(api: Gateway, asked: Inquiry, text: string, at: Askin
   return { waits: true, says: choices.length || cart.lines.length ? pick('Which dish do you mean?', 'Kaunsi dish?') : pick('Which dish do you mean? Tell me its name.', 'Kaunsi dish? Naam batao.') };
 }
 
+/** How far two dishes are apart, when that is what they want to know. */
+function apart(q: Inquiry, [a, b, more]: Row[], text: string, hi: boolean): { says: string; worked: number[] } {
+  if (!a || !b || more || q.count || !/\b(?:diff\w*|fark|farak|antar|gap|sav(?:e|es|ing|ings)|bach\w*|how much (?:more|less|cheaper|costlier|longer|faster|extra))\b/.test(tidy(text))) return { says: '', worked: [] };
+  const cost = (q.about.includes('price') || q.about.includes('total')) && a.price === a.most && b.price === b.most ? Math.abs(a.price - b.price) : undefined;
+  const time = q.about.includes('minutes') && a.eta_minutes !== undefined && b.eta_minutes !== undefined ? Math.abs(a.eta_minutes - b.eta_minutes) : undefined;
+  const gaps = [...(cost !== undefined ? [rupees(cost)] : []), ...(time !== undefined ? [`${time} ${hi ? 'minute' : 'minutes'}`] : [])];
+  return { says: gaps.length ? (hi ? ` Farak ${gaps.join(' aur ')} ka hai.` : ` The difference is ${gaps.join(' and ')}.`) : '', worked: [cost, time].filter(n => n !== undefined) };
+}
 /** "Which dishes", "any food", "kaunsi dish": not one that somebody points at. */
 const manyDishes = /\b(?:which|what|any|all|some|kaun ?s[aei]|koi|kis) (?:\w+ )?(?:dish(?:es)?|food|items?|options?|meals?|things?|khana|cheez\w*)\b|\b(?:something|anything|everything|kuch)\b/;
 const sameName = (kitchen: string, name: string) => {
@@ -379,7 +397,7 @@ function passes(row: Row, test: SearchInput | null, count = 1): boolean {
 function silentIn({ test, inside }: Inquiry, dishes: Row[]): string[] {
   return [...test?.with ?? [], ...test?.with_any ?? [], ...test?.without ?? []].filter(word => {
     const m = meaningOf(word);
-    if (m.is === 'unsaid') return true;
+    if (m.is === 'unsaid' || (plainWords(word) === 'healthy' && !dishes.some(d => d.cuisine === 'Healthy'))) return true;
     // A name leaves no doubt about what a dish is.
     if (m.is !== 'name' || isKitchen(word) || elsewhere(word) || dishes.some(d => goesFor({ ...d, restaurant_name: '' }, m))) return false;
     if (unsaid(word)) return true;
@@ -393,6 +411,11 @@ function silentIn({ test, inside }: Inquiry, dishes: Row[]): string[] {
  */
 function answer(q: Inquiry, dishes: Row[], at: Asking, among = dishes): { says: string; best?: Row } {
   const { hi } = at;
+  // "Is it healthy?" A kitchen for healthy food says so itself. About any other dish nobody knows, and its cuisine is no answer.
+  if (q.test?.cuisine === 'Healthy' && !dishes.some(d => d.cuisine === 'Healthy')) {
+    const { cuisine: _, ...others } = q.test;
+    return answer({ ...q, test: { ...others, with: [...others.with ?? [], 'healthy'] } }, dishes, at, among);
+  }
   const pick = (en: string, hindi: string) => (hi ? hindi : en);
   const silent = silentIn(q, dishes);
   if (silent.length) {
@@ -470,6 +493,8 @@ function answer(q: Inquiry, dishes: Row[], at: Asking, among = dishes): { says: 
   const facts = (row: Row, some: About[]) => some.map(topic => facet(topic, row, q, hi)).join(', ');
   /** One line for each. Two with the same name and other facts are told apart by their kitchens. */
   const each = (some: About[], rows = dishes) => {
+    // "Which kitchens are they from?" The name of a kitchen says it all.
+    if (some.length === 1 && some[0] === 'kitchen' && rows.every(row => row.restaurant_name)) return [...new Set(rows.map(row => pick(`${name(row)} is from ${row.restaurant_name}.`, `${name(row)} ${row.restaurant_name} se hai.`)))].join(' ');
     const told = [...new Set(rows.map(row => `${name(row)}|${facts(row, some)}`))].map(line => line.split('|') as [string, string]);
     const twice = (who: string) => told.filter(([other]) => other === who).length > 1;
     return [...new Set(rows.map(row => `${name(row)}${twice(name(row)) && row.restaurant_name ? pick(' from ', ', ') + row.restaurant_name : ''}: ${facts(row, some)}.`))].join(' ');
@@ -557,7 +582,9 @@ function first(best: Row, rows: Row[], sort: Sort, name: (d: Row) => string, hi:
   }
   if (ofKitchen && !hi) return `${of ? `Of those${of}, ` : ''}${name(best)} is from the ${superlative(sort.by, sort.down)}, ${best.restaurant_name}, ${ofKitchen}.`;
   const from = best.restaurant_name ? (hi ? `, ${best.restaurant_name} se` : ` from ${best.restaurant_name}`) : '';
-  return hi ? `${inHindi.replace(/^./, c => c.toUpperCase())} ${name(best)} hai${from}, ${value(best)}.` : `The ${word} is ${name(best)}${from}, ${value(best)}.`;
+  // "By how much?" Of two dishes they hear both.
+  const other = rows.length === 2 && rows.find(row => row !== best);
+  return (hi ? `${inHindi.replace(/^./, c => c.toUpperCase())} ${name(best)} hai${from}, ${value(best)}.` : `The ${word} is ${name(best)}${from}, ${value(best)}.`) + (other ? ` ${name(other)}: ${value(other)}.` : '');
 }
 
 /** The menu only has a number for how expensive a kitchen is. */
@@ -686,7 +713,7 @@ function aboutOrders(orders: Receipt[], q: Inquiry, spots: number[], text: strin
 }
 
 /** Whether a kitchen has something: "does Masala Kitchen 17 have paneer?", "is it pure veg?" */
-function aboutMenu(k: Kitchen, test: SearchInput, rows: Row[], hi: boolean): string {
+function aboutMenu(k: Kitchen, test: SearchInput, rows: Row[], hi: boolean, text = ''): string {
   const pick = (en: string, hindi: string) => (hi ? hindi : en);
   const silent = silentIn({ at: [], about: [], sort: null, test }, rows);
   if (silent.length) return nobodySays(silent, { dish: k.restaurant_name }, hi);
@@ -700,6 +727,8 @@ function aboutMenu(k: Kitchen, test: SearchInput, rows: Row[], hi: boolean): str
   if ((veg_only || jain_only) && !Object.keys(more).length) {
     const word = jain_only ? 'Jain' : pick('vegetarian', 'vegetarian');
     if (fits.length === rows.length) return pick(`Yes, everything at ${k.restaurant_name} is ${word}.`, `Haan, ${k.restaurant_name} mein sab kuch ${word} hai.`);
+    // "Does it have anything veg?"
+    if (names.length && /\b(?:anything|any|something|some|kuch|koi)\b/.test(tidy(text))) return pick(`Yes. ${some} ${names.length > 1 ? 'are' : 'is'} ${word}.`, `Haan. ${some} ${word} ${names.length > 1 ? 'hain' : 'hai'}.`);
     return names.length ? pick(`No, not everything at ${k.restaurant_name} is ${word}. ${some} ${names.length > 1 ? 'are' : 'is'}.`, `Nahi, ${k.restaurant_name} mein sab kuch ${word} nahi hai. ${some} ${word} ${names.length > 1 ? 'hain' : 'hai'}.`)
       : pick(`No, ${k.restaurant_name} has nothing ${word}.`, `Nahi, ${k.restaurant_name} mein kuch bhi ${word} nahi hai.`);
   }

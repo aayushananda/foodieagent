@@ -401,3 +401,6 @@ export const onlyPoints = (raw: string) => {
   const text = tidy(raw).replace(/[.!]+$/, '');
   return text.split(' ').length <= 6 && !/\b(?:add|order|show|find|remove|delete|cancel|make|set|search|under|within|yes|no|dikhao|hata\w*|checkout|review|(?:de )?do$|dena|dedo|dijiye|lelo|chahiye)\b|\d{2,}/.test(text) && (placesIn(text, 6).length > 0 || !!dishWords(text));
 };
+
+/** The parts of a message that could each be a request: "remove the rice", "make the naan two". */
+export const partsOf = (raw: string) => tidy(raw).replace(/[.!]+$/, '').split(/\s*(?:[,;.!]|\b(?:and then|and also|aur phir|and|then|phir|aur(?= (?!(?:ek|do|teen|chaa?r|paa?nch|\d+|chahiye|dikha\w*|zyada|kuch|bhi|de|dena|daal\w*|add|la\w*)\b))|plus|also)\b)\s*/).filter(part => part.trim());

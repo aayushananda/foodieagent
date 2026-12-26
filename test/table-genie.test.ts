@@ -183,16 +183,17 @@ test('a question that Genie adds to an answer keeps the last dishes out of the n
   const both = await after('something sweet over 100 and up to 200', shown);
   assert.deepEqual([both.asks, both.limits.price, both.topic], [[], 200, { ranges: { total_inr: { over: 100 } } }]);
   const answer = await after('something sweet over 100, around 200', shown);
-  assert.match(answer.says, /^Here's what fits\. .* Is 200 the most you want to pay\?$/);
-  assert.deepEqual([answer.asks, answer.topic], [['Up to ₹200'], { ranges: { total_inr: { over: 100 } } }]);
+  // A number that has no clear place is no reason to ask what it was.
+  assert.equal(answer.says, "Here's what fits. Which one would you like?");
+  assert.deepEqual([answer.asks, answer.topic], [[], { ranges: { total_inr: { over: 100 } } }]);
   // The same dishes in the same order as with nothing on the table before.
   assert.deepEqual(ids(answer.table), ids((await after('something sweet over 100, around 200', [])).table));
   assert.ok(answer.table!.dishes[0]!.price > 100 && !answer.table!.dishes[0]!.allergens.includes('dairy'));
-  // "Up to ₹200" is what the button says and does.
+  // They can still say what the number is. That is the price from then on.
   await after('something sweet over 100, around 200', shown);
   const yes = await after('Up to ₹200', six(answer.table!).map(d => d.id), answer);
-  assert.deepEqual([yes.limits.price, yes.topic, yes.asks], [200, answer.topic, []]);
-  assert.ok(yes.table!.dishes[0]!.price > 100 && yes.table!.dishes[0]!.price <= 200, yes.says);
+  assert.deepEqual([yes.limits.price, yes.asks], [200, []]);
+  assert.ok(yes.table!.dishes[0]!.price <= 200 && ids(yes.table).join() !== ids(answer.table).join(), yes.says);
 
   // Nothing fits and Genie asks something as well: the nearest ones stand first, as always.
   const none = await after('something sweet with dairy', shown.toReversed());

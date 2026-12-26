@@ -67,7 +67,7 @@ const noes = /\b(?:(?:no|not|nothing|none|nobody|never|cannot|without)\b(?! (?:o
 /** After a no, these say that a limit isn't one: "I don't mind paying more than 300", "it doesn't have to be under 300". */
 const noLimit = /\b(?:mind|care|matters?|bothers?|bothered|worry|worried|problem|issue|concern)\b|^ (?:have|need|got) to\b/;
 /** What may stand between a no and "under". "Not too spicy under 200" and "I can't find anything under 200" still want to stay below it. */
-const plain = /^(?: (?:show|give|get|bring|send|want|need|me|us|any|anything|thing|things|dish|dishes|food|meals?|ones?|it|that|which|is|are|be|to|cost\w*|tak(?:es?|ing)|com(?:es?|ing)|arriv\w*|deliver\w*|priced|rated|of|a|the|go|goes|in|at|for|with))*$/;
+const plain = /^(?: (?:show|give|get|bring|send|want|need|me|us|any|anything|thing|things|dish|dishes|food|meals?|ones?|it|that|which|is|are|be|to|cost\w*|tak(?:es?|ing)|com(?:es?|ing)|arriv\w*|deliver\w*|priced|rated|rating|of|a|the|go|goes|in|at|for|with|from|by|kitchens?|restaurants?|places?|outlets?|whose|ha(?:s|ve|ving)))*$/;
 const thoughts = /[,.;:!?]|\b(?:but|par|lekin|magar|so|then|because|though|and|aur)\b/;
 const scale = /^(?:spice|spicy|level|mirch|rating|price)$/;
 const isWish = (word: string) => !scale.test(word) && (isFood(word) || !!listed(word) || !!unsaid(word));
@@ -89,6 +89,7 @@ const [nahi, bhi] = [/^([^,.;!?]{0,28}?)\b(?:nahi|nahin|nai|na|mat)\b/, /^(?: (?
 const toMore = /^\s*(?:₹|\/-|rs\.?|inr|rupees?|rupaye|min(?:ute)?s?|kms?)?\s*(?:to|se|-|–)\s*(?:₹|rs\.?|inr)?\s*(\d+(?:\.\d+)?)/;
 /** "Within 20-30 minutes" is up to 30, and nobody minds when it's here in 15. */
 const upToIt = /\b(?:within|in|inside|under|below|less than|up ?to|at most|max(?:imum)?(?: of)?|by|not more than)\s*(?:₹|rs\.?|inr)?\s*$/;
+const leavesOut = /\b(?:(?:filter|leave|rule|take|cut|weed|throw|sort)(?:ed|ing)? out|exclud\w*|hide|skip|drop|remove|get rid of|avoid|lose|hata\w*|nikaa?l\w*)\b[^.;!?]*$/;
 /** On which side of a number they want to stay, or "any" when it is no limit after all. */
 function read(raw: string, n: number): Side | 'any' | null {
   const text = raw.toLowerCase().replace(/[’‘`´]/g, "'").replace(/(?<=\d),(?=\d)/g, '').replace(/\s+/g, ' ');
@@ -109,7 +110,7 @@ function read(raw: string, n: number): Side | 'any' | null {
     const [no, between] = nahi.exec(end) ?? [];
     if (no !== undefined && its.strict) {
       if (/\b(?:farak|dikkat|problem|parwah|chinta|tension|baat)\b/.test(between!)) return 'any';
-      if (its.least ? !between!.split(' ').some(isWish) : /^(?: ?(?:ka|ki|ke|kuch|wal[aei]|mein|bhi|toh?|rating|stars?|dish|khana|lana|aana|dena|chahiye|aaye|ho|hona|koi))* ?$/.test(between!)) return around(its);
+      if (its.least ? !between!.split(' ').some(isWish) : /^(?: ?(?:ka|ki|ke|kuch|wal[aei]|mein|bhi|toh?|se|rating|stars?|dish|kitchens?|restaurants?|jagah|dukaan|khana|lana|aana|dena|chahiye|aaye|ho|hona|koi))* ?$/.test(between!)) return around(its);
     }
     // "It can't cost 200 or more" stays below 200, and "kam se kam 45" has said it before.
     const turn = its.strict ? null : turned(front, atLeast, n);
@@ -119,6 +120,8 @@ function read(raw: string, n: number): Side | 'any' | null {
     const match = words.exec(front);
     if (!match) continue;
     if (side === over && bhi.test(rest.replace(new RegExp(`^${unit}`), ' '))) return 'any';
+    // "Filter out soy and anything over 35 minutes"
+    if (side === over && leavesOut.test(front.slice(0, match.index))) return atMost;
     const turn = side.strict || /^(?:within|in|by)\b/.test(match[0]) ? turned(front.slice(0, match.index) + (/^before\b/.test(match[0]) ? 'before' : ''), side, n) : null;
     return turn === 'free' ? 'any' : turn ? around(side) : side;
   }
@@ -130,6 +133,8 @@ export function sideOf(raw: string, n: number): Side | null {
   return side === 'any' ? null : side;
 }
 
+const dearKitchens = new RegExp(`\\b(?:expensive|pricey|costly|fancy|posh|upscale|premium|high[- ]end|mehng[aei]) (?:wal[aei] )?${premises}\\b`);
+const cheapKitchens = new RegExp(`\\b(?:cheap|budget|low[- ]cost|inexpensive|sast[aei]) (?:wal[aei] )?${premises}\\b`);
 /** The words that may stand between a number and what it is a number of: "4 or more stars", "spice level of at least 4". */
 const link = "(?:\\s*(?:\\+|plus|(?:and|aur)(?= (?:above|over|up|more|higher|better|below|under|less|zyada|upar|kam)\\b)|or|ya|usse|isse|se|at|least|atleast|most|no|not|(?:should|must|ca|wo|does|do|is)n'?t|cannot|go|goes|exceed|max(?:imum)?|min(?:imum)?|up|upto|to|under|below|over|above|more|less|than|higher|lower|better|greater|kam|zyada|jyada|zada|upar|neeche|tak|exactly|about|around|of|is|are|be|should|shud|must|a|an|the|ki|ka|ke|ho|only|just|sirf|range|between|beech|wal[aei]))*\\s*[:=-]?\\s*";
 const units: [name: 'band' | 'spice' | 'stars' | 'hours' | 'minutes' | 'km' | 'price', front: string | null, rest: string][] = [
@@ -155,15 +160,17 @@ export function amountsIn(raw: string): Amount[] {
     const [n, front, rest] = [Number(match[0]), text.slice(Math.max(0, match.index - 60), match.index), text.slice(match.index + match[0].length)];
     // What comes right after a number counts more than what came before it.
     const fit = nextTo.filter(({ name }) => n <= 5 || !upTo5.includes(name));
-    const unit = unknown.test(rest) || /^k\b/.test(rest) ? undefined : (fit.find(({ after }) => after.test(rest)) ?? fit.find(({ before }) => before?.test(front)))?.name;
+    // "Properly hot, 4 or 5 out of 5" is about how hot it is.
+    const outOf = /^(?: (?:or|to|ya) \d)? out of 5\b/.test(rest) && !/\b(?:rat\w*|stars?|reviews?)\b/.test(text) && /\b(?:hot|spic\w*|teekh\w*|mirch\w*|heat|mild)\b/.test(front);
+    const unit = outOf ? 'spice' as const : unknown.test(rest) || /^k\b/.test(rest) ? undefined : (fit.find(({ after }) => after.test(rest)) ?? fit.find(({ before }) => before?.test(front)))?.name;
     return { n, at: match.index, end: match.index + match[0].length, front, rest, unit };
   });
   const spans = found.flatMap((low, i) => {
     const high = found[i + 1];
     if (!high || low.n >= high.n) return [];
     const middle = text.slice(low.end, high.at);
-    const plain = /^\s*(?:₹|\/-|rs\.?|inr|rupees?|rupaye|min(?:ute)?s?|km)?\s*(to|se|-|–|and|aur|&)\s*(?:₹|rs\.?|inr)?\s*$/.exec(middle)?.[1];
-    return plain && (/\bbetween\b[^\d]*$/.test(low.front) || /^[^\d]*\bbeech\b/.test(high.rest) || ['to', 'se', '-', '–'].includes(plain)) ? [[low, high] as const] : [];
+    const plain = /^\s*(?:₹|\/-|rs\.?|inr|rupees?|rupaye|min(?:ute)?s?|km)?\s*(to|se|-|–|and|aur|&|or|ya)\s*(?:₹|rs\.?|inr)?\s*$/.exec(middle)?.[1];
+    return plain && (/\bbetween\b[^\d]*$/.test(low.front) || /^[^\d]*\bbeech\b/.test(high.rest) || ['to', 'se', '-', '–'].includes(plain) || (['or', 'ya'].includes(plain) && [low.unit, high.unit].includes('spice'))) ? [[low, high] as const] : [];
   });
   const kitchens = named.length > 0 || new RegExp(`\\b${premises}\\b`).test(text);
   const [cooked, delivered] = [cooks.test(text), arrives.test(text)];
@@ -180,7 +187,10 @@ export function amountsIn(raw: string): Amount[] {
       default: return sided && n >= 50 && !unknown.test(rest) && !/^\s*k\b/.test(rest) ? 'total_inr' : null;
     }
   };
-  return found.flatMap((one): Amount[] => {
+  // "Only the expensive kitchens" is the highest of three price bands, and "cheap kitchens" the lowest.
+  const [dear, cheap] = [dearKitchens, cheapKitchens].map(pattern => pattern.test(text) && !/\bbands?\b/.test(text)) as [boolean, boolean];
+  const bands: Amount[] = dear !== cheap ? [{ n: dear ? 3 : 1, field: 'price_band', range: dear ? { at_least: 3 } : { at_most: 1 } }] : [];
+  return [...bands, ...found.flatMap((one): Amount[] => {
     const span = spans.find(pair => pair.includes(one));
     const unit = one.unit ?? span?.find(other => other.unit)?.unit;
     const said = span ? null : read(text, one.n);
@@ -194,5 +204,5 @@ export function amountsIn(raw: string): Amount[] {
     const range: Range | null = span ? (one !== span[0] ? { at_most: n } : upToIt.test(one.front) ? {} : { at_least: n }) : side ? { [side.least ? side.strict ? 'over' : 'at_least' : side.strict ? 'under' : 'at_most']: n }
       : field === 'price_band' || field === 'spice_level' ? { at_least: n, at_most: n } : unit === 'stars' ? { at_least: n } : null;
     return range ? [{ n, field, range }] : [];
-  });
+  })];
 }

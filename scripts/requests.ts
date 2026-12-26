@@ -183,6 +183,11 @@ export const boxes: Box[] = [
   { field: 'Orders', way: 'does this', table: sweets, bill: [[1, 1]], ordered: true, say: ['Has my order arrived?', 'has my food come yet', 'mera order aa gaya kya?'], plan: look({ at: ['orders'], about: ['status'] }), right: s => ({ says: new RegExp(s.table[0]!.kind + '.*(?:with the kitchen|kitchen ko mil gaya)') }) },
   { field: 'Orders', way: 'the most or least', table: sweets, bill: [[1, 1]], ordered: true, say: ['When will my order get here?', 'how long til my food comes', 'mera khana kab aayega?'], plan: look({ at: ['orders'], about: ['minutes'] }), right: s => ({ says: new RegExp(s.table[0]!.kind + '.*\\d+:\\d\\d ?[ap]m') }) },
   { field: 'Orders', way: 'changing their mind', table: sweets, bill: [[1, 1]], ordered: true, say: ['Cancel my order', 'cancl my order pls', 'mera order cancel kar do'], plan: change({ do: 'cancel', order: 'R1' }), right: s => ({ says: new RegExp(s.table[0]!.kind + '.*\\?$') }) },
+  // What goes with a dish, from its own kitchen
+  { field: 'Goes with', way: 'does this', table: mixed, say: ['What goes with the first one?', 'sides 4 the 1st one pls', 'pehli wali ke saath kya loon'], plan: find({ beside: 'S1' }) },
+  { field: 'Goes with', way: 'with', table: mixed, say: ["I'd like something to drink with the second one", 'any drinks 2 go w the 2nd one', 'doosri wali ke saath peene ko kuch'], plan: find({ beside: 'S2', with: ['drinks'] }) },
+  { field: 'Goes with', way: 'a follow-up', table: mixed, bill: [[1, 1]], say: ['What goes with my order?', 'smth to go w my order', 'mere order ke saath aur kya achha lagega'], plan: find({ beside: 'bill' }) },
+  { field: 'Goes with', way: 'and/or', table: mixed, say: ['Any bread or rice to eat with the first dish?', 'bread or rice w the 1st one', 'pehle wale ke saath roti ya chawal milega kya'], plan: find({ beside: 'S1', any: ['bread', 'rice'] }) },
 ];
 
 export type Request = { id: string; box: Box; style: 'plain' | 'casual' | 'hinglish'; say: string; plan: Plan };
@@ -230,6 +235,7 @@ const fourth = [
   'Does anything in my order contain dairy?', 'how much if i take 2 of it', 'doosri wali order mein daal do',
   "I don't want it any more", 'is my food here yet', 'mera order kitni der mein aayega?',
   "I'd like to cancel my order, please",
+  'wat shud i eat w the 1st one', 'doosri dish ke saath kuch thanda peene ko', 'Which dishes would go well with my order?', 'rice or bread 2 go w the 1st dish',
 ];
 /** A fifth one, that neither the code nor the model had seen when they were asked: 93 of the 109 were right. One of the others could mean two things, and it says "of these" now. */
 const fifth = [
@@ -270,6 +276,7 @@ const fifth = [
   'any dairy in what i ordered', 'do le lun toh total kitna banega?', "I'll have the second one, please.",
   'nvm take it out', 'khana pahunch gaya kya?', 'How much longer until my order arrives?',
   'pls cancel the order i placed',
+  'pehli dish ke saath kuch aur kya le sakte hain', 'Is there a drink that goes with the second dish?', 'what else goes w this order', 'pehli ke saath naan ya chawal chahiye',
 ];
 /** A sixth one, asked in the same way later that night: 91 of the 109 were right. */
 const sixth = [
@@ -306,6 +313,7 @@ const sixth = [
   'mere order mein koi nuts wali cheez toh nahi hai na?', 'Please reduce it by one.', 'gimme one more', 'jo maine order kiya usme dairy hai kya?',
   'What would it cost if I had two of them?', 'gimme the 2nd one', 'isko hata do, nahi chahiye', 'Has my food been delivered yet?',
   "when's my food comin", 'mera order rok do, cancel karna hai',
+  'What would you have with the first dish?', 'smth 2 drink w the 2nd dish', 'is order ke saath kuch aur bataiye', 'Can I have some rice or a bread with the first one?',
 ];
 /** A sentence that says it a little differently from its box: "kam se kam 4" is 4 or more. */
 const exceptions: Record<string, Plan> = { 'rating kam se kam 4 ho aur daam 200 se kam': find({ limits: ['rating>=4', 'price<200'] }) };

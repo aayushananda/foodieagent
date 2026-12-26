@@ -14,16 +14,16 @@ const asked = (d: Dish, l: Limits) => !l.taste || d.taste.includes(l.taste);
 /**
  * The dishes that fit, quickest first or in the order they asked for, and then those that break a limit, the nearest first. The
  * server uses the same order. It has already put dishes in order by numbers that aren't on this page, such as a distance.
- * A dish they didn't ask for always comes last, whatever it costs.
+ * A dish they didn't ask for always comes last, whatever it costs. With `keep`, dishes that are as good stay in the order they came in.
  */
-export function rank<D extends Dish>(dishes: D[], l: Limits, sort: Sort | null = null): D[] {
+export function rank<D extends Dish>(dishes: D[], l: Limits, sort: Sort | null = null, keep = false): D[] {
   const near = nearer(l);
   const cases = new Map(dishes.map((d) => [d, caseOf(d, l)]));
   const ordered = inOrder(sort);
   const numbers = (d: D) => ({ total_inr: d.price, eta_minutes: d.minutes, dish_rating: d.rating ?? 0, spice_level: 'spice' in d ? Number(d.spice) : 0 });
   const fits = (d: D) => !cases.get(d)!.breaks.length;
   return [...dishes].sort((a, b) => Number(asked(b, l)) - Number(asked(a, l)) || near(cases.get(a)!, cases.get(b)!) ||
-    (sort && fits(a) && fits(b) ? ordered(numbers(a), numbers(b)) : 0) || a.minutes - b.minutes);
+    (sort && fits(a) && fits(b) ? ordered(numbers(a), numbers(b)) : 0) || (keep ? 0 : a.minutes - b.minutes));
 }
 
 export interface Answer {

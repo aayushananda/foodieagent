@@ -301,6 +301,8 @@ export function createTwiggy() {
   // ---- what is on the table. The newest question or search decides, and older answers are thrown away.
   let turn = 0;
   let asking = '';
+  /** What they have asked while Genie was still busy. Each of these gets its answer as well, one after the other. */
+  let later: string[] = [];
   let dragging: Timer;
   /** The search or the menu that is bringing dishes to the table right now. */
   let dealing: Promise<void> | null = null;
@@ -318,6 +320,7 @@ export function createTwiggy() {
     letGo();
     dealing = null;
     asking = '';
+    if (stop) later = [];
     if (stop && api.asking) void catchUp();
     return ++turn;
   }
@@ -355,6 +358,8 @@ export function createTwiggy() {
     const text = words.trim().slice(0, 600);
     if (!text || text === asking) return;
     if (text === EVERYTHING) return look(everything(), text);
+    // The first one still gets its answer, and this one is about what that brings.
+    if (asking) return void (text !== later.at(-1) && later.push(text));
     if (dragging) refine();
     asking = text;
     while (dealing) {
@@ -410,7 +415,12 @@ export function createTwiggy() {
       failed(error, () => void ask(text, fresh));
       if (!(error instanceof SignedOut)) void catchUp();
     } finally {
-      if (run === turn) asking = '';
+      if (run === turn) {
+        asking = '';
+        // Whoever has to sign in first gets the first answer after that.
+        const next = state.me && later.shift();
+        if (next) void ask(next);
+      }
     }
   }
 

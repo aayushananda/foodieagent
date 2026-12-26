@@ -16,7 +16,7 @@ for (const [mode, provider] of modes) test(`paying, the address and later orders
   const before = now().dishes;
   for (const [text, says] of [
     ['how will I pay?', /^You don't pay anything here\. Twiggy is a demo, /], ['is delivery free?', /^The total is only the price of your dishes\./], ['I want a refund', /^Twiggy is a demo and takes no real money, /],
-    ['can I change the address?', /^Your address is in your details\./], ['deliver it at 8 pm', /^I can't plan an order for later, /], ['any offers?', /^There are no offers or codes\./], ['who are you?', /^I'm Genie, a computer program /],
+    ['can I change the address?', /^Your address is in your details\./], ['deliver it at 8 pm', /^I can only order for right now, not for later\.$/], ['any offers?', /^There are no offers or codes\./], ['who are you?', /^I'm Genie, a computer program /],
     ['what is the difference between large and combo?', /^The menu doesn't say how much food is in a portion, /], ['is that enough for 4?', /^The menu doesn't say how much food is in a portion, /], ['tell the kitchen to make it less spicy', /^I can't pass a wish on to the kitchen\./],
     ['can I talk to a human?', /^There's nobody to call, /], ['paise kaise dene hain?', /^Yahan kuch pay nahi karna\./], ['kya refund milega?', /^Twiggy ek demo hai /],
   ] as const) {

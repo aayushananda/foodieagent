@@ -86,7 +86,7 @@ function onTheTable(state: State, version: number, input: Question, cart: Cart, 
     kitchen: rows.find(({ r }) => r.id === kitchen)?.r.name ?? (kitchen && kitchen === state.filters?.restaurant_id ? state.kitchen : undefined),
     filters: searchArgs({ ...limits, avoid }, topic, kitchen ?? undefined), parts: topic.parts,
     choices: sets ? state.choices : screenDishIds.flatMap(dish => rows.filter(({ d }) => d.id === dish).map(row => facts(row, user, now, topic.quantity))),
-    ...(same && { pending: state.pending, nextOffset: state.nextOffset }),
+    ...(same && { pending: state.pending, nextOffset: state.nextOffset, rest: state.rest, beside: state.beside }),
   };
   return next;
 }
@@ -198,7 +198,9 @@ export class Table {
     // If they leave or ask something else, this turn must not go on without them.
     let begun!: () => void;
     const started = new Promise<void>(resolve => { begun = resolve; });
-    const retire = () => void started.then(() => this.retire(owner, version + 1)).catch(() => {});
+    // A message that asks for several things takes a step for each of them.
+    let own = version + 1;
+    const retire = () => void started.then(() => this.retire(owner, own)).catch(() => {});
     closed.addEventListener('abort', retire, { once: true });
     const thoughts: Thoughts = {
       began() { failure = undefined; send('step', { tool: null }); },
@@ -217,7 +219,7 @@ export class Table {
           steps.push({ tool, ok: false, ...(lookup && { lookup }) });
           send('step', { tool, ...(lookup && { lookup }) });
         } else if (status === 'done') steps.at(-1)!.ok = true;
-      }, { basket() {}, reply() { replied = true; } })));
+      }, { basket() {}, reply() { replied = true; }, gone: () => closed.aborted, begun: step => { own = step; if (closed.aborted) retire(); } })));
     } catch (error) {
       // Once the reply has been saved, only the summary for the old screens can still fail. Nothing here needs it.
       if (!replied) throw error;
@@ -226,7 +228,7 @@ export class Table {
       closed.removeEventListener('abort', retire);
     }
     const { state, version: now } = await this.store.read(owner);
-    if (now !== version + 1) throw stale();
+    if (now !== own) throw stale();
     // Without a model, Genie says so by itself whenever words are left that only a model could read.
     if (state.away && this.provider === disabled) failure = 'off';
     return this.answer(owner, input, { state, version: now, steps, failure: state.away ? failure : undefined, before, known });
@@ -264,14 +266,17 @@ export class Table {
       // Without them nothing was understood, so only a new allergy counts from what they said.
       const asked = failure && !found ? input : { ...fromState(state), kitchen };
       const limits: Limits = { ...asked.limits, avoid: state.filters?.exclude_allergens ?? [] };
+      // "Add it, and show me sweets": what they asked for last is what they want to see.
+      const last = (...tools: ToolName[]) => steps.findLastIndex(step => step.ok && !step.lookup && tools.includes(step.tool));
       const lead = did('place_order') ? 'tracking' as const
+        : searched && last('search_restaurants') > last('add_to_cart', 'preview_order') && last('add_to_cart') >= 0 ? 'results' as const
         : changed || did('preview_order') || steps.some(step => step.tool === 'place_order') ? 'bill' as const
         : found ? 'results' as const
         : turned === 'orders' && live.length ? 'tracking' as const : null;
       const named = live.filter(order => order.lines.every(line => words.includes(line.dish.name)));
-      // What Genie asks can be answered with a button, and so can what it hasn't done yet.
-      const asks = [...(pending?.kind === 'either' ? pending.options.map(option => option.label) : pending?.kind === 'which' ? pending.orders.map(order => order.label)
-        : pending?.kind === 'change' ? pending.among?.map(({ label }) => label) ?? [] : []), ...(state.rest ? [state.rest] : [])];
+      // What Genie asks can be answered with a button.
+      const asks = pending?.kind === 'either' ? pending.options.map(option => option.label) : pending?.kind === 'which' ? pending.orders.map(order => order.label)
+        : pending?.kind === 'change' ? pending.among?.map(({ label }) => label) ?? [] : [];
       const order = pending?.kind === 'cancel' ? pending.order
         : (now.orders.find(order => !known.includes(order.id)) ?? (named.length === 1 ? named[0] : live[0]))?.id;
       return {
@@ -288,7 +293,7 @@ export class Table {
     const offered = [...new Set((state.choices ?? []).flatMap(choice => (choice.items ?? [choice]).map(dish => dish.dish_id)))];
     const skip = more ? input.screenDishIds : [];
     return lay(db, this.commerce.clock, user, { limits, topic, kitchen: state.filters?.restaurant_id, first: offered.filter(dish => !skip.includes(dish)), skip,
-      hi: state.language === 'hinglish' });
+      hi: state.language === 'hinglish', beside: state.beside?.kinds });
   }
 }
 

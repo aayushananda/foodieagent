@@ -9,7 +9,7 @@ import { real } from './real-words.ts';
 // without a model there is only the code. A wrong letter must not hide an allergy. A yes to an order is never read this way.
 
 /** What people write in a chat instead of the whole word. */
-const chat = new Map(`u you|ur your|r are|n and|pls please|plz please|plss please|plzz please|thx thanks|ty thanks|tnx thanks|thnx thanks|diary dairy|pnut peanut|restraunt restaurant|restaraunt restaurant|tommorow tomorrow|wat what|wut what|wht what|wats whats|smth something|sth something|smthin something|smthing something|sumthing something|
+const chat = new Map(`u you|ur your|r are|n and|pls please|plz please|plss please|plzz please|thx thanks|ty thanks|tnx thanks|thnx thanks|diary dairy|pnut peanut|restraunt restaurant|restaraunt restaurant|tommorow tomorrow|wen when|whn when|cookin cooking|startin starting|lookin looking|comin coming|gettin getting|makin making|takin taking|goin going|doin doing|eatin eating|cravin craving|feelin feeling|nothin nothing|somethin something|sumthin something|wat what|wut what|wht what|wats whats|smth something|sth something|smthin something|smthing something|sumthing something|
   nething anything|anythin anything|wid with|wth with|widout without|w/o without|btw|rn right now|tmrw tomorrow|tmr tomorrow|gimme give me|fud food|lemme let me|wanna want to|gonna going to|gud good|gd good|b4 before|abt about|bcoz because|coz because|
   nvm never mind|idc i dont care|dnt dont|dun dont|cnt cant|hav have|hv have|atleast at least|atmost at most|midnite midnight|tonite tonight|lite light|vegie veggie|insted instead|yday yesterday|mins minutes|lvl level|lvls levels|hw how|eggless egg free|firse phir se|kadhai kadai|kadhaai kadai|karahi kadai|mutter matar|mithi meethi|dese these|dis this|dat that|dem them|southindian south indian|northindian north indian|streetfood street food|chawal rice|chaawal rice|meats meat|machli fish|machhli fish|
   chaiye chahiye|chahie chahiye|chahye chahiye|chaheye chahiye|chiye chahiye|chaie chahiye|chahiy chahiye|chaahiye chahiye|dikao dikhao|dikhaao dikhao|dikhado dikha do|nhi nahi|nhin nahi|nahee nahi|naa na|kch kuch|kuchbhi kuch bhi|mje mujhe|mjhe mujhe|muje mujhe|
@@ -86,6 +86,7 @@ const noMeat = `(?:(?:i |we )?(?:do not|don'?t|never|can'?t) (?:eat |have |take 
 const eggsToo = "(?:(?:i |we )(?:do |only |can |also |usually )*(?:eat|have|take) (?:only )?eggs?|eggs? (?:are |is )?(?:ok|okay|fine|allowed|alright|all right)|(?:main |mai |hum )?(?:anda|ande|eggs?) (?:kha\\w* (?:hoon|hu|hun|hain|hai)|chalega|chalta hai|chalte hain|theek hai|thik hai))";
 const but = "(?:,? (?:but|and|though|par|lekin|magar|aur)|,)?";
 /** "I eat eggs but no meat" is how somebody eats, and no wish for a dish with egg. There is one word for it. */
+const eatsEggs = new RegExp(`\\beats (?:only )?eggs?${but} ${noMeat}(?![\\p{L}])`, 'giu');
 const eggetarian = new RegExp(`(?<![\\p{L}])(?:${eggsToo}${but} ${noMeat}|${noMeat}${but} ${eggsToo})(?![\\p{L}])`, 'giu');
 
 /** "Mirch kam ho" says the same as "kam mirch". "Mirch kam se kam 3" is about a number. */
@@ -98,4 +99,6 @@ const slashes = (text: string) => text.replace(/(?<![\p{L}\p{N}])w\/\s*(?=\p{L}{
 const spoken = (text: string) => text.replace(/(?<=\S[ ,]+)(?:daal|dal) (?:do|dijiye|dena|dijiyega)(?![\p{L}])(?! (?:plates?|portions?|servings?|bowls?|katori))/giu, 'add karo')
   .replace(/(?<![\p{L}\p{N}])k (?=(?:andar|under|baad|saath|sath|liye|bina|alawa|neeche|niche|aas|paas|kareeb)(?![\p{L}]))/giu, 'ke ');
 /** A message with its typing mistakes put right, and with one word for how somebody eats. */
-export const mend = (raw: string) => spoken(slashes(spelled(raw))).replace(eggetarian, "I'm eggetarian").replace(less, '$2 $1');
+/** "It has 2 reach me", "something 2 eat" and "2 plates 4 me" have a word in the place of the number. */
+const sounds = (raw: string) => raw.replace(/\b2 (?=(?:reach|be|get|come|arrive|eat|have|go|try|see|share|start|cook|deliver|order)\b)/gi, 'to ').replace(/\b4 (?=(?:me|us|him|her|them|my|tonight|dinner|lunch|breakfast)\b)/gi, 'for ');
+export const mend = (raw: string) => spoken(slashes(spelled(sounds(raw)))).replace(eatsEggs, 'needs eggetarian food').replace(eggetarian, "I'm eggetarian").replace(less, '$2 $1');

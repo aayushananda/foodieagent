@@ -98,10 +98,10 @@ export function isAsked(topic: Topic, taste: Limits['taste']): (d: TableDish) =>
 
 /**
  * The dishes in the order they should be shown, six at a time. The server decides who shares a table. Inside a table the best
- * fit stands first. A whole menu is put in order here.
+ * fit stands first. A whole menu is put in order here, unless the server has done so.
  */
-export function arrange(dishes: TableDish[], limits: Limits, whole: boolean, sort: Sort | null = null): TableDish[] {
-  if (whole) return rank(dishes, limits, sort);
+export function arrange(dishes: TableDish[], limits: Limits, whole: boolean, sort: Sort | null = null, keep = false): TableDish[] {
+  if (whole) return rank(dishes, limits, sort, keep);
   const tables: TableDish[] = [];
   for (let at = 0; at < dishes.length; at += 6) tables.push(...rank(dishes.slice(at, at + 6), limits, sort));
   return tables;

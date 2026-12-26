@@ -1,6 +1,6 @@
 import { readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { brotliCompressSync, gzipSync } from 'node:zlib';
+import { brotliCompressSync, constants, gzipSync } from 'node:zlib';
 import { defineConfig, type Plugin } from 'vite';
 
 /** Leaves a small copy of each script, style and page next to the original, so the server never spends time on it. */
@@ -11,7 +11,8 @@ const smaller: Plugin = {
     for (const name of Object.keys(files).filter((f) => /\.(js|css|html)$/.test(f))) {
       const path = join(dir!, name);
       const bytes = await readFile(path);
-      await writeFile(`${path}.br`, brotliCompressSync(bytes));
+      // larger blocks pack this one script a little tighter
+      await writeFile(`${path}.br`, brotliCompressSync(bytes, { params: { [constants.BROTLI_PARAM_LGBLOCK]: 20 } }));
       await writeFile(`${path}.gz`, gzipSync(bytes, { level: 9 }));
     }
   },

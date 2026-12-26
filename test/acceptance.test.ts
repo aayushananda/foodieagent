@@ -137,6 +137,7 @@ test('closed at injected 03:00 IST · untouched official catalog returns no open
   t.after(cleanup);
   const result = await web.say('Find a meal');
   assert.equal(result.choices.length, 0);
-  assert.equal(result.message, 'Every kitchen in Bengaluru is closed right now. The first one opens at 10:00 am.');
+  // What they asked comes first, and then when it can be ordered.
+  assert.equal(result.message, "Here's what fits. Kitchens open at 10:00 am.");
   assert.deepEqual(await effects(), { orders: 0, edits: 0, quotes: 0 });
 });

@@ -2,6 +2,7 @@ import type { Guard } from './authority.ts';
 import type { PoolClient } from 'pg';
 import type { Dish, Restaurant } from './catalog.ts';
 import { type SearchInput, type SearchOutput } from './contract.ts';
+import { inCourses, sameKind } from './course.ts';
 import { Problem } from './errors.ts';
 import { closeTo, isDish, isDrink, isFood } from './close.ts';
 import { goesBy, kindOf as kindOfDish, plainWords } from './names.ts';
@@ -233,21 +234,25 @@ export const quickest = (a: Match, b: Match) => a.eta_minutes - b.eta_minutes ||
   a.total_inr - b.total_inr || a.dish_id.localeCompare(b.dish_id, 'en');
 
 export function qualify(rows: Row[], user: Principal, input: SearchInput, now: Date, guard: Guard & Asked = {}): SearchOutput {
-  const { rules, found, search } = sift(rows, user, input, now, guard);
-  const matches = found.filter(({ issues }) => !issues.length).map(({ meal }) => meal);
+  const { rules, found: all, search } = sift(rows, user, input, now, guard);
+  const found = guard.goesWith ? all.filter(({ meal }) => !guard.goesWith!.some(name => sameKind(name, meal.dish_name))) : all;
+  const best = found.filter(({ issues }) => !issues.length).map(({ meal }) => meal);
   // Private Genie suggestions rank dishes before pagination. The public
   // search keeps its established restaurant ranking and argument schema.
   const asked = inOrder(sortOf(search));
-  matches.sort((a, b) => asked(a, b) || (guard.rankByDish ? b.dish_rating - a.dish_rating : 0) || b.rating - a.rating || a.eta_minutes - b.eta_minutes ||
+  best.sort((a, b) => asked(a, b) || (guard.rankByDish ? b.dish_rating - a.dish_rating : 0) || b.rating - a.rating || a.eta_minutes - b.eta_minutes ||
     a.total_inr - b.total_inr || a.dish_id.localeCompare(b.dish_id, 'en'));
+  const matches = guard.goesWith && !sortOf(search) ? inCourses(best) : best;
   const offset = input.offset ?? 0;
   const end = offset + (input.limit ?? 10);
   const nothing = matches.length ? null : nothingFits(rows, user, input, now, guard, { hi: guard.hi });
+  // Every kitchen that has it is closed. Then the closest dishes are the ones that it will be possible to order, in the order they asked for.
+  const then = nothing?.opens && !nothing.vain && nothing.opens > now ? qualify(rows, user, { ...input, offset: undefined, limit: 3 }, nothing.opens, { ...guard, catalog: undefined }).matches : [];
   return {
     currency: 'INR', understood: understood(search, rows.find(({ r }) => r.id === input.restaurant_id)?.r.name), coverage: rules.unknown ? 'limited_evidence' :
       (offset > 0 || end < matches.length ? 'partial' : 'complete'),
     total_matches: matches.length, next_offset: end < matches.length ? end : null,
-    matches: matches.slice(offset, end), ...(nothing && { nothing_fits: publicReason(nothing, found, user, input) }),
+    matches: matches.slice(offset, end), ...(nothing && { nothing_fits: { ...publicReason(nothing, found, user, input), ...(then.length && { closest: then.map(meal => ({ ...meal, is_open: false, issues: ['RESTAURANT_CLOSED'] })) }) } }),
     ...(guard.catalog && { catalog: catalogOf(rows, user, input, now) }),
   };
 }

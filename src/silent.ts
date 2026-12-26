@@ -14,7 +14,7 @@ const one = (word: string) => word.replace(/leaves$/, 'leaf').replace(/ies$/, 'y
 const table = (rows: string) => new Map(rows.split(',').map(row => { const [word, says] = row.split('='); return [word!, says ?? word!] as const; }));
 /** More of what a dish can be like. Many of these mean something else as well, so Genie doesn't listen for them: "a new order", "a party". */
 const like = table('romantic,fancy,festive,homely,home style,homestyle=home style,home cooked,modern,famous,new,juicy,tangy,sour,khatta=sour,khatti=sour,salty,namkeen=salty,bitter,smoky,smokey=smoky,grilled,warm,seasonal,unusual,unique,exotic,premium,fusion,gourmet,' +
-  'boneless,rich,refreshing,nutritious,comforting,satisfying,unhealthy,thick,stuffed,simple,comfort food,junk food,fast food,finger food,diet=diet food,bestseller=bestsellers,bestsellers,best seller=bestsellers,best sellers=bestsellers,best selling=bestsellers,' +
+  'boneless,rich,refreshing,nutritious,healthy,comforting,satisfying,unhealthy,thick,stuffed,simple,comfort food,junk food,fast food,finger food,diet=diet food,bestseller=bestsellers,bestsellers,best seller=bestsellers,best sellers=bestsellers,best selling=bestsellers,' +
   'starter=starters,starters,appetizer=starters,appetizers=starters,appetiser=starters,appetisers=starters,main course=main courses,main courses,mains=main courses,side dish=side dishes,side dishes,sides=side dishes,' +
   'garam=served hot,garma garam=served hot,thanda=served cold,thandi=served cold,halka=light,halki=light,halka phulka=light,' +
   'family friendly,friendly=family friendly,child friendly,kid friendly=child friendly,kids friendly=child friendly,keto friendly,vegan friendly');

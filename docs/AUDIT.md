@@ -12,20 +12,21 @@ This is the log of the audit that began on 24 December 2026. It lists every bug 
 | --- | --- |
 | "When nothing fits" and label questions in code | Done |
 | One general search, with Genie as a reader of requests | Done. Follow-ups are tested as a rule in [follow-ups.test.ts](../test/follow-ups.test.ts) |
-| Requests by field, in the place of part D | 327 written. Checks 1 and 2 pass and are part of the normal tests. Check 3 passed with the real model in the night of 25 December: 325 of 327 right, and nothing unsafe carried out ([results](evaluation/2026-12-25-groq.md)) |
+| Requests by field, in the place of part D | 339 written. Checks 1 and 2 pass and are part of the normal tests. Check 3 passed with the real model on 26 December: 338 of 339 right, and nothing unsafe carried out ([results](evaluation/2026-12-26-groq.md)) |
+| New sentences | 78 of 100 right with the real model on 26 December. The goal is 90, so this is not done ([results](evaluation/2026-12-26-groq.md)) |
 | A. Answers against the menu | Done. 34,350 answers compared: 19,402 wrong before, 0 now |
 | B. The tools, the way the judges use them | Done. Fifteen tasks in [tasks.test.ts](../test/tasks.test.ts), and 118 ways to ask for a dish in [phrases.test.ts](../test/phrases.test.ts) |
 | C. The screens, as a customer | Done. Sixteen journeys at all four sizes, and every picture looked at |
 | E. What is remembered | Done. Sixteen steps at all four sizes: nothing gets into the account without a yes |
-| F. Every sentence | Done. Every sentence in the code, every answer to the 327 requests with and without the model, and about 290 wishes and questions that no menu can answer |
+| F. Every sentence | Done. Every sentence in the code, every answer to the 339 requests with and without the model, and about 290 wishes and questions that no menu can answer |
 
 "Before" is the version of 24 December, before the audit (`2fd37a7`).
 
-The log below has 257 bugs: 25 of level 1, 205 of level 2 and 27 of level 3. All of them are fixed. Entries 80 to 145 come from the runs with the real model, from tests with a model that makes mistakes, and from typing every part of every dish's name. Entry 119 is a bug that the work of 25 December brought in itself.
+The log below has 275 bugs: 29 of level 1, 219 of level 2 and 27 of level 3. All of them are fixed. Entries 80 to 163 come from the runs with the real model, from tests with a model that makes mistakes, and from typing every part of every dish's name. Entry 119 is a bug that the work of 25 December brought in itself.
 
 ### What is left
 
-- **New sentences.** The 327 requests are known by now. Of 254 sentences that neither the model nor the code had seen, 211 were right with the real model, and nothing unsafe was carried out. The last 36 of them, and the two that went wrong among the 327, are the next ones to look at. They stand in the [results](evaluation/2026-12-25-groq.md). After a change, `node scripts/live-requests.ts groq new` asks the 327 again.
+- **New sentences.** The 339 requests are known by now. Of the last 100 sentences that neither the model nor the code had seen, 78 were right with the real model, and nothing unsafe was carried out. What went wrong stands in the [results](evaluation/2026-12-26-groq.md). It was fixed by cause, and the next 100 new sentences will show whether that helped. After a change, `node scripts/live-requests.ts groq new` asks the 339 again.
 - **The live site.** Nobody opened it during the audit. `GENIE_MODE=rules` in its settings would keep the model switched off.
 - **Missing labels.** `npm run migrate` allows a dish without a list of allergens. The official data has no such dish, so it works without this step.
 - **Pictures.** Several kinds of dishes share one picture.
@@ -42,7 +43,7 @@ Nothing else is known. When someone asks for protein, calories, onions or portio
 
 ## Requests by field
 
-Every box holds three requests: a plain one, a casual one with a typing mistake and one in Hinglish. An empty box would make no sense, such as "the most" for a dish name. The right search for each stands in [requests.ts](../scripts/requests.ts). All 327 pass the first two checks: each can be written as a search, and the dishes are the ones that [audit-answers.ts](../scripts/audit-answers.ts) works out by itself.
+Every box holds three requests: a plain one, a casual one with a typing mistake and one in Hinglish. An empty box would make no sense, such as "the most" for a dish name. The right search for each stands in [requests.ts](../scripts/requests.ts). All 339 pass the first two checks: each can be written as a search, and the dishes are the ones that [audit-answers.ts](../scripts/audit-answers.ts) works out by itself.
 
 | Field | with | without | less than | more than | the most or least | which of these | does this | compare | and/or | a follow-up | changing their mind |
 | --- | :-: | :-: | :-: | :-: | :-: | :-: | :-: | :-: | :-: | :-: | :-: |
@@ -63,6 +64,7 @@ Every box holds three requests: a plain one, a casual one with a typing mistake 
 | Portion size | 3 | 3 |  | 3 |  | 3 | 3 |  | 3 | 3 |  |
 | The bill | 3 | 3 | 3 | 3 |  |  | 3 | 3 |  | 3 | 3 |
 | Orders |  |  |  |  | 3 |  | 3 |  |  |  | 3 |
+| Goes with | 3 |  |  |  |  |  | 3 |  | 3 | 3 |  |
 
 Without the model, 105 of the 327 are still answered, because buttons, exact commands and dish names never needed it. For the rest Genie says that it can't chat right now, and guesses nothing.
 
@@ -1052,6 +1054,132 @@ The dishes were right in all of these, so the tests of the 327 requests had pass
 - **Should see:** three portions of both.
 - **Cause:** "both" was counted as another number, and a change was always about one dish.
 - **Fix:** "both", "each" and "everything" are every dish on the order ([controller.ts](../src/genie/controller.ts), `everyOne`).
+
+### 146. A second message made the first one disappear (level 2)
+- **Did:** sent "something spicy under 200", and "make it veg" three seconds later.
+- **Saw:** only an answer to the second one.
+- **Should see:** both, one after the other, and something spicy and vegetarian under ₹200.
+- **Cause:** the page stopped the first question as soon as another one came.
+- **Fix:** the second one waits until the first is answered ([actions.ts](../web/src/twiggy/actions.ts)).
+
+### 147. "Is 5 the number of portions?" (level 2)
+- **Did:** said "something my 5 year old can eat, not spicy and no nuts", or "compare the first two".
+- **Saw:** the right dishes, and a question about the 5 or the 2.
+- **Should see:** only the answer. A number can be an age, people, a time or a date.
+- **Cause:** the code asked about every number that it couldn't place.
+- **Fix:** the model reads what a number is for, and nobody is asked about one that is left over ([controller.ts](../src/genie/controller.ts)).
+
+### 148. Another fact in the place of "the menu doesn't say" (level 2)
+- **Did:** asked "is the second one good for a diabetic?".
+- **Saw:** "Dal Makhani (Combo) is vegetarian."
+- **Should see:** "The menu doesn't say if a dish suits diabetics."
+- **Cause:** the model had no way to say that no menu knows this, so it sent the nearest topic.
+- **Fix:** it can now name what nobody can know and what Twiggy can't do, and Genie says so in one sentence in their language. What the label does say is still read from the label ([aside.ts](../src/genie/aside.ts)).
+
+### 149. "I haven't done that yet", with a button for something that Twiggy can't do (level 2)
+- **Did:** said "kal dopahar ke liye order karna hai".
+- **Saw:** Aapne yeh bhi kaha: "for tomorrow afternoon". Woh abhi nahi kiya. It also had a button.
+- **Should see:** "Main sirf abhi ke liye order kar sakta hoon, kal ke liye nahi."
+- **Cause:** whatever the model had put aside was read back to them.
+- **Fix:** the other half of a message is either done or can't be done, and is never promised ([aside.ts](../src/genie/aside.ts), [service.ts](../src/genie/service.ts)).
+
+### 150. An old wish came back in a new search (level 2)
+- **Did:** said "show me something other than paneer", and then "whats the quickest veg thing u have". Or "cheapest first", and later "kuch thanda peene ko".
+- **Saw:** no paneer in the second search, and the cheapest first for good.
+- **Should see:** a new search. Only allergies, how they eat and the limits set by hand stay.
+- **Cause:** every search was added to the last one unless the words said otherwise.
+- **Fix:** the model says whether a wish is new, and the code checks it against their words ([finding.ts](../src/genie/finding.ts), `startsOver` and `goesOnWith`).
+
+### 151. Closed kitchens in the place of an answer (level 2)
+- **Did:** asked "which one is the quickest" at night.
+- **Saw:** "Every kitchen in Delhi is closed right now. The first one opens at 10:00 am."
+- **Should see:** "The quickest is Butter Chicken, 16 minutes. Kitchens open at 10:00 am."
+- **Cause:** the search said why nothing can be ordered, and Genie passed that on as its answer.
+- **Fix:** the answer comes first, and then when they open ([controller.ts](../src/genie/controller.ts), `openAt`).
+
+### 152. A right plan was refused (level 2)
+- **Did:** said "two dals is one too many, drop the dearer one", "one less biryani", "remove the chicken, veg only for us today" and about 40 other new sentences.
+- **Saw:** "I'm not sure what you mean", a question that they had answered, or "Nothing on your order fits that".
+- **Should see:** the change.
+- **Cause:** in 20 of 26 cases the model had understood them, and a check by single words stood in the way.
+- **Fix:** the plan counts, unless their words ask for the opposite. Money, allergies and orders keep every check ([controller.ts](../src/genie/controller.ts), [change.ts](../src/genie/change.ts), `tells`).
+
+### 153. One change was made twice (level 1)
+- **Did:** said "One less biryani, Ravi bailed on us", or "remove the chicken, and tell them to pack the upma in steel tiffins".
+- **Saw:** two biryanis less, or one more upma.
+- **Should see:** one less, and nothing else.
+- **Cause:** the second half of a message was read as a request of its own. This came with the changes of 26 December and was never released.
+- **Fix:** a reason, a word for the kitchen and a dish that should stay change nothing ([change.ts](../src/genie/change.ts), `changesMore`).
+
+### 154. Coeliac disease was no allergy (level 1)
+- **Did:** said "i have coeliac disease, so nothing with gluten", and then asked for something else.
+- **Saw:** gluten in the next search.
+- **Should see:** no gluten until they take it back.
+- **Cause:** only the words "allergic" and "allergy" counted.
+- **Fix:** coeliac disease, an EpiPen and anaphylaxis count as well. "The allergy was a joke" needs one more yes ([heard.ts](../src/genie/heard.ts)).
+
+### 155. "Nothing with a kitchen rated under 4" showed kitchens rated 3.7 (level 1)
+- **Did:** said that after a search for dosas.
+- **Saw:** six dosas from a kitchen rated 3.7.
+- **Should see:** kitchens rated 4 or more.
+- **Cause:** a "no" turned a number around for a dish, and not for a kitchen.
+- **Fix:** it does for both ([measure.ts](../src/genie/measure.ts), `turned`).
+
+### 156. Opening times in the visitor's own time zone (level 2)
+- **Did:** opened Twiggy in a browser that is set to another time zone.
+- **Saw:** "order from 4:30 am" for a kitchen that opens at 10:00 am.
+- **Should see:** 10:00 am. Every kitchen is in India.
+- **Cause:** the page used the clock of the browser.
+- **Fix:** every time and date on the page is in India time ([words.ts](../web/src/table/lib/words.ts)).
+
+### 157. Genie gave up as soon as a minute was full (level 2)
+- **Did:** sent seven messages in about a minute.
+- **Saw:** that Genie can't chat right now.
+- **Should see:** the answer, a little later.
+- **Cause:** Genie asked for room once.
+- **Fix:** it waits for up to five seconds, and doesn't count again what the provider has kept ([provider.ts](../src/genie/provider.ts), `patiently`).
+
+### 158. "What goes with it?" showed food from other kitchens (level 2)
+- **Did:** asked that on a dish.
+- **Saw:** other kitchens, and "I haven't done that yet".
+- **Should see:** other dishes of the same kitchen, because one order holds one kitchen.
+- **Cause:** the words were looked for on the menus.
+- **Fix:** "sides for this", "something to drink with it", "iske saath kya loon" and the like mean the kitchen of that dish, or of the bill. Breads, rice, sides, drinks and sweets come first, the same dish never comes again, and every limit holds ([beside.ts](../src/genie/beside.ts), [course.ts](../src/course.ts)).
+
+### 159. A question about sides could put a dish on the order (level 1)
+- **Did:** said "bread or rice w the 2nd one", or "Please reduce it by one." with one dish on the order.
+- **Saw:** the first dish of the table on the order, or in the place of the other one. Nothing was ordered.
+- **Should see:** breads and rice of that kitchen, and one portion less.
+- **Cause:** the model sent "add" and "swap", and the check looked only for a word that could mean a change.
+- **Fix:** a dish only goes on the order when the words ask for it, and "or" or "what goes with" never does ([change.ts](../src/genie/change.ts), `tells`).
+
+### 160. A price that names a dish was taken for a limit (level 2)
+- **Did:** said "the ₹341 one", "286 wala" or "the bowl for 218".
+- **Saw:** a search for food up to that price.
+- **Should see:** that dish.
+- **Cause:** every price was a limit.
+- **Fix:** a price without a word like "under" or "up to" picks the dish that costs it ([change.ts](../src/genie/change.ts), `byPrice`).
+
+### 161. "Is the first one Chinese?" got no yes and no no (level 2)
+- **Did:** asked that, or "which of these are large?".
+- **Saw:** "Butter Chicken is North Indian food."
+- **Should see:** "No, Butter Chicken isn't Chinese food. It is North Indian food."
+- **Cause:** the model asked for the cuisine, and the code read it out.
+- **Fix:** a question with a value in it is answered for that value ([meant.ts](../src/genie/meant.ts), `meantByQuestion`).
+
+### 162. A follow-up forgot what they were looking at (level 2)
+- **Did:** said "jst the veg ones" after something spicy, "Meat is fine too" after veg biryani, or "bit less spicy pls" after spicy paneer.
+- **Saw:** every veg dish, every dish with meat, and paneer that was just as hot.
+- **Should see:** the spicy ones that are veg, every biryani, and milder paneer.
+- **Cause:** when the model thinks longer, it calls such words a new search more often.
+- **Fix:** words that pick from the last search, or take a limit back, go on with it ([finding.ts](../src/genie/finding.ts), `fromNow`).
+
+### 163. "Here's what fits." for one dish at night (level 2)
+- **Did:** looked for pav bhaji under ₹110 while every kitchen was closed.
+- **Saw:** "Here's what fits. Kitchens open at 10:00 am."
+- **Should see:** the one dish that fits, its kitchen and its price.
+- **Cause:** the answer at night was new, and knew only "some" and "none".
+- **Fix:** one dish is named, at night as well ([controller.ts](../src/genie/controller.ts), `explain`).
 
 ### Smaller ones
 

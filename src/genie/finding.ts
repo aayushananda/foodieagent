@@ -4,18 +4,21 @@ import { goesBy, onTheMenu, plainWords } from '../names.ts';
 import { isKitchen, meaningOf, onScreen, present, sameKitchen, settled } from '../wants.ts';
 import { join } from '../why.ts';
 import { capital, heading, inOneLine, inside } from '../wording.ts';
-import { anyOfThese, doubts, exactly, minus, plus, theirKitchens, type Doubt } from './check.ts';
+import { anyOfThese, doubts, exactly, inSearch, minus, plus, theirKitchens, type Doubt } from './check.ts';
 import { anyKitchen, hourIn, kitchenWishes, minutesIn, priceIn, termsIn, withoutKitchens } from './heard.ts';
-import { count as numeral, narrows, numberIn, tidy } from './read.ts';
+import { kitchensIn } from './kitchens.ts';
+import { count as numeral, narrows, numberIn, partsOf, tidy } from './read.ts';
 import { numbers, type Find } from './plan.ts';
-import type { Choice, Kept, Option, Requirement } from './store.ts';
+import type { Choice, Kept, Option, Requirement, State } from './store.ts';
 
 // Turns a wish into the search on the table. What holds for every search is put back in, whatever got lost is found again, and
 // where two readings are left, the customer gets both of them as buttons.
 
-export type Asked = { search: SearchInput; parts?: Requirement[]; kept: Kept };
+export type Asked = { search: SearchInput; parts?: Requirement[]; kept: Kept; beside?: State['beside'] };
 const price = ['max_price_inr', 'under_inr'] as const;
 
+/** "Under 200 each", "300 per head", "har ek 200 se kam": the price of one, however many they are. */
+const forEach = /\d+ ?(?:rs|rupees?|rupaye|bucks|max)? ?(?:each|apiece|per (?:head|person|plate|portion|dish|piece|guest)|a (?:head|person|plate|portion|piece)|har ek|(?:ek|har) (?:plate|bande|insaan|aadmi)\w*)\b|\b(?:each|per (?:head|person|plate|portion|dish|piece|guest)|har ek|(?:har|ek) (?:plate|bande|insaan|aadmi|portion)\w*) (?:\w+ ){0,3}(?:under|below|within|max|less than|at most|up ?to|se kam|\d+)\b/;
 /** A new search with everything in it that holds until they change it: what they avoid, how they eat, and limits set by hand. */
 export function together(plan: Pick<Find, 'search' | 'parts' | 'free' | 'always'>, avoid: string[], before: Kept = {}): Asked {
   const { search, always, free } = plan;
@@ -63,7 +66,7 @@ function groupsOf({ search, parts }: Pick<Asked, 'search' | 'parts'>): string[] 
   return heading(limits, parts ? { ...topic, parts } : topic).map(group => inOneLine([group]).replace(anyTaste, '').replace(/^Something\s*/, '').replace(/^no (?=\w)/, 'without ')).filter(Boolean);
 }
 /** Words that go on from the last search, words that may well start another one, and words that leave no doubt that they do. */
-const goesOn = /\b(?:[iu]tn[aei] (?:sast|me?he?ng|teekh|tikh|spicy|der|late|door|zyada|kam)\w*|cheaper|costlier|spicier|milder|quicker|faster|sooner|closer|nearer|better|same|still|ones?|it|them|these|those|wal[aei]|w[ao]h[ai]|y[ae]h[ai]|yehi|yeh|(?:is|us|in|un)(?:ko|mein|me)|(?:in|un)he|isse|usse|is se|us se)\b|\bkeep\b.*\b(?:only|just)\b|\b(?:only|just|sirf|bas) the\b|\b(?:filter|narrow)\b|\bless (?:spicy|expensive|hot|costly|money|time|spice|mirch)\b|\b(?:costs?|costing|takes?) less\b|\blower (?:price|priced)\b|\bmore expensive\b|\baur (?:sast|teekh|tikh|jaldi|kam|spicy|halk)/;
+const goesOn = /\b(?:take|filter|leave|throw|weed|rule|cut) (?:\w+ )?out\b|\b(?:remove|hide|exclude|get rid of|hata\w*|nikaa?l\w*)\b|\b(?:[iu]tn[aei] (?:sast|me?he?ng|teekh|tikh|spicy|der|late|door|zyada|kam)\w*|cheaper|costlier|spicier|milder|quicker|faster|sooner|closer|nearer|better|same|still|ones?|it|them|these|those|wal[aei]|w[ao]h[ai]|y[ae]h[ai]|yehi|yeh|(?:is|us|in|un)(?:ko|mein|me)|(?:in|un)he|isse|usse|is se|us se)\b|\bkeep\b.*\b(?:only|just)\b|\b(?:only|just|sirf|bas) the\b|\b(?:filter|narrow)\b|\bless (?:spicy|expensive|hot|costly|money|time|spice|mirch)\b|\b(?:costs?|costing|takes?) less\b|\blower (?:price|priced)\b|\bmore expensive\b|\baur (?:sast|teekh|tikh|jaldi|kam|spicy|halk)/;
 const leavesIt = /\b(?:forget|instead|actually|new|start (?:over|again)|never ?mind|leave (?:it|that|this)|rehne do|ja+ne do|chh?odo|chh?od do)\b|\b(?:something|anything|kuch) (?:else|different|alag|aur(?! (?:sast|teekh|tikh|jaldi|kam|spicy|halk)))/;
 const startsNew = /\b(?:something|anything|everything|all|some|kuch|koi|sab|food|khana|khane|eat|dish(?:es)?|items?|options?|meals?|menu|things?|want|need|looking|craving|feel|mood|hungry|bhook|chahiye|have|got|sell|breakfast|lunch|dinner|snacks?|supper)\b/;
 /**
@@ -112,6 +115,47 @@ export function onTop(raw: string, plan: Find, before: SearchInput, parts: Asked
     ...left, ...rest, ranges: { ...kept, ...ranges }, with: [...left.with ?? [], ...all], with_any: any ?? left.with_any, without: [...left.without ?? [], ...without],
     exclude_allergens: [...left.exclude_allergens ?? [], ...exclude_allergens],
   }) as SearchInput) };
+}
+
+/** "It doesn't have to be veg" and "as spicy as you like" name something that they can do without. */
+const canDoWithout = /\b(?:not necessarily|(?:doesn'?t|don'?t|need ?n'?t) (?:have to|need to|matter|mind|care)|no need|optional|either way|as \w+ as|zaroori|fara?k|chahe|whatever|(?:it )?can (?:also )?be|bhi chalega|bhi chalegi)\b/;
+/** "150 se kam mein dikha" has a limit and nothing else. It says no food of its own, so it goes on from the last search. */
+const onlyLimits = (text: string, { search: { with: all = [], with_any: any = [], without = [], cuisine }, parts, always }: Find) => !parts && !always && !all.length && !any.length && !without.length && !cuisine && !termsIn(text).some(term => !term.sort) && !kitchensIn(text).length &&
+  !/\b(?:something|anything|everything|kuch|koi|what|whats|which|kya|else|new|start|fresh|nay[aei]|instead)\b/.test(tidy(text));
+/** Whether their words begin a wish of their own: "whats the quickest veg thing u have" after "anything but paneer". */
+const startsOver = (raw: string) => { const text = ` ${tidy(raw)} `; return leavesIt.test(text) || (startsNew.test(text) && !goesOn.test(text)); };
+/** Whether a model has carried the food of the last search over. Then it goes on from there, whatever else it says. */
+function goesOnWith(text: string, { search, parts }: Find, last: SearchInput): boolean {
+  const said = ` ${plainWords(tidy(text))} `;
+  const old = new Set([...last.with ?? [], ...last.with_any ?? [], ...(last.cuisine ? [last.cuisine] : [])].filter(word => !['mark', 'taste'].includes(meaningOf(word).is)).map(plainWords));
+  return [...search.with ?? [], ...search.with_any ?? [], ...(search.cuisine ? [search.cuisine] : []), ...(parts ?? []).map(part => part.name)].some(word => old.has(plainWords(word)) && !said.includes(` ${plainWords(word)} `));
+}
+/** "Not the biryanis" speaks of what they are looking at, and wants the others. */
+const refusesThese = /^\W*(?:(?:no|nah|hmm+|ok|okay|but|oh)[, ]+)?(?:not|skip|minus|except|without|anything but|everything but) (?:any of )?(?:the|those|these|that)\b(?!.*\b(?:show|find|want|need|give|get|looking|chahiye|dikha\w*)\b)/;
+/** "Meat is fine too" and "non veg bhi chalega" take something back, and ask for the same dishes. */
+const alsoFine = /\b(?:is|are|would be) (?:also )?(?:fine|ok(?:ay)?|good|al ?right)(?: (?:too|also|as well))?[.! ]*$|\b(?:bhi|also) (?:chal(?:eg[ai]|t[ai])|theek|thik|ok(?:ay)?|fine)\b/;
+/** A new wish starts a new search, and "just the veg ones" picks from the last one. Whatever a model has kept of the last one goes, unless they say it again. */
+export function fromNow(text: string, given: Find, last: SearchInput): Find {
+  const before = settled(last);
+  const fresh = !given.more && ((given.fresh && !onlyLimits(text, given)) || startsOver(text)) && !goesOnWith(text, given, before) && !refusesThese.test(tidy(text)) && !narrows.test(tidy(text)) && !alsoFine.test(tidy(text));
+  const plan: Find = { ...given, fresh: fresh || undefined };
+  if (!fresh) return plan;
+  const [terms, said] = [termsIn(text), ` ${plainWords(tidy(text))} `];
+  const was = new Set([before.with, before.with_any, before.without].flatMap(words => words ?? []).map(plainWords));
+  const says = (is: string) => terms.some(term => !term.sort && term.meaning?.is === is);
+  const left = (words?: string[]) => words?.filter(word => !was.has(plainWords(word)) || said.includes(` ${plainWords(word)} `) || terms.some(term => !term.sort && inSearch(term, settled({ with: [word] })) === true));
+  const { with: all, with_any: any, without, ranges = {}, veg_only, jain_only, cuisine, sort_by, sort_order, ...others } = plan.search;
+  // Somebody whose night shift ends at 12:45 doesn't want lunch.
+  if (others.open_at?.startsWith('12:') && /\b(?:night|raat|midnight|late)\b/.test(tidy(text)) && !/\b(?:noon|afternoon|lunch|dopahar|pm|din)\b/.test(tidy(text))) others.open_at = '00' + others.open_at.slice(2);
+  const ordered = sort_by !== before.sort_by || terms.some(term => term.sort);
+  const marked = says('mark');
+  const { spice_level: spice, ...rest } = ranges;
+  const hot = spice && (says('taste') || terms.some(term => term.sort?.by === 'spice_level') || JSON.stringify(spice) !== JSON.stringify(before.ranges?.spice_level));
+  return { ...plan, search: present({
+    ...others, with: left(all), with_any: left(any), without: left(without), ranges: hot || Object.keys(rest).length ? { ...rest, ...(hot && { spice_level: spice }) } : undefined,
+    cuisine: cuisine === before.cuisine && !says('cuisine') ? undefined : cuisine, veg_only: before.veg_only && !marked ? undefined : veg_only, jain_only: before.jain_only && !marked ? undefined : jain_only,
+    ...(ordered && { sort_by, sort_order }),
+  }) as SearchInput };
 }
 
 /** "And dosa?" after paneer asks for dosa. A model may keep the old dish next to it, and nobody makes a dosa that is paneer as well. */
@@ -166,6 +210,20 @@ export function either(one: Asked, two: Asked, hi: boolean): Either | null {
 
 /** Whether they say how they eat, next to the name of a dish such as "veg thali". */
 const saysVeg = (text: string) => termsIn(text).some(term => term.meaning?.is === 'mark' && term.wants !== false);
+const list = /^(?:the|an?|some|any|please|pls|with|and|or|only|just|something|anything|want|like|i|we|need|give|show|me|us|kuch|chahiye|dikhao|wal[aei]|mein|hi|bhi|aur|thoda|very|really|quite|bit|food|dish(?:es)?|khana|it|should|be|is|must|has|have|to)$/;
+/**
+ * "Dessert can wait, show us dosas" and "enough street food, what is the hottest thing you have?" name something that they don't
+ * want now. A model that leaves it out has understood it, as long as it has heard another part. A diet or an allergen always counts.
+ */
+function setAside(text: string, term: Doubt['missing'][number], search: SearchInput): boolean {
+  if (term.sort || term.wants !== null || ['allergen', 'mark'].includes(term.meaning!.is)) return false;
+  const clauses = tidy(text).split(/\s*(?:[,;.!?]+|\b(?:but|now|instead|lekin|magar|ab)\b)\s*/).filter(Boolean);
+  const own = clauses.find(clause => plainWords(clause).includes(term.said));
+  if (!own || clauses.length < 2) return false;
+  const heard = (clause: string) => termsIn(clause).some(other => (other.sort ? search.sort_by === other.sort.by : inSearch(other, search) === true));
+  const left = plainWords(own).split(' ').filter(word => !term.said.split(' ').includes(word) && !list.test(word));
+  return left.length > 0 && !heard(own) && clauses.some(clause => clause !== own && heard(clause));
+}
 /**
  * Holds a model's search against the customer's own words. What they said clearly is put back in. What could be meant another way
  * comes back as a question, and so does a number that has no place yet.
@@ -179,18 +237,27 @@ export function inTheirWords(text: string, asked: Asked, hi: boolean, free: Find
   // Neither has anybody to ask about a dish that they call by its whole name. It takes the place of one from the last search.
   const said = ' ' + plainWords(text) + ' ';
   for (const term of doubt.missing) {
+    if (setAside(text, term, search)) continue;
     const whole = onTheMenu.has(term.said) && term.wants !== false;
     // A model may have made "veg" and "manchurian" of a veg manchurian.
     const others = (words?: string[]) => words?.filter(word => meaningOf(word).is !== 'name' || isKitchen(word) || (said.includes(' ' + plainWords(word) + ' ') && !plainWords(word).split(' ').every(part => term.said.split(' ').includes(part))));
     if (whole) search = present({ ...search, with: others(search.with), with_any: others(search.with_any), ...(term.said.startsWith('veg ') && !asked.kept.veg_only && !saysVeg(text) && { veg_only: undefined }) });
-    if (whole || term.wants !== null || term.sort || term.meaning!.is === 'unsaid') search = plus(search, term);
+    // They have said it, and the model has left it out. Only "dairy" alone can be a wish as well as the opposite of one.
+    if (whole || term.wants !== null || term.sort || (term.meaning!.is !== 'allergen' && (term.meaning!.is === 'unsaid' || !canDoWithout.test(tidy(text))))) search = plus(search, term);
   }
   doubt = doubts(text, search, asked.parts, free);
+  doubt.missing = doubt.missing.filter(term => !setAside(text, term, search));
   // "3 dosas, please": the number in front of a dish is how many they want.
   const count = asked.parts || search.quantity !== undefined ? undefined : countOfDish(text);
   if (count !== undefined && doubt.spare.includes(count)) {
     search = { ...search, quantity: count };
     doubt = doubts(text, search, asked.parts, free);
+  }
+  // A limit for each of them is a limit for one portion.
+  if (search.quantity !== undefined && forEach.test(tidy(text))) {
+    const [n, all] = [search.quantity, (price: number | undefined) => (price === undefined ? undefined : price * search.quantity!)];
+    const range = search.ranges?.total_inr;
+    if (n > 1) search = present({ ...search, max_price_inr: all(search.max_price_inr), under_inr: all(search.under_inr), ...(range && { ranges: { ...search.ranges, total_inr: Object.fromEntries(Object.entries(range).map(([side, price]) => [side, price * n])) } }) }) as SearchInput;
   }
   const now = { ...asked, search };
   if (doubt.turned.length) {
@@ -234,6 +301,18 @@ export function instead(silent: string[], { search, parts, kept }: Asked, avoid:
     : one('Best rated first', { sort_by: 'dish_rating', sort_order: 'desc' }, hi ? 'Sabse achhi rating wali dishes dikhaun?' : 'Shall I show you the best rated dishes?')];
 }
 
+/** Their words for what is done now, without the ones that a model has put aside for later. */
+export function withoutRest(text: string, rest: string | undefined): string {
+  if (!rest) return text;
+  const at = text.toLowerCase().indexOf(rest.toLowerCase());
+  const tidied = (words: string) => words.replace(/^[\s,;.]*(?:(?:and then|and also|and|then|also|aur phir|aur|phir|plus)\b[\s,;.]*)*/i, '').replace(/(?:[\s,;.]*\b(?:and then|and also|and|then|also|aur phir|aur|phir|plus))*[\s,;.]*$/i, '').trim();
+  if (at >= 0) return tidied(text.slice(0, at) + ' ' + text.slice(at + rest.length)) || text;
+  // A model may have put the name of a dish in the place of "it".
+  const aside = new Set(plainWords(tidy(rest)).split(' '));
+  const own = partsOf(text).filter(part => { const words = plainWords(part).split(' '); return words.filter(word => aside.has(word)).length * 2 <= words.length; });
+  return own.length && own.length < partsOf(text).length ? own.join(', ') : text;
+}
+
 const starts = { find: /^(?:show|find|search|suggest|recommend|dikha\w*|dhoond\w*|give me something|i (?:also )?want something)\b/, change: /^(?:add|remove|delete|swap|replace|cancel|empty|make it (?=\d|one\b|two|three|four|five|six|seven|eight|nine|ten|double|triple)|hata\w*|daal\w*|nikaal\w*)\b/ };
 /** The part of a message that is a thing of its own and hasn't been done yet. `found` has what was looked for: adding that comes next anyway. */
 export function leftOver(text: string, did: 'find' | 'look' | 'change', found: string[] = []): string | undefined {
@@ -253,6 +332,9 @@ export function apartFrom(text: string, rest: string | undefined): string {
   const left = (text.slice(0, at) + ' ' + text.slice(at + rest!.length)).replace(/[\s,]*\b(?:and|aur|plus|with)?\s*$/i, '');
   const dish = ({ meaning, wants, sort }: ReturnType<typeof termsIn>[number]) => !sort && wants !== false && (meaning?.is === 'name' || meaning?.is === 'cuisine');
   const aside = termsIn(rest!);
+  // "Wrap them as a present" has something to do in it, and no wrap to eat.
+  const [, verb] = /^\W*(?:(?:and|also|then|please|aur) )*(\w+) (?:them|it|this|that|these|those|everything|both)\b/i.exec(rest!) ?? [];
+  if (verb && aside.length > 0 && aside.every(term => term.said === verb.toLowerCase())) return left;
   // What they avoid is heard in the whole message, wherever it stands.
   const avoided = ({ meaning, wants }: ReturnType<typeof termsIn>[number]) => wants === false && meaning?.is === 'allergen';
   return aside.some(dish) && aside.every(term => dish(term) || avoided(term)) && termsIn(left).some(dish) ? left : text;

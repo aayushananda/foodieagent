@@ -313,6 +313,43 @@ async function questioned(page: Page, words: string) {
   return { step: (tool: string | null, lookup?: true) => send('step', { tool, ...(lookup && { lookup }) }), answer: (more: Partial<Answer>) => send('answer', reply(page, more)) };
 }
 const lids = (page: Page) => [page.look().busy, page.look().looking];
+/** Genie's answer to the question that is with the server now. */
+async function answered(page: Page, says: string, kitchen: string | null = null) {
+  last(page.to('ask')).open().send('answer', reply(page, { says, lead: null, table: null, steps: [], kitchen }));
+  await page.pass(10);
+}
+
+test('a second message waits for the answer to the first one, and both are answered in order', async t => {
+  const page = await everything(t);
+  page.hold('ask');
+  const sent = () => page.to('ask').map(call => call.body.text);
+  page.ask('something spicy under 200');
+  await page.pass(3000);
+  page.ask('make it veg');
+  // Pressing Enter twice asks once.
+  page.ask('make it veg');
+  page.ask('cheapest first');
+  await page.pass(10);
+  assert.deepEqual([sent(), page.to('ask')[0]!.cancelled], [['something spicy under 200'], false]);
+  await answered(page, 'These are spicy.');
+  assert.deepEqual([sent(), says(page).says], [['something spicy under 200', 'make it veg'], 'These are spicy.']);
+  await answered(page, 'These are vegetarian.');
+  await answered(page, 'The cheapest comes first.');
+  assert.deepEqual(sent(), ['something spicy under 200', 'make it veg', 'cheapest first']);
+  assert.deepEqual(page.look().turns.map(turn => turn.you).slice(0, 3), ['cheapest first', 'make it veg', 'something spicy under 200']);
+  assert.equal(page.look().busy, null);
+});
+
+test('whoever does something else in the meantime isn\'t asked about old messages', async t => {
+  const page = await everything(t);
+  page.hold('ask');
+  page.ask('something spicy under 200');
+  page.ask('make it veg');
+  await page.pass(10);
+  page.ask('Show everything');
+  await page.pass(300);
+  assert.deepEqual([page.to('ask').length, page.look().busy], [1, null]);
+});
 
 test('a question shows what Genie does with the lids open, and changes nothing but the words', async t => {
   const page = await everything(t);
@@ -322,6 +359,7 @@ test('a question shows what Genie does with the lids open, and changes nothing b
   // At once, before the server has said anything.
   assert.deepEqual([lids(page), page.look().six], [['Thinking', false], before]);
   await page.pass(10);
+  await answered(page, 'At 8:30 am.');
   const seen: unknown[] = [];
   page.subscribe(() => seen.push(lids(page)));
   const genie = await questioned(page, 'does the second one have dairy');
@@ -394,6 +432,7 @@ test('a question waits for the dishes that are on their way, because it is about
   page.reply(page.to('menu/R1')[0]!);
   await page.pass(10);
   assert.deepEqual([last(page.to('ask')).body.kitchen, last(page.to('ask')).body.screenDishIds, lids(page)], ['R1', names(page), ['Thinking', false]]);
+  await answered(page, 'It does.', 'R1');
   await questioned(page, 'and the second one').then(genie => genie.answer({ says: 'It does.', lead: null, table: null, steps: [], kitchen: 'R1' }));
 
   // A limit they have only just moved is looked up first, without waiting for the drag to go quiet.

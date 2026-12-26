@@ -62,7 +62,7 @@ test('the labels stand for what is on the screen, in screen order, and no real h
   const { say, db, asked, requests, web } = await setup(t);
   await db.query("INSERT INTO dishes SELECT 'extra'||i, restaurant_id, 'Soup '||i,veg_type,jain_friendly,spice_level,allergens,price_paise,prep_minutes,rating FROM dishes CROSS JOIN generate_series(1,4) i WHERE id='A'");
   await say('Find good food');
-  assert.deepEqual(Object.keys(asked()), ['message'], 'nothing is in front of them yet');
+  assert.deepEqual(Object.keys(asked()), ['language', 'message'], 'nothing is in front of them yet');
   const first = await web.read();
   assert.equal(first.choices.length, 6);
   const screenDishIds = ['B', 'extra1', 'extra2', 'extra3', 'A', 'extra4'];
@@ -73,7 +73,7 @@ test('the labels stand for what is on the screen, in screen order, and no real h
   assert.equal(requests.length, count, 'the menu answers this, not the model');
   await say('Which of them suits a cold evening?', talk, screen);
   assert.equal(asked().open, 'S3');
-  assert.deepEqual([asked().table.S5, asked().table.S1], ['Steamed Idli, Kitchen', 'Palak Bowl, Kitchen']);
+  assert.deepEqual([asked().table.S5, asked().table.S1], ['Steamed Idli, Kitchen, ₹270, 24 min, spice 3, veg, rated 4', 'Palak Bowl, Kitchen, ₹240, 24 min, spice 3, veg, dairy, rated 4']);
   assert.ok(!JSON.stringify(requests.at(-1)).includes('extra2'));
   // "It" is the dish whose page is open, whatever a model makes of it.
   const added = await say('I think I would like it, so put it in', change('add', { dish: 'S4' }), screen);
@@ -90,7 +90,7 @@ test('the labels stand for what is on the screen, in screen order, and no real h
   assert.match(status.message!, /Steamed Idli from Kitchen is with the kitchen/);
   assert.ok(!requests.at(-1)!.intent.includes(status.order!.id));
   assert.deepEqual(asked().orders, { R1: 'Steamed Idli, placed' });
-  assert.ok(requests.every(r => r.inputTokens! < 2500));
+  assert.ok(requests.every(r => r.inputTokens! < 4500));
 });
 
 test('screen validation rejects repeated, nonexistent and foreign dish IDs without edits', async t => {
@@ -194,7 +194,7 @@ test('when a model gives up, a dish they named still gets a useful question, and
   assert.match(none.message!, /idli.*\?/i);
   await say('Find a meal');
   await say('Which would suit a cold evening?', talk);
-  assert.equal(asked().table.S1, 'Palak Bowl, Kitchen');
+  assert.equal(asked().table.S1, 'Palak Bowl, Kitchen, ₹240, 24 min, spice 3, veg, dairy, rated 4');
   const result = await say('Is the first one worth it?', look({ at: ['S1', 'Kitchen'], about: ['price'] }));
   assert.match(result.message!, /Palak Bowl.*₹240/);
   assert.equal(result.cart.total, 0);

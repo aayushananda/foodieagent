@@ -70,13 +70,14 @@ test('the model is the normal way, and it reads what the customer sees, without 
   await say('Which one would suit a cold evening?', talk());
   const request = requests.find(r => JSON.parse(r.intent).message.startsWith('So what'))!;
   const input = JSON.parse(request.intent);
-  assert.deepEqual(input.bill, { B1: '2 Palak Bowl' });
+  // Whatever a model needs to tell "the spicier one" or "the one for ₹240" is there. All of it stands on the menu.
+  assert.deepEqual(input.bill, { B1: '2 Palak Bowl, ₹240 each, spice 3, veg, dairy' });
   assert.deepEqual(input.orders, { R1: '2 Palak Bowl, placed' });
   // What is saved in My limits never leaves the server. What they said in the chat does.
   assert.equal(input.kept, undefined);
   assert.ok(input.talk.length >= 2 && input.talk.length <= 4);
   const latest = JSON.parse(requests.at(-1)!.intent);
-  assert.deepEqual(latest.table, { S1: 'Palak Bowl, Kitchen', S2: 'Steamed Idli, Kitchen' });
+  assert.deepEqual(latest.table, { S1: 'Palak Bowl, Kitchen, ₹240, 24 min, spice 3, veg, dairy, rated 4', S2: 'Steamed Idli, Kitchen, ₹270, 24 min, spice 3, veg, rated 4' });
   assert.deepEqual(latest.kept, { without: ['soy'] });
   for (const req of requests) {
     for (const marker of [token, owner, 'private-location-marker', 'confirmation_id', 'line_id', 'cart_id', 'dish_id']) assert.ok(!JSON.stringify(req).includes(marker), marker);
@@ -85,7 +86,7 @@ test('the model is the normal way, and it reads what the customer sees, without 
     assert.equal(req.functions, tools);
     assert.ok(req.inputTokens! <= mostTokens);
     const body = groqPayload(req);
-    assert.deepEqual([body.tool_choice, body.parallel_tool_calls, body.reasoning_effort, body.max_completion_tokens], ['required', false, 'low', 800]);
+    assert.deepEqual([body.tool_choice, body.parallel_tool_calls, body.reasoning_effort, body.max_completion_tokens], ['required', false, 'medium', 2400]);
   }
   assert.deepEqual(tools.map(tool => tool.name), ['find', 'look', 'change', 'talk', 'ask']);
   assert.equal((await effects()).orders, 1);
@@ -118,7 +119,7 @@ test('hours and labels come from tools, and nobody lifts what is saved in My lim
   const opening = await say('Breakfast service kal kab shuru hai?', look({ at: ['kitchens'], about: ['hours'] }));
   assert.match(opening.message!, /kal 8:30 am/);
   const nothing = await say('Anything available near me?', find());
-  assert.equal(nothing.message, 'Every kitchen in Bengaluru is closed right now. The first one opens at 8:30 am.');
+  assert.equal(nothing.message, 'The nearest is Palak Bowl from Evening Point 4, 3 km. Kitchens open at 8:30 am.');
   // Labels are read in code. No model is asked, so none can get them wrong.
   const allergy = await say('Palak Bowl with my milk allergy?');
   assert.ok(allergy.avoid.includes('dairy'));

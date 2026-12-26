@@ -21,21 +21,34 @@ export type Provider = {
   propose: (request: ModelRequest, owner: string) => Promise<Proposal>;
 };
 const unavailable = () => new Problem('PROVIDER_UNAVAILABLE', 'Model unavailable.');
+/** So long a message waits for its turn when the minute is full. Whoever writes would rather wait a moment than write it again. */
+const patience = 5000;
+/** Tries again until there is room. Only a limit per minute passes by itself, and the one per day doesn't. */
+async function patiently<T>(work: () => T, most: number, pause = 250): Promise<T> {
+  for (let waited = pause; ; waited += pause) {
+    try { return work(); }
+    catch (error) {
+      if (!(error instanceof Problem && error.code === 'GENIE_BUSY') || waited > most) throw error;
+      await delay(pause);
+    }
+  }
+}
 
-const answerTokens = 800;
+/** Room to think and to answer. Most messages take about 300, and hardly any takes more than what is set aside for it. */
+const [answerTokens, usually] = [2400, 800];
 export function groqPayload({ functions, intent, system }: Pick<ModelRequest, 'functions' | 'intent' | 'system'>) {
   return {
     model: models.groq, messages: [{ role: 'system', content: system }, { role: 'user', content: intent }],
     tools: functions.map(f => ({ type: 'function', function: f })), tool_choice: 'required',
     // The same message gets the same answer every time.
-    parallel_tool_calls: false, max_completion_tokens: answerTokens, reasoning_effort: 'low', temperature: 0,
+    parallel_tool_calls: false, max_completion_tokens: answerTokens, reasoning_effort: 'medium', temperature: 0,
   };
 }
 export const estimateTokens = (json: string) => Math.ceil(Buffer.byteLength(json) / 4);
 
 export const disabled: Provider = { off: true, label: 'Model unavailable', async propose() { throw unavailable(); } };
 
-export function configuredProvider(env: NodeJS.ProcessEnv = process.env): Provider {
+export function configuredProvider(env: NodeJS.ProcessEnv = process.env, wait = patience): Provider {
   const route = env.LLM_PROVIDER ?? 'groq';
   if (route !== 'groq' && route !== 'gemini') return disabled;
   const gemini = route === 'gemini';
@@ -48,6 +61,8 @@ export function configuredProvider(env: NodeJS.ProcessEnv = process.env): Provid
   // The model is the normal way. This switches it off without taking the key away.
   if (env.GENIE_MODE === 'rules') return disabled;
   const attemptMs = gemini ? 40_000 : 8000;
+  // The part of the last request that the provider still had in its cache. It keeps that for a few minutes, and it counts towards no limit.
+  let warm = { tokens: 0, until: 0 };
   return {
     timeoutMs: 2 * attemptMs + 8100,
     label: (gemini ? 'Gemini' : 'Groq') + ' · ' + model,
@@ -66,9 +81,10 @@ export function configuredProvider(env: NodeJS.ProcessEnv = process.env): Provid
         toolConfig: { functionCallingConfig: { mode: 'ANY' } },
       } : groqPayload(request));
       // Retry only a rejected inference call. This never retries a commerce operation.
-      const estimate = gemini ? 0 : (request.inputTokens ?? estimateTokens(body)) + answerTokens;
+      const known = Date.now() < warm.until ? warm.tokens : 0;
+      const estimate = gemini ? 0 : Math.max(0, (request.inputTokens ?? estimateTokens(body)) - known) + usually;
       const send = async (retried: boolean): Promise<Proposal> => {
-        const record = reserve(route, limits, estimate);
+        const record = await patiently(() => reserve(route, limits, estimate), wait);
         const signal = AbortSignal.timeout(attemptMs);
         if (!gemini) groqAttempt();
         const res = await fetch(url, { method: 'POST', headers, body, redirect: 'error', signal })
@@ -118,6 +134,7 @@ export function configuredProvider(env: NodeJS.ProcessEnv = process.env): Provid
         });
         const u = (gemini ? reply.usageMetadata : reply.usage) ?? {};
         if (!gemini) groqUsage(u.prompt_tokens, u.completion_tokens, u.prompt_tokens_details?.cached_tokens);
+        warm = { tokens: u.prompt_tokens_details?.cached_tokens ?? 0, until: Date.now() + 240_000 };
         record(res.status, gemini ? {
           used: u.totalTokenCount, input: u.promptTokenCount, output: u.candidatesTokenCount,
           reasoning: u.thoughtsTokenCount, cached: u.cachedContentTokenCount,

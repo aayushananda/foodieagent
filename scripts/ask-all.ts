@@ -53,6 +53,7 @@ export function wrong({ request: { box, plan, say }, answer, see }: Asked, perso
   const left = /You also said|Aapne yeh bhi kaha|\bIs [\d.]+ the (?:most|number)|What is it for\?|kis liye hai\?|limit hai\?|portions chahiye\?/.exec(words)?.[0];
   if (left) return [`it has the whole request, and still says “${left}”`];
   if (words.includes('₹2,14,74,836')) return ['nobody has a cap, and it names one'];
+  if (plan.name === 'find' && plan.args.beside) return wrongBeside(plan.args.beside, plan.args as Wish, answer, see);
   if (plan.name === 'find') return wrongDishes(plan.args as Wish, answer, see.menu, person, at);
   if (!box.right) return ['nothing to compare it with'];
   const { yes = [], no: others = [], tells = [], best, says: sentence, bill } = box.right(see);
@@ -77,6 +78,28 @@ export function wrong({ request: { box, plan, say }, answer, see }: Asked, perso
   const wanted = (bill ?? see.bill.filter(() => !box.ordered).map(line => [line.dish, line.count] as const)).map(([d, count]) => `${count} × ${d.id}`).join();
   if (lines !== wanted) out.push(`the bill has ${lines || 'nothing'} and not ${wanted || 'nothing'}`);
   return out;
+}
+
+/** What goes with a dish is on the menu of its own kitchen, breads and rice first, and never the same dish again. */
+function wrongBeside(beside: string, wish: Wish, answer: Answer, see: See): string[] {
+  const own = beside === 'bill' ? see.bill.map(line => line.dish) : [see.table[Number(beside.slice(1)) - 1]!];
+  const { kitchen } = own[0]!;
+  const others = see.menu.filter(d => d.kitchen.name === kitchen.name && !own.some(dish => dish.kind === d.kind));
+  const wants = (d: Dish) => (wish.any ? /\b(?:rice|naan|roti|paratha|kulcha|pav|bread)\b/i.test(d.kind) : !wish.with);
+  const fits = others.filter(wants);
+  const out: string[] = [];
+  if (!answer.table?.dishes.length) return [`it shows nothing, and ${kitchen.name} has ${others.length} other dishes`];
+  for (const d of answer.table.dishes) if (d.kitchen !== kitchen.name) out.push(`${d.name} is from ${d.kitchen}, and not from ${kitchen.name}`);
+  for (const d of answer.table.dishes) if (own.some(dish => dish.name.startsWith(d.name.replace(/\s*\([^)]*\)$/, '')))) out.push(`${d.name} is the same dish again`);
+  // The first six stand on the table.
+  const first = answer.table.dishes.slice(0, Math.min(6, fits.length || 6)).map(d => others.find(other => other.id === d.id)!);
+  if (fits.length) for (const d of first) if (d && !wants(d)) out.push(`${says(d)} isn't what they asked for`);
+  const none = new RegExp(`${kitchen.name} (?:has (?:nothing|no)|mein .*nahi hai)`);
+  if ((wish.with || wish.any) && !fits.length && !none.test(answer.says)) out.push(`${kitchen.name} has none of it, and the answer doesn't say so`);
+  if (fits.length && none.test(answer.says)) out.push('the answer says that there is none');
+  const sides = others.some(d => /\b(?:rice|paratha|naan)\b/i.test(d.kind));
+  if (!wish.with && !wish.any && sides && first[0] && !/\b(?:rice|paratha|naan)\b/i.test(first[0].kind)) out.push(`${says(first[0])} comes before the bread and the rice`);
+  return out.slice(0, 4);
 }
 
 function wrongDishes(wish: Wish, answer: Answer, menu: Dish[], person: Person, at: string): string[] {

@@ -350,7 +350,7 @@ function checked(sentence: string, q: Question, t: Truth, { seats, offer }: Show
     }
     return wrong;
   }
-  if ((m = /^(?:You can look around, and order from|The first one opens at) (.+)$/.exec(sentence))) return m[1] === spoken(t.moment) ? [] : [`the first one opens at ${spoken(t.moment)}`];
+  if ((m = /^(?:You can look around, and order from|The first one opens at|Kitchens open at) (.+)$/.exec(sentence))) return m[1] === spoken(t.moment) ? [] : [`the first one opens at ${spoken(t.moment)}`];
   return null;
 }
 /** Sentences end with a full stop or a question mark. The one in "₹99.50" is neither. */

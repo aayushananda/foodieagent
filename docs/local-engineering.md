@@ -50,7 +50,7 @@ node scripts/inspector.ts
 npm run browser
 ```
 
-The [Inspector CLI setup](../README.md#verify) requires the isolated local install. Chrome must be available for Playwright. Stop both listeners with Ctrl+C and use `npm run db:stop` when the private cluster is no longer needed.
+The [Inspector CLI setup](development.md#verify) requires the isolated local install. Chrome must be available for Playwright. Stop both listeners with Ctrl+C and use `npm run db:stop` when the private cluster is no longer needed.
 
 ## Entry contract and admission
 

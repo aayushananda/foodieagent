@@ -22,7 +22,7 @@ Aayush confirmed personal unlock before the empty workspace was initialized at 1
 
 ## Reproduce
 
-From the root on Linux with Node 24.18.0, npm 11.16.0 and PostgreSQL 18.6 on PATH, use the permitted organizer archive. See the [README](../README.md) for account setup and test token commands.
+From the root on Linux with Node 24.18.0, npm 11.16.0 and PostgreSQL 18.6 on PATH, use the permitted organizer archive. See the [developer guide](development.md) for account setup and test token commands.
 
 ```sh
 unzip -n docs/*twiggy_genie_v1.zip -d data
@@ -84,7 +84,7 @@ The swap has two calls named `place_order`. The second grant required an existin
 
 ### First reproductions for Claude
 
-- **BLOCKED** for all five live-model cases. No authorized key or verified free request and token allowance for Groq or Gemini. With the main service running, `node scripts/chat.ts --configured` exited 2 after 149 ms. Only cart reads occurred. No search or write. Total provider requests 0, tokens 0, known cost ₹0. Provider latency unavailable. The intercepted HTTP envelope tests are offline. See [provider setup](../README.md#optional-provider-pilot) for a one-search resume point after access and free limits are verified. Never infer consent for a pilot purchase.
+- **BLOCKED** for all five live-model cases. No authorized key or verified free request and token allowance for Groq or Gemini. With the main service running, `node scripts/chat.ts --configured` exited 2 after 149 ms. Only cart reads occurred. No search or write. Total provider requests 0, tokens 0, known cost ₹0. Provider latency unavailable. The intercepted HTTP envelope tests are offline. See [provider setup](development.md#optional-provider-pilot) for a one-search resume point after access and free limits are verified. Never infer consent for a pilot purchase.
 - The first additional acceptance regression used “Make it two, no peanuts and sesame” after a ₹270 preview. Genie returned a budget error without recognizing the second, unsupported exclusion. Another run lost choices on “the first or second one.” Both reproduced before the fix and passed the matched rerun below. Unknown chat exclusions now block checkout and never reach the planner. An explicit chat exclusion reset preserves profile restrictions.
 - Remaining limits include bounded English parsing and one active conversation per account. The live provider’s schema compliance and language quality remain unmeasured. The official intent evaluation and independent QA are UNRUN.
 

@@ -53,7 +53,7 @@ A full-suite rerun also exposed a concurrency error in the new developer instrum
 
 ## Reproduce
 
-Use the permitted archive and the pinned local dependencies in the [README](../README.md). Existing checkout commands follow.
+Use the permitted archive and the pinned local dependencies in the [developer guide](development.md). Existing checkout commands follow.
 
 ```sh
 npm run setup

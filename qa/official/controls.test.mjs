@@ -107,6 +107,8 @@ test('the customer says yes only to a bill that fits', () => {
   assert.equal(act([{ dish_id: dish.id, quantity: 1 }]).say, 'Make it two');
   assert.match(act([{ dish_id: pick(task, d => /paneer/i.test(d.name)).id, quantity: 2 }]).stop, /does not fit/);
   assert.match(next({ pack, task, seen, bill: [{ dish_id: dish.id, quantity: 2 }], orders: [], said: [], can: true, at: night }).stop ?? '', /closed kitchen/);
+  assert.equal(act([], { asks: ['Show them anyway', 'Best rated first'] }).say, 'Show them anyway');
+  assert.equal(act([], { asks: ['Add anyway', 'Show cheaper ones'] }).say, 'Show cheaper ones');
   assert.equal(act([], { dishes: [{ dish_id: pick(task, d => /paneer/i.test(d.name)).id, lid: null }, { dish_id: dish.id, lid: null }] }).say, 'Add the second one');
   assert.equal(act([], { dishes: [{ dish_id: dish.id, lid: '₹40 over' }] }).stop, 'nothing that fits is offered');
 });

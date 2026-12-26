@@ -11,7 +11,7 @@ The organisers' files are not in this repository. The tasks appear here only by 
 3. After that the scripted customer sends at most four more messages. [user.mjs](user.mjs) has all of its rules:
    - It stops as soon as there is an order.
    - It stops after the first answer if the task is not an order, or if nothing that is open can fit it. That first answer has to be right.
-   - If Genie asks with buttons, it presses the first one.
+   - If Genie asks with buttons, it presses the first one, but never “Add anyway” for a dish over its own price. This exception was added before run 2, when the site got that button. Run 1 never saw it.
    - If there are dishes, it takes the first one that fits the task.
    - If the bill has the wrong number of portions, it says the right number once.
    - It says yes only if the dishes and the total on the bill fit the task. If they don't, it stops.

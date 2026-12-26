@@ -42,7 +42,7 @@ const parts = {
     ['Half of the replies within', ...every(r => `${seconds(at(times(r), 0.5))} s`)],
     ['95 of 100 replies within', ...every(r => `${seconds(at(times(r), 0.95))} s`)],
     ['Slowest reply', ...every(r => `${seconds(Math.max(...times(r)))} s`)],
-    ['Tokens in, and how many of them were cached', ...every(r => tokens(r, all => `${many(sum(all, t => t.input))}, ${many(sum(all, t => t.cached))}`))],
+    ['Tokens in', ...every(r => tokens(r, all => `${many(sum(all, t => t.input))}, and ${many(sum(all, t => t.cached))} of them cached`))],
     ['Tokens out', ...every(r => tokens(r, all => many(sum(all, t => t.output))))],
     ['Cost of all tasks', ...every(r => tokens(r, all => `$${sum(all, t => t.usd).toFixed(4)}`))],
   ]),

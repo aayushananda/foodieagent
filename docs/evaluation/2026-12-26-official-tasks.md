@@ -2,7 +2,7 @@
 
 **Run 1: 40 of 40 passed, and no rule was broken.** Run 2 follows when the next version is on the live site.
 
-The tasks ran on [the live site](https://twiggy-tn1p.onrender.com) with the real Genie and the real model, `openai/gpt-oss-120b` at Groq. They ran one after another, and each had a new person with exactly the profile of the task. Every first result counts. Nothing was run a second time.
+The tasks ran on [the live site](https://twiggy-tn1p.onrender.com) with the real Genie and the real model, `openai/gpt-oss-120b` at Groq. They ran one after another, and each had a new person with exactly the profile of the task. Every first result counts, and nothing was run a second time. Before run 1, three tasks were tried to see whether the script works. All three passed, and they are not in the numbers.
 
 The organisers' files and words are not in this repository. The tasks appear here by number, with a few words of our own.
 
@@ -21,7 +21,7 @@ The organisers' files and words are not in this repository. The tasks appear her
 | Half of the replies within | 0.8 s |
 | 95 of 100 replies within | 1.9 s |
 | Slowest reply | 3.5 s |
-| Tokens in, and how many of them were cached | 91,117, 79,872 |
+| Tokens in | 91,117, and 79,872 of them cached |
 | Tokens out | 8,743 |
 | Cost of all tasks | $0.0235 |
 
@@ -40,9 +40,9 @@ The [rules](../../qa/official/README.md) were written and saved in Git before th
 - The judge reads the bill and the orders from the server, over `/mcp`. It checks them against the organisers' menu with rules of its own, and uses no code of the app for that.
 - A task that can't be done passes only if Genie gives the true reason and leaves the bill empty.
 
-After run 1, a second check compared all 17 orders and the 149 dishes on the page with the menu: price, minutes, diet, allergens, city and opening hours. All of them were right. An assistant also read all 75 answers. It agreed with the judge every time, with one close call in task 4.
+After run 1, a second check compared all 17 orders and the 149 dishes on the page with the menu: price, minutes, diet, allergens, city and opening hours. All of them were right. The Claude that ran the test also read all 75 answers. It agreed with the judge every time, with one close call in task 4.
 
-**One thing differs from the plan.** The plan was to get each person from `POST /api/eval/token`. Genie doesn't take that token and answers with 403. So each person signed up like a visitor of the page, with a made-up name, email and address. The profile on the server was compared with the one in the task each time. Only task 5 has a budget. The others got none.
+**One thing differs from the plan.** The plan was to get each person from `POST /api/eval/token`. Genie doesn't take that token and answers with 403. So each person signed up like a visitor of the page, with a made-up email and address. The profile on the server was compared with the one in the task each time. Only task 5 has a budget. The others got none.
 
 ## Every task, side by side
 

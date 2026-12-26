@@ -30,7 +30,7 @@ Twiggy is a website for ordering food. You write what you want in English or Hin
 
 **Follow the order.** It moves by itself until it is at your door.
 
-![An order on its way.](docs/images/tracking.jpg)
+![“On the way”: a closed tiffin box, and a dotted line with the steps from Placed to Delivered.](docs/images/tracking.jpg)
 
 **On a phone.** The dishes, the Ask Genie slip and the bill.
 

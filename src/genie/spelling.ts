@@ -1,5 +1,5 @@
 import { everyFood, inName } from '../close.ts';
-import { plainWords } from '../names.ts';
+import { onTheMenu, plainWords } from '../names.ts';
 import { unsaid } from '../silent.ts';
 import { listed } from '../wants.ts';
 import { kitchensIn } from './kitchens.ts';
@@ -101,4 +101,6 @@ const spoken = (text: string) => text.replace(/(?<=\S[ ,]+)(?:daal|dal) (?:do|di
 /** A message with its typing mistakes put right, and with one word for how somebody eats. */
 /** "It has 2 reach me", "something 2 eat" and "2 plates 4 me" have a word in the place of the number. */
 const sounds = (raw: string) => raw.replace(/\b2 (?=(?:reach|be|get|come|arrive|eat|have|go|try|see|share|start|cook|deliver|order)\b)/gi, 'to ').replace(/\b4 (?=(?:me|us|him|her|them|my|tonight|dinner|lunch|breakfast)\b)/gi, 'for ');
-export const mend = (raw: string) => spoken(slashes(spelled(sounds(raw)))).replace(eatsEggs, 'needs eggetarian food').replace(eggetarian, "I'm eggetarian").replace(less, '$2 $1');
+/** "Two butter chickens": more than one of a dish is still that dish. */
+const several = new RegExp(`\\b(${[...onTheMenu].filter(name => !name.endsWith('s')).join('|')})e?s\\b`, 'gi');
+export const mend = (raw: string) => spoken(slashes(spelled(sounds(raw)))).replace(several, '$1').replace(eatsEggs, 'needs eggetarian food').replace(eggetarian, "I'm eggetarian").replace(less, '$2 $1');

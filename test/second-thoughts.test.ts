@@ -105,10 +105,10 @@ test('a budget set by hand still counts for everything, whatever the next dish m
   await say('something from Masala Kitchen 17 under 250');
   assert.equal((await say('add the first one')).cart.total, 514);
   const third = await say('jeera rice from Masala Kitchen 17');
-  assert.match((await say('add the first one')).says, /^That would make ₹\d+, which is ₹\d+ over your limit, so I haven't changed your order\. Shall I look for something cheaper\?$/);
+  assert.match((await say('add the first one')).says, /^That would make ₹\d+, which is ₹\d+ over your limit, so I haven't changed your order\. Shall I add it anyway\?$/);
   assert.equal(third.limits.price, 550);
   // Everything else on the order takes its part of the limit. Nothing costs ₹36, and Genie says so.
-  const left = await say('yes');
+  const left = await say('show cheaper ones');
   assert.equal(left.says, 'You have ₹36 left for it, and nothing like that costs so little. You can take something off your order, or raise your limit.');
   assert.deepEqual([left.table, left.limits.price, left.cart.total, (await app.review(left.limits)).refused], [null, 550, 514, undefined]);
 });
@@ -119,7 +119,7 @@ test('"something cheaper" takes the place of what was too expensive', async t =>
   await say('add the first one');
   assert.match((await say('make it 3')).says, /^That would make ₹858, which is ₹158 over your limit/);
   // Three portions of something else may cost the whole budget, because the butter chicken goes.
-  await say('yes');
+  await say('show cheaper ones');
   assert.ok(now().dishes.slice(0, 3).every(dish => dish.price * 3 <= 700));
   assert.deepEqual((await say('the first one')).bill, ['3 Butter Chicken (Regular)']);
 
@@ -130,7 +130,7 @@ test('"something cheaper" takes the place of what was too expensive', async t =>
   await second.say('something under 290 from Masala Kitchen 17');
   const total = cart.total + 3 * second.now().dishes[1]!.price;
   assert.match((await second.say('add three of the second one')).says, new RegExp(`^That would make ₹${total.toLocaleString('en-IN')}, which is ₹${total - 800} over your limit`));
-  const { says } = await second.say('yes');
+  const { says } = await second.say('show cheaper ones');
   assert.equal(says, `You have ₹${800 - cart.total} left for it, and nothing like that costs so little. You can take something off your order, or raise your limit.`);
 });
 

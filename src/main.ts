@@ -1,6 +1,7 @@
 import { loadServerConfig } from './genie/config.ts';
 import { once } from 'node:events';
 import { createApp } from './app.ts';
+import { stayAwake } from './awake.ts';
 import { applicationPool, checkReady } from './db.ts';
 
 const { PORT, DATABASE_URL } = process.env;
@@ -18,7 +19,9 @@ try {
   const server = app.listen(port, host);
   await once(server, 'listening');
   console.log('Twiggy organizer v1 listening on ' + host + ':' + port + '/mcp');
+  const sleep = stayAwake();
   async function shutdown() {
+    sleep();
     server.close(() => void db.end());
     await close();
   }

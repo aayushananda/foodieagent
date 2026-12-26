@@ -16,7 +16,7 @@ import type { About } from './plan.ts';
 /** "Spice Express 89" says nothing about spice, and "Chaat Point 23" nothing about chaat. */
 const apartFromKitchens = (raw: string) => kitchensIn(raw).reduce((left, name) => left.replace(name, ' , '), raw);
 /** "Only the North Indian ones" picks from what they were looking at, whatever food it names. */
-export const narrows = /\b(?:only|just|sirf|bas|keval)\b(?: [\w-]+){1,4} (?:ones|wal[aei]|waal[aei])\b|\bthe(?: [\w-]+){1,3} ones\b|\b(?:in ?mein|in ?me|in (?:sab|dono|teeno) (?:mein|me)) (?:se )?(?:only|just|sirf|bas|keval)\b|\b(?:only|just|sirf|bas|keval)\b.* (?:of|from|among|out of) (?:these|those|them)\b/;
+export const narrows = /\b(?:only|just|sirf|bas|keval)\b(?: [\w-]+){1,4} (?:ones|wal[aei]|waal[aei])\b|\bthe(?: [\w-]+){1,3} ones\b|\b(?:in ?mein|in ?me|in (?:sab|dono|teeno) (?:mein|me)) (?:se )?(?:only|just|sirf|bas|keval)\b|\b(?:only|just|sirf|bas|keval)\b.*(?<!\b(?:one|two|three|four|five|six|ek|do|teen|char|chaar|paanch|\d+)) (?:of|from|among|out of) (?:these|those|them)\b/;
 export const tidy = (raw: string) => raw.toLowerCase().normalize('NFKC').replace(/[’‘`´]/g, "'").replace(/[“”"]/g, '').replace(/\s+/g, ' ').trim();
 
 /** Words for allergens on a label, and for food that always counts as one of them. */
@@ -56,7 +56,8 @@ export function placesIn(text: string, choices: number) {
   places.forEach((place, i) => { if (place.test(text)) found.add(i + 1); });
   // "The first two" and "pehle teen" are several places at once.
   const [, front, several] = text.match(new RegExp(`\\b(first|top|pehl[aei]|pahl[aei]|last|aa?khri) (?:ke )?${count}\\b(?! (?:min|rupees|portions?|plates?))`)) ?? [];
-  const run = several ? Math.min(numberIn(several), choices) : 0;
+  // "Pehle ek naan daal do" wants a naan before that, and names no place.
+  const run = several && numberIn(several) > 1 ? Math.min(numberIn(several), choices) : 0;
   for (let i = 0; i < run; i++) found.add(/^(?:last|aa?khri)$/.test(front!) ? choices - i : i + 1);
   for (const match of text.matchAll(/(?:\b(?:option|choice|number|no\.?|item|dish|line)\s*#?\s*|#)([1-9]\d?)\b(?!\s*(?:min|rupees|rs))/g)) found.add(Number(match[1]));
   // "Dish one and dish two". "The number one dish" is another thing.

@@ -17,10 +17,13 @@ export type Choice = Match & { items?: Match[] };
 export type Pending = { kind: 'approve' | 'extra'; quote: Result<'preview_order'>; challenge?: string }
   | { kind: 'lift'; labels: string[] }
   | { kind: 'save'; labels: string[] }
-  /** The order would have cost too much. `line` is the one that was to change. */
-  | { kind: 'cheaper'; quantity: number; line?: string } | { kind: 'cancel'; order: string }
-  /** Genie waits for the name of a dish: to add it, or to put it in the place of a line on the bill. `among` has the ones it has just named, in that order. */
-  | { kind: 'clarify'; replace: boolean; quantity?: number; line?: string; among?: string[] }
+  /** The order would have cost too much. `line` is the one that was to change. With `anyway` only a price from this chat is in the way, and a yes does all of these after all. */
+  | { kind: 'cheaper'; quantity: number; line?: string; anyway?: Step[] } | { kind: 'cancel'; order: string }
+  /**
+   * Genie waits for the name of a dish: to add it, or to put it in the place of a line on the bill. `among` has the ones it has just named, in
+   * that order, and `of` every one that it could be. Without either of them it could be any dish on the table.
+   */
+  | { kind: 'clarify'; replace: boolean; quantity?: number; line?: string; among?: string[]; of?: string[] }
   /** Genie has asked which of several orders to cancel. Every order is a button with exactly this label. */
   | { kind: 'which'; orders: { id: string; label: string }[] }
   /**
@@ -39,6 +42,8 @@ export type Pending = { kind: 'approve' | 'extra'; quote: Result<'preview_order'
 export type Offer = { kind: 'widen'; price?: number; minutes?: number } | { kind: 'instead'; dish: string }
   /** Another kitchen's dish needs an empty order first. */
   | { kind: 'add' | 'switch'; dish: string; quantity?: number };
+/** One change to the order: a dish that goes on it, maybe in the place of a line, or another number of portions of a line. */
+export type Step = { dish?: Choice; quantity?: number; line?: string; across?: boolean };
 export type Option = {
   label: string; search: SearchInput; parts?: Requirement[];
   /** Allergens that they can have again when they pick this one. Only ever the ones they named in this chat. */
@@ -62,8 +67,8 @@ export type State = {
   kitchen?: string;
   /** The table shows what goes with this dish: other dishes of its kitchen. */
   beside?: { name: string; kinds: string[]; order?: true };
-  /** What the last message was, as far as the screens show something else for it. */
-  turned?: 'fresh' | 'more' | 'orders';
+  /** What the last message was, as far as the screens show something else for it. It `stays` when nothing was done, so the same dishes stay in front of them. */
+  turned?: 'fresh' | 'more' | 'orders' | 'stays';
   /** Their last question and what it was about, until the next message. "Really?" asks it again. */
   asked?: { question: Inquiry; text: string; open?: string; focus?: string };
   /** Words of the last search that no menu had an answer for. They have heard so, and the next search does without them. */

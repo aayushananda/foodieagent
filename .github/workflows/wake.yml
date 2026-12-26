@@ -1,0 +1,26 @@
+# The free server sleeps at night. This wakes it before the day starts, and from 8 am it keeps itself awake (src/awake.ts).
+name: Wake the site
+on:
+  schedule:
+    # 7:45, 8:00 and 8:15 in the morning in India. GitHub's clock is UTC.
+    - cron: '15,30,45 2 * * *'
+  workflow_dispatch:
+permissions: {}
+concurrency: wake
+jobs:
+  wake:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Open the site until it answers, for up to 3 minutes
+        run: |
+          end=$((SECONDS + 180))
+          while [ "$SECONDS" -lt "$end" ]; do
+            if curl --fail --silent --output /dev/null --max-time 30 https://twiggy-tn1p.onrender.com/healthz; then
+              echo "The site is awake after $SECONDS seconds."
+              exit 0
+            fi
+            sleep 5
+          done
+          echo "The site didn't answer for 3 minutes."
+          exit 1

@@ -4,7 +4,7 @@ import { groqAttempt, groqUsage } from './metrics.ts';
 import { blocked, limitsFor, models, reserve } from './allowance.ts';
 import { Problem } from '../errors.ts';
 
-export type Action = 'find' | 'look' | 'change' | 'talk' | 'ask';
+export type Action = 'find' | 'look' | 'change' | 'talk' | 'ask' | 'answer';
 export type Proposal = { name: string; args: Record<string, unknown> };
 export type ModelRequest = {
   /** The same for every message. */

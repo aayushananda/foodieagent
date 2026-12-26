@@ -110,14 +110,17 @@ test('a fresh affirmative cannot place a quote at the exact expiry boundary', as
   assert.deepEqual(await h.effects(), { orders: 0, edits: 1, quotes: 2 });
 });
 
-test('the model never sees a line, an operation or any other handle, and its tools are the same each time', async t => {
+test('the model never sees a line, an operation or any other handle, and only an answer to Genie has a tool more', async t => {
   const { testProvider } = await import('../scripts/test-provider.ts');
   const starts = new Set<string>();
   let asked = 0;
   const h = await harness({ synthetic: true, provider: { ...testProvider, async propose(req, owner) {
     asked++;
     assert.doesNotMatch(JSON.stringify(req), /cart_id|line_id|operation_id|expected_revision|confirmation_id|restaurant_id|dish_id/);
-    starts.add(JSON.stringify([req.system, req.functions]));
+    // The tool for an answer goes along when Genie has asked something. It comes last, so everything before it stays the same.
+    const { wants } = JSON.parse(req.intent);
+    assert.equal(req.functions.length, wants ? 6 : 5);
+    starts.add(JSON.stringify([req.system, req.functions.slice(0, 5)]));
     return testProvider.propose(req, owner);
   } } });
   t.after(h.cleanup);

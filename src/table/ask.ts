@@ -86,7 +86,8 @@ function onTheTable(state: State, version: number, input: Question, cart: Cart, 
     kitchen: rows.find(({ r }) => r.id === kitchen)?.r.name ?? (kitchen && kitchen === state.filters?.restaurant_id ? state.kitchen : undefined),
     filters: searchArgs({ ...limits, avoid }, topic, kitchen ?? undefined), parts: topic.parts,
     choices: sets ? state.choices : screenDishIds.flatMap(dish => rows.filter(({ d }) => d.id === dish).map(row => facts(row, user, now, topic.quantity))),
-    ...(same && { pending: state.pending, nextOffset: state.nextOffset, rest: state.rest, beside: state.beside }),
+    // The question goes along with Genie's own words. Without them nobody could tell what a "yes" is to.
+    ...(same && { pending: state.pending, message: state.message, nextOffset: state.nextOffset, rest: state.rest, beside: state.beside }),
   };
   return next;
 }
@@ -261,7 +262,8 @@ export class Table {
       const changed = now.cart.id !== before.cart_id || now.cart.revision !== before.revision;
       const kitchen = state.filters?.restaurant_id ?? null;
       // A question leaves the dishes as they are. Only a search, a fresh start or another kitchen brings new ones.
-      const found = searched || turned === 'fresh' || (kitchen !== null && kitchen !== input.kitchen);
+      // When nothing was done, the same dishes stay as well, even if Genie had to look for the one they asked for.
+      const found = turned !== 'stays' && (searched || turned === 'fresh') || (kitchen !== null && kitchen !== input.kitchen);
       const failure = changed ? null : turn.failure ?? null;
       // Without them nothing was understood, so only a new allergy counts from what they said.
       const asked = failure && !found ? input : { ...fromState(state), kitchen };
@@ -269,14 +271,16 @@ export class Table {
       // "Add it, and show me sweets": what they asked for last is what they want to see.
       const last = (...tools: ToolName[]) => steps.findLastIndex(step => step.ok && !step.lookup && tools.includes(step.tool));
       const lead = did('place_order') ? 'tracking' as const
-        : searched && last('search_restaurants') > last('add_to_cart', 'preview_order') && last('add_to_cart') >= 0 ? 'results' as const
+        : searched && turned !== 'stays' && last('search_restaurants') > last('add_to_cart', 'preview_order') && last('add_to_cart') >= 0 ? 'results' as const
         : changed || did('preview_order') || steps.some(step => step.tool === 'place_order') ? 'bill' as const
         : found ? 'results' as const
         : turned === 'orders' && live.length ? 'tracking' as const : null;
       const named = live.filter(order => order.lines.every(line => words.includes(line.dish.name)));
       // What Genie asks can be answered with a button.
       const asks = pending?.kind === 'either' ? pending.options.map(option => option.label) : pending?.kind === 'which' ? pending.orders.map(order => order.label)
-        : pending?.kind === 'change' ? pending.among?.map(({ label }) => label) ?? [] : [];
+        : pending?.kind === 'change' ? pending.among?.map(({ label }) => label) ?? []
+        // A price from this chat can make way, and the cap in My limits can't.
+        : pending?.kind === 'cheaper' ? [...(pending.anyway ? [pending.anyway.length ? 'Add anyway' : 'Keep it anyway'] : []), 'Show cheaper ones'] : [];
       const order = pending?.kind === 'cancel' ? pending.order
         : (now.orders.find(order => !known.includes(order.id)) ?? (named.length === 1 ? named[0] : live[0]))?.id;
       return {

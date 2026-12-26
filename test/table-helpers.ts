@@ -63,11 +63,15 @@ export async function open(t: TestContext, options: Parameters<typeof harness>[0
 /** A conversation on the page, with the limits and the dishes that it shows after every answer. `cap` is a budget set by hand. */
 export async function talk(t: TestContext, options: Parameters<typeof open>[1] = {}, cap: number | null = null) {
   const h = await open(t, { ...options, profile: { city: 'Pune', ...options.profile } });
+  return { ...h, ...follow(h.app, cap) };
+}
+/** Every message goes along with the limits and the dishes that the page shows after the answer before it. */
+export function follow(app: ReturnType<typeof page>, cap: number | null = null) {
   let now: Pick<Answer, 'limits' | 'topic' | 'kitchen'> & { dishes: TableDish[] } = { limits: { ...nothing, price: cap }, topic: {}, kitchen: null, dishes: [] };
   // The server sends a kitchen's whole menu, and the page shows what they asked for.
   const seen = ({ table, limits, topic }: Answer) => table && foundFrom({ mine: NONE }, table, { limits: limitsFrom(limits), topic, kitchen: table.kitchen }).dishes.slice(0, 6);
-  return { ...h, now: () => now, async say(text: string) {
-    const { answer } = await h.app.ask(text, { limits: now.limits, topic: now.topic, kitchen: now.kitchen, screenDishIds: now.dishes.map(d => d.id) });
+  return { now: () => now, async say(text: string) {
+    const { answer } = await app.ask(text, { limits: now.limits, topic: now.topic, kitchen: now.kitchen, screenDishIds: now.dishes.map(d => d.id) });
     now = { limits: answer.limits, topic: answer.topic, kitchen: answer.kitchen, dishes: seen(answer) ?? now.dishes };
     return { ...answer, bill: answer.cart.lines.map(line => `${line.quantity} ${line.dish.name}`) };
   } };

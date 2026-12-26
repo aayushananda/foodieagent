@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { certainly } from '../src/genie/exact.ts';
 import { serverConfig } from '../src/genie/config.ts';
-import { tools } from '../src/genie/plan.ts';
+import { replyTool, tools } from '../src/genie/plan.ts';
 import { mostTokens, turnAllowance } from '../src/genie/planner.ts';
 import { disabled, groqPayload, type ModelRequest, type Proposal, type Provider } from '../src/genie/provider.ts';
 import { Problem } from '../src/errors.ts';
@@ -81,9 +81,10 @@ test('the model is the normal way, and it reads what the customer sees, without 
   assert.deepEqual(latest.kept, { without: ['soy'] });
   for (const req of requests) {
     for (const marker of [token, owner, 'private-location-marker', 'confirmation_id', 'line_id', 'cart_id', 'dish_id']) assert.ok(!JSON.stringify(req).includes(marker), marker);
-    // The provider keeps the part that never changes in its cache.
+    // The provider keeps the part that never changes in its cache. When Genie has asked something, the tool for an answer comes after it.
     assert.equal(req.system, request.system);
-    assert.equal(req.functions, tools);
+    const { wants } = JSON.parse(req.intent);
+    assert.deepEqual(req.functions, wants ? [...tools, replyTool] : tools);
     assert.ok(req.inputTokens! <= mostTokens);
     const body = groqPayload(req);
     assert.deepEqual([body.tool_choice, body.parallel_tool_calls, body.reasoning_effort, body.max_completion_tokens], ['required', false, 'medium', 2400]);

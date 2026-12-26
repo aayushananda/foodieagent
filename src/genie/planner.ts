@@ -5,7 +5,7 @@ import { listedAllergens } from '../policy.ts';
 import type { Principal } from '../profile.ts';
 import { present } from '../wants.ts';
 import { short } from '../why.ts';
-import { inShort, planOf, tools, type Plan } from './plan.ts';
+import { inShort, planOf, replyTool, tools, type Plan, type Reply } from './plan.ts';
 import { groqPayload, type ModelRequest, type Provider } from './provider.ts';
 import type { Choice, Kept, Requirement, Result } from './store.ts';
 
@@ -98,8 +98,8 @@ export type Facts = {
   kitchen?: string;
   /** The place of the dish whose page is open, and of the dish they talked about last. */
   open?: number; focus?: number;
-  /** A question that Genie has asked and nobody has answered yet. */
-  waiting?: string; dialogue?: [string, string][];
+  /** A question that Genie has asked and nobody has answered yet. `wants` has every answer that it can have. */
+  waiting?: string; wants?: string; dialogue?: [string, string][];
   /** They write in Hinglish, so the words for "unknown" and "cant" have to be Hinglish as well. */
   hi?: boolean;
 };
@@ -111,7 +111,12 @@ const portions = (lines: { quantity: number; dish_name: string }[]) => lines.map
 
 /** The most that one message may cost, including the part that is always the same. The provider writes the tools down shorter than they are counted here. */
 export const mostTokens = 4500;
-const fixedTokens = countTokens(system) + countTokens(JSON.stringify(groqPayload({ system: '', functions: tools, intent: '' })));
+const tokensOf = (functions: ModelRequest['functions']) => countTokens(system) + countTokens(JSON.stringify(groqPayload({ system: '', functions, intent: '' })));
+/** The last tool is only there for an answer. It comes last, so that everything before it stays the same. */
+const withReply = [...tools, replyTool];
+const [fixedTokens, replyTokens] = [tokensOf(tools), tokensOf(withReply)];
+/** A question stands at the end of what Genie says. */
+const ending = (says: string) => (says.length > 200 ? '…' + says.slice(-200) : says);
 export function makeRequest(f: Facts, error?: string): ModelRequest {
   const { exclude_allergens = [], ...asked } = f.search;
   const kept = present({ without: exclude_allergens.map(label => label.replaceAll('_', ' ')), always: f.kept?.jain_only ? 'jain' : f.kept?.veg_only ? 'veg' : f.kept?.eggs ? 'egg' : undefined,
@@ -125,10 +130,10 @@ export function makeRequest(f: Facts, error?: string): ModelRequest {
       table: named('S', f.choices, d => `${d.items ? portions(d.items) : short(d.dish_name)}, ${d.restaurant_name}, ₹${d.total_inr}, ${d.eta_minutes} min, ${about(d)}, rated ${d.dish_rating}`), open: f.open && 'S' + f.open, talkedAbout: f.focus && 'S' + f.focus,
       bill: named('B', f.cart.lines, line => `${portions([line])}, ₹${line.price_inr} each, ${about(line)}`), orders: named('R', f.orders, order => `${portions(order.lines)}, ${order.status.toLowerCase().replaceAll('_', ' ')}`),
       talk: turns ? talk.slice(-turns).map(([you, genie]) => [you.slice(0, width), genie.slice(0, width)]) : undefined,
-      asked: f.waiting?.slice(0, 200), language: f.hi ? 'Hinglish' : 'English', message: redact(f.text, f.user), error,
+      asked: f.waiting && ending(f.waiting), wants: f.wants, language: f.hi ? 'Hinglish' : 'English', message: redact(f.text, f.user), error,
     }));
-    const request: ModelRequest = { system, functions: tools, intent };
-    request.inputTokens = fixedTokens + countTokens(intent);
+    const request: ModelRequest = { system, functions: f.wants ? withReply : tools, intent };
+    request.inputTokens = (f.wants ? replyTokens : fixedTokens) + countTokens(intent);
     if (request.inputTokens <= mostTokens) return request;
   }
   throw new Problem('CONTEXT_LIMIT', 'Please say it in fewer words.');
@@ -152,7 +157,7 @@ export function turnAllowance(provider: Provider) {
 }
 
 /** Asks the model once. Whatever it sends is checked before anybody acts on it. */
-export async function decide(provider: Provider, facts: Facts, claim: () => void, error?: string): Promise<Plan> {
+export async function decide(provider: Provider, facts: Facts, claim: () => void, error?: string): Promise<Plan | Reply> {
   const request = makeRequest(facts, error);
   claim();
   request.claimRetry = claim;
@@ -165,6 +170,6 @@ export async function decide(provider: Provider, facts: Facts, claim: () => void
         timer = setTimeout(() => reject(new Problem('PROVIDER_UNAVAILABLE', 'Timed out.')), provider.timeoutMs ?? 8000);
       }),
     ]);
-    return planOf(answer);
+    return planOf(answer, !!facts.wants);
   } finally { clearTimeout(timer); }
 }

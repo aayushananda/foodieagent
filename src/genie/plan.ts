@@ -38,10 +38,12 @@ const wishes = { with: words, any: words, without: words, limits, sort: z.string
 const find = z.strictObject({ ...wishes, beside: word.optional(), count, together: z.array(z.strictObject({ dish: word, count })).max(6).optional(), always: words, more: z.boolean().optional(), new: z.boolean().optional(), cant: ending, rest });
 const look = z.strictObject({ at: z.array(word).max(8).optional(), about: z.array(z.string().trim().max(24)).max(8).optional(), ...wishes, count, unknown: ending, cant: ending, rest });
 const actions = ['add', 'set', 'more', 'less', 'remove', 'swap', 'empty', 'review', 'order', 'cancel', 'allow'] as const;
-const change = z.strictObject({ do: z.enum(actions), dish: word.optional(), line: word.optional(), order: word.optional(), count, what: words, cant: ending, rest });
+const change = z.strictObject({ do: z.enum(actions), dish: word.optional(), line: word.optional(), order: word.optional(), count, what: words, any_price: z.boolean().optional(), cant: ending, rest });
 const talks = ['hello', 'help', 'thanks', 'no', 'other'] as const;
 const talk = z.strictObject({ about: z.enum([...talks, ...topicNames]), unknown: ending, cant: ending, rest });
 const ask = z.strictObject({ one: find, two: find });
+const replies = ['yes', 'no', 'dish', 'count'] as const;
+const reply = z.strictObject({ is: z.enum(replies), dish: word.optional(), count, rest });
 export type FindArgs = z.infer<typeof find>;
 export type LookArgs = z.infer<typeof look>;
 export type ChangeArgs = z.infer<typeof change>;
@@ -72,7 +74,7 @@ export const tools: ModelRequest['functions'] = [
   }) },
   { name: 'change', description: 'Do something to the order, now.', parameters: object({
     do: { type: 'string', enum: [...actions] }, dish: said(text, 'S label to add or swap in, or several: "S2,S5"'), line: said(text, 'B label to set, remove or swap out, or several: "B1,B3"'), order: said(text, 'R label to cancel'),
-    count: whole, what: said(list, 'for allow: what they can have again'), cant: text, rest: text,
+    count: whole, what: said(list, 'for allow: what they can have again'), any_price: said({ type: 'boolean' }, 'they say that their price or budget no longer counts'), cant: text, rest: text,
   }, ['do']) },
   { name: 'talk', description: 'Hello, help, thanks, no, a question about Twiggy itself, or nothing to do with food.', parameters: object({
     about: said({ type: 'string', enum: [...talks, ...topicNames] }, 'later: for another day or time. note: a wish for the kitchen. contact: call or talk to somebody. both: two kitchens in one order. again: repeat an old order. until: how long they can cancel. least: smallest order. size: how much is in a portion. areas: which cities'),
@@ -80,6 +82,10 @@ export const tools: ModelRequest['functions'] = [
   }, ['about']) },
   { name: 'ask', description: 'The message can mean two things. Give both as searches with the fields of find.', parameters: object({ one: { type: 'object' }, two: { type: 'object' } }, ['one', 'two']) },
 ];
+/** Goes along only when Genie has just asked something. The model says whether their message answers that, and code checks it once more. */
+export const replyTool: ModelRequest['functions'][number] = { name: 'answer', description: 'Their message answers what Genie has "asked". "wants" says what that can be. yes: any clear yes, such as "looks good, order it", "go for it" or "haan bhai, mangwa do". ' +
+  'With an if, a but, a change, a doubt, a question or a "wait" in it, it is no yes, so use change, look or talk. dish: they pick one of the dishes that "wants" has, by name, price, place, or as "the cheapest one" or "the combo". That is never a new search.',
+parameters: object({ is: { type: 'string', enum: [...replies] }, dish: said(text, 'its S or B label'), count: said(whole, 'portions, only when they say how many'), rest: said(text, later) }, ['is']) };
 
 function wrong(): never { throw new Problem('INVALID_ARGUMENTS', 'Use only the fields of this tool.'); }
 const names = Object.keys(numbers).join('|');
@@ -161,10 +167,12 @@ export type Find = {
 /** What a plan can't do itself: something that no menu says, something that Twiggy can't do, and the next thing they ask for. */
 type Aside = { unknown?: string; cant?: string; rest?: string };
 export type Look = { do: 'look'; at: string[]; about: About[]; test: SearchInput | null; sort: Sort | null; open_at?: string; count?: number } & Aside;
-export type Change = { do: 'change'; what: (typeof actions)[number]; dish?: string; line?: string; order?: string; count?: number; words: string[] } & Aside;
+export type Change = { do: 'change'; what: (typeof actions)[number]; dish?: string; line?: string; order?: string; count?: number; words: string[]; /** The price that they typed no longer counts. */ free?: boolean } & Aside;
 export type Talk = { do: 'talk'; about: (typeof talks)[number] | Topic } & Aside;
 export type Ask = { do: 'ask'; options: [Find, Find] };
 export type Plan = Find | Look | Change | Talk | Ask;
+/** What they say to Genie's last question. */
+export type Reply = { do: 'answer'; is: (typeof replies)[number]; dish?: string; count?: number; rest?: string };
 
 const aside = ({ unknown, cant, rest }: Aside): Aside => ({ ...(unknown && { unknown }), ...(cant && { cant }), ...(rest && { rest }) });
 function finding(args: FindArgs): Find {
@@ -181,8 +189,10 @@ function finding(args: FindArgs): Find {
   return { do: 'find', search, free, ...(parts?.length && { parts }), ...(always && { always }), ...(args.more && { more: true }), ...(args.new && { fresh: true }), ...(args.beside && { beside: args.beside }), ...aside(args) };
 }
 
-/** Checks what the model has sent. Whatever doesn't belong to one of the five tools is refused as a whole. */
-export function planOf(raw: { name: string; args: unknown }): Plan {
+/** Checks what the model has sent. Whatever doesn't belong to one of the tools is refused as a whole. Without a question of Genie's there is nothing to `answer`. */
+export function planOf(raw: { name: string; args: unknown }): Plan;
+export function planOf(raw: { name: string; args: unknown }, asked: boolean): Plan | Reply;
+export function planOf(raw: { name: string; args: unknown }, asked = false): Plan | Reply {
   const { name, args: given } = tidy(raw as { name: string; args: Record<string, unknown> });
   const check = <T>(schema: z.ZodType<T>): T => {
     const checked = schema.safeParse(given);
@@ -206,14 +216,15 @@ export function planOf(raw: { name: string; args: unknown }): Plan {
       return { do: 'look', at: args.at ?? [], about, test: Object.keys(test).length ? test : null, sort: sortOf({ sort_by, sort_order }), ...(open_at && { open_at }), ...(args.count && { count: args.count }), ...aside(args) };
     }
     case 'change': {
-      const { do: what, what: words = [], ...more } = check(change);
-      return { do: 'change', what, words, ...more };
+      const { do: what, what: words = [], any_price: free, ...more } = check(change);
+      return { do: 'change', what, words, ...more, ...(free && { free }) };
     }
     case 'talk': return { do: 'talk', ...check(talk) };
     case 'ask': {
       const { one, two } = check(ask);
       return { do: 'ask', options: [finding(one), finding(two)] };
     }
+    case 'answer': if (asked) return { do: 'answer', ...check(reply) };
     default: throw new Problem('UNKNOWN_ACTION', 'Unknown action.');
   }
 }

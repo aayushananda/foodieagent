@@ -8,9 +8,11 @@ import settings from '../src/genie/settings.json' with { type: 'json' };
 export async function patiently<T>(ask: () => Promise<T>, pause: number, waited: (ms: number) => void): Promise<T> {
   for (let tries = 0; ; tries++) {
     try { return await ask(); } catch (error) {
-      if (!(error instanceof Problem && error.code === 'GENIE_BUSY') || tries >= 50) throw error;
+      // Two checks at the same time write into the same ledger, and one of them has to wait for a moment.
+      const locked = (error as { code?: string }).code === 'EEXIST';
+      if (!(locked || (error instanceof Problem && error.code === 'GENIE_BUSY')) || tries >= 50) throw error;
       const from = performance.now();
-      await delay(pause);
+      await delay(locked ? 20 + Math.random() * 60 : pause);
       waited(performance.now() - from);
     }
   }

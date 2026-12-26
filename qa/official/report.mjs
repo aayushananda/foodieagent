@@ -1,16 +1,12 @@
 // Fills the tables of the report from the stored results, with every run side by side. The text around them is written by hand.
 //   node qa/official/report.mjs
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
+import { at, many, seconds, sum, table } from './numbers.mjs';
 
 const report = 'docs/evaluation/2026-12-26-official-tasks.md';
 const read = file => JSON.parse(readFileSync(file, 'utf8'));
 const ids = Array.from({ length: 40 }, (_, i) => i + 1);
-const sum = (list, of) => list.reduce((total, x) => total + of(x), 0);
-const seconds = ms => (ms / 1000).toFixed(1);
 const clock = at => new Date(at).toLocaleTimeString('en-IN', { timeZone: 'Asia/Kolkata', hour: '2-digit', minute: '2-digit', hour12: false });
-const many = n => Math.round(n).toLocaleString('en-US');
-/** The value that this share of all values doesn't exceed. */
-const at = (list, share) => [...list].sort((a, b) => a - b)[Math.ceil(share * list.length) - 1];
 
 const runs = ['run1', 'run2'].flatMap(name => {
   const folder = `.local/official/${name}`;
@@ -23,7 +19,6 @@ const runs = ['run1', 'run2'].flatMap(name => {
   }));
   return [{ name, title: `Run ${name.at(-1)}`, ...read(`${folder}/run.json`), tasks, list: [...tasks.values()] }];
 });
-const table = (head, rows) => [head, head.map(() => '---'), ...rows].map(row => `| ${row.join(' | ')} |`).join('\n');
 const every = of => runs.map(run => of(run));
 const counted = run => run.list.every(t => t.tokens);
 const tokens = (run, of) => (counted(run) ? of(run.list.map(t => t.tokens)) : 'not measured yet');

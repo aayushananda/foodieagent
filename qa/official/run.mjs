@@ -12,9 +12,9 @@ import { judge } from './judge.mjs';
 import { commitOf, evaluatorReachesGenie, person } from './site.mjs';
 import { open } from './page.mjs';
 
-const { values: { site, run, only, limit } } = parseArgs({ options: {
+const { values: { site, run, only, limit, busy } } = parseArgs({ options: {
   site: { type: 'string', default: 'https://twiggy-tn1p.onrender.com' }, run: { type: 'string' }, only: { type: 'string' },
-  limit: { type: 'string', default: '300' },
+  limit: { type: 'string', default: '300' }, busy: { type: 'string', default: '40' },
 } });
 if (!/^[a-z0-9-]+$/.test(run ?? '')) throw new Error('Name the run, such as --run run1.');
 const pack = readPack();
@@ -26,10 +26,10 @@ const file = name => `${folder}/${name}.json`;
 const save = (name, data, flag = 'wx') => writeFileSync(file(name), JSON.stringify(data, null, 1) + '\n', { flag });
 const said = ms => (ms === null ? 'no answer' : (ms / 1000).toFixed(1) + ' s');
 
-/** When each request to the model was made. The site allows 60 a minute, and this stays far below. */
+/** When each request to the model was made. The site allows 60 a minute, and this stays far below. A free key needs --busy 0. */
 const asked = [];
 async function room() {
-  while (asked.filter(at => at > Date.now() - 60_000).length > 40) await sleep(1000);
+  while (asked.filter(at => at > Date.now() - 60_000).length > Number(busy)) await sleep(1000);
 }
 
 async function play(id) {

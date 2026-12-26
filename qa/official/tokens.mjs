@@ -8,13 +8,11 @@ import { readPack } from './menu.mjs';
 import { taskOf } from './tasks.mjs';
 import { person } from './site.mjs';
 import { open } from './page.mjs';
+import { costOf, sum as total } from './numbers.mjs';
 
 const { values: { run, log, site, only } } = parseArgs({ options: {
   run: { type: 'string' }, log: { type: 'string' }, site: { type: 'string', default: 'http://127.0.0.1:3151' }, only: { type: 'string' },
 } });
-/** Groq's price for openai/gpt-oss-120b on 26 December 2026, in dollars for a million tokens. */
-export const price = { input: 0.33, cached: 0.17, output: 0.71 };
-export const costOf = t => ((t.input - t.cached) * price.input + t.cached * price.cached + t.output * price.output) / 1e6;
 
 const pack = readPack();
 const folder = `.local/official/${run}-tokens`;
@@ -41,9 +39,9 @@ for (const id of only ? only.split(',').map(Number) : pack.tasks.map(t => t.id))
   }
   page.close();
   await who.leave();
-  const sum = key => turns.reduce((total, t) => total + t[key], 0);
-  const total = { requests: sum('requests'), input: sum('input'), cached: sum('cached'), output: sum('output') };
-  writeFileSync(to, JSON.stringify({ id, turns, ...total, usd: costOf(total) }, null, 1) + '\n', { flag: 'wx' });
-  console.log(`${String(id).padStart(2)}  ${total.requests} requests, ${total.input} tokens in (${total.cached} cached), ${total.output} out, $${costOf(total).toFixed(5)}`);
+  const sum = key => total(turns, t => t[key]);
+  const used = { requests: sum('requests'), input: sum('input'), cached: sum('cached'), output: sum('output') };
+  writeFileSync(to, JSON.stringify({ id, turns, ...used, usd: costOf(used) }, null, 1) + '\n', { flag: 'wx' });
+  console.log(`${String(id).padStart(2)}  ${used.requests} requests, ${used.input} tokens in (${used.cached} cached), ${used.output} out, $${costOf(used).toFixed(5)}`);
 }
 process.exit(0);

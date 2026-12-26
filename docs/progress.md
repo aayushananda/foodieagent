@@ -17,7 +17,7 @@ Aayush confirmed personal unlock before the empty workspace was initialized at 1
 
 - Organizer v1 ZIP SHA-256 is `c05d33d4d9099778d618b759b38c6c995690047e83b50cb12ba56ad35ce5c68f`. The [importer](../src/seed.ts) pins the two JSON checksums. Redistribution rights remain unverified. The ZIP, raw pack, evaluation answers and local state stay out of Git.
 - README spice range 1–5 conflicts with 430 zeroes. Preserve 0–5. Catalog allergen labels use singular `peanut`. Normalize aliases and require evidence for unsupported categories. A sample restaurant reference conflicts with the catalog. Resolve actual IDs and ask when a name cannot be matched. Keep a hard profile cap even for high-value requests. No automatic budget override.
-- The organizer supplied no travel speed, city-only user coordinates, fee formula, confirmation duration or simulator timing. The [architecture](../ARCHITECTURE.md) documents the reversible choices and integration limits.
+- The organizer supplied no travel speed, city-only user coordinates, fee formula, confirmation duration or simulator timing. The [architecture](architecture-details.md) documents the reversible choices and integration limits.
 - There is no authorized remote deployment or public GitHub repository. No money spent. Independent QA and real-model evaluation remain outstanding. Before exposing the service publicly, configure authorized HTTPS origins, network access controls, service quotas, login throttling, a dedicated database role and retention of test sessions and quotes.
 
 ## Reproduce

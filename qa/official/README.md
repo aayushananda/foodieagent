@@ -75,4 +75,6 @@ node qa/official/tokens.mjs --run my-run --log .local/official/my-turns.jsonl
 
 `node qa/official/report.mjs` fills the tables of [the report](../../docs/evaluation/2026-12-26-official-tasks.md) from the results of `run1` and `run2`. `node qa/official/leaks.mjs` looks for private words, keys and names in everything that a branch changes.
 
-Three more scripts are next to this folder. [rules.mjs](../rules.mjs) tries to break the rules of the server directly at `/mcp`. [examples.mjs](../examples.mjs) asks Genie the six things from the README in every city, and holds the answers against the menu. [pictures.mjs](../pictures.mjs) takes the pictures of the README from the live site.
+[evaluate.mjs](../evaluate.mjs) does all of this in one command: it starts a copy of the app, runs the tasks, and counts tokens and cost in the same run.
+
+More scripts are next to this folder. [contract.mjs](../contract.mjs) holds the token, the eight tools, the search filters, closed kitchens and the confirmation against the brief. [lifecycle.mjs](../lifecycle.mjs) does the slow parts: a confirmation after five minutes, and an order until it is delivered. [inspector.mjs](../inspector.mjs) orders one meal with MCP Inspector and takes its picture. None of these three needs a model. [rules.mjs](../rules.mjs) tries to break the rules of the server directly at `/mcp`. [examples.mjs](../examples.mjs) asks Genie the six things from the README in every city, and holds the answers against the menu. [pictures.mjs](../pictures.mjs) takes the pictures of the README from the live site.

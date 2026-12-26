@@ -4,7 +4,7 @@ Type what you want to eat. The assistant, Genie, finds dishes that fit you, and 
 
 **Try it: [twiggy-tn1p.onrender.com](https://twiggy-tn1p.onrender.com)**
 
-If nobody has used it for a while, the server has to wake up first. That took 18 seconds in a test.
+Between midnight and 8 am in India, the server may be asleep. Then the first try can end in an error page, and about 20 seconds later it works.
 
 ![The opening page. A line to type in, a green Ask Genie button, and an open tiffin box with paneer curry.](docs/images/hero.jpg)
 
@@ -55,13 +55,13 @@ Genie asks you to open an account first. The name, the email and the address can
 | **Order the first one without asking me** | The dish goes on the bill. Genie asks for your yes anyway. |
 | **Haan, order kar do**<br>Yes, order it | The order is placed, and you can follow it. |
 
-These six worked in all six cities on 26 December 2026 ([the check](qa/examples.mjs)). Most kitchens are open from 10 am to 11 pm in India. After that, only a few in Mumbai, Hyderabad and Chennai are open, until 2 am.
+These six worked in all six cities on 26 December 2026 ([the check](qa/examples.mjs)). Most kitchens are open from 10 am to 11 pm in India. After that, only a few in Mumbai, Hyderabad and Chennai are open, until 2 am. **From 2 am to 10 am every kitchen is closed**. Nobody can order then, not even over `/mcp`.
 
 ## Connect your own assistant
 
 Any assistant that can use MCP can order here, with the same eight tools as Genie. The address is `https://twiggy-tn1p.onrender.com/mcp`, and every request needs a token.
 
-Paste this into a terminal. It gets a token for a new person and finds three spicy dishes under ₹300:
+Paste this into a terminal. It gets a token for a new person and finds three spicy dishes under ₹300. Between 11 pm and 10 am in India it finds none, because the kitchens in Bengaluru are closed then:
 
 ```sh
 TOKEN=$(curl -s https://twiggy-tn1p.onrender.com/api/eval/token \
@@ -86,6 +86,18 @@ Without the last line you see the whole answer. To add Twiggy to Claude Code, us
 claude mcp add --transport http twiggy https://twiggy-tn1p.onrender.com/mcp \
   --header "Authorization: Bearer $TOKEN"
 ```
+
+To click through an order yourself, use MCP Inspector, again with the same token:
+
+```sh
+npx -y @modelcontextprotocol/inspector@2.21.0 --web --transport http \
+  --server-url https://twiggy-tn1p.onrender.com/mcp \
+  --header "Authorization: Bearer $TOKEN"
+```
+
+It opens in your browser. Turn on the switch of the server and go to “Tools”. Then run `search_restaurants`, `add_to_cart` with a `dish_id` from the answer, `preview_order`, and `place_order` with the `confirmation_id`. This is such an order on the live site:
+
+![MCP Inspector with the eight tools of Twiggy. The answer of place_order shows a paneer dish for ₹341 with the status PLACED.](docs/images/inspector.jpg)
 
 A token is valid for 24 hours. It is for `/mcp` only, because Genie talks to people who are signed in on the page. `diet` can be `veg`, `jain`, `eggetarian` or `nonveg`. The cities are Bengaluru, Mumbai, Delhi, Hyderabad, Chennai and Pune. You can leave out `budget`.
 
@@ -136,7 +148,33 @@ On 26 December 2026, the 40 tasks ran on the live site with the real model, each
 | Seconds per reply | Half within 0.8, and 95 of 100 within 1.9 |
 | Cost of the model | $0.024 for all 40 |
 
-The live site doesn't show the cost, so it was measured with the same version on another computer. The tasks were known while Twiggy was built, so they don't show how Genie does with new sentences. That number is further down. The [full report](docs/evaluation/2026-12-26-official-tasks.md) has every task, how it was judged, and the weak points.
+The live site doesn't show the cost, so it was measured with the same version on another computer. The tasks were known while Twiggy was built, and even the simple stand-in from the demo passes all 40. So they show that the whole chain works, and not how well Genie understands new sentences. That number is further down. The [full report](docs/evaluation/2026-12-26-official-tasks.md) has every task, how it was judged, and the weak points.
+
+**To run this evaluation yourself, one command is enough**, after the setup in “Run it yourself”:
+
+```sh
+GROQ_API_KEY=your-key node qa/evaluate.mjs
+```
+
+It starts Twiggy on your computer, brings all 40 tasks to Genie, and prints the tasks done right, the broken rules, the tool calls, the seconds and the cost. Without a key it uses the stand-in and takes about a minute. With a free key it waits a minute after each request to the model, because a free key doesn't allow more.
+
+## The brief, point by point
+
+| | What it asks for | Does it work? | Where to see it |
+|---|---|---|---|
+| M1 | Accounts with address, diet, allergies and budget | **Works** | On the page: sign up, then “My limits” and your initial at the top right |
+| M2 | Kitchens, search filters, bills, orders that move by themselves, closed kitchens | **Works** | [contract.mjs](qa/contract.mjs) holds 48 searches in six cities against the menu. [lifecycle.mjs](qa/lifecycle.mjs) followed an order to the door in 17 minutes |
+| M3 | MCP server with eight tools, a token for each person, and no order without a valid confirmation | **Works** | The Inspector picture above, and [contract.mjs](qa/contract.mjs). A confirmation that was used already gives back the same order, not an error |
+| M4 | Order in your own words, over several messages, with a question when it's unclear and a yes before the order | **Works**, but not for every sentence | The 40 tasks above. In a test with 100 new sentences, 78 were right on the first try |
+| M5 | Rules in code: allergies, diet, a second yes above ₹2,000, hidden instructions in the menu | **Works** | [rules.mjs](qa/rules.mjs): 16 attempts to break them, none got through |
+| M6 | A script that runs at least 25 tasks and reports the results | **Works** | `node qa/evaluate.mjs` runs all 40 |
+| G1 | Answers that stream, and the tool calls | **Partly** | The Ask Genie slip shows each tool as it runs. The answer then comes in one piece |
+| G2 | Remembers what you ordered before | **No** | Genie says that it can't repeat an order |
+| G3 | Follow the order live in the chat | **Partly** | The page of the order moves by itself. Genie's slip gets no message |
+| Bonus | Hinglish | **Works** | Try “Sabse sasta kya hai?” |
+| Bonus | Voice | **No** | |
+| Bonus | Order together with a shared link | **No** | |
+| Bonus | Ideas for the time of day or the weather | **No** | |
 
 ## Run it yourself
 
@@ -165,7 +203,6 @@ AI wrote all of the code. Codex built the server, the eight tools and the first 
 ## What it can't do yet
 
 - **It doesn't always understand a new sentence.** In the last test with 100 sentences that Genie had never seen, [78 were right](docs/evaluation/2026-12-26-groq.md) on the first try.
-- **A price that you type counts for the whole order.** After “under ₹200”, a second portion is refused if the total goes over that.
 - **It only knows what the menu says.** The menu doesn't say what has onion, how many calories a dish has, or what is light. Genie says so and doesn't guess.
 - **It doesn't know where you live.** Delivery times count from the middle of the city.
 - **It can't see whether your own assistant has asked you.** Over `/mcp`, the server wants a fresh confirmation for exactly this bill. Getting your yes is up to your assistant.

@@ -4,7 +4,7 @@ This was the README until 26 December 2026. The [new one](../README.md) is a sho
 
 Twiggy runs a local food-ordering simulation over the India AI Open organizer v1 catalog. One TypeScript service powers the web interface, the REST API and eight Streamable HTTP tools. The external MCP client and the offline Genie demo work without model credentials. All purchases and deliveries are simulated.
 
-See the [architecture](../ARCHITECTURE.md), the [audit of every answer](AUDIT.md), [tool schemas](schema.json), [SQL migrations](../migrations/), [implementation progress and evidence](progress.md) and the older [local engineering report](local-engineering.md).
+See the [architecture](../ARCHITECTURE.md), its [details](architecture-details.md), the [audit of every answer](AUDIT.md), [tool schemas](schema.json), [SQL migrations](../migrations/), [implementation progress and evidence](progress.md) and the older [local engineering report](local-engineering.md).
 
 ## Start from a fresh checkout
 
@@ -100,11 +100,11 @@ printf 'Authorization: Bearer %s\n' "$TOKEN" | curl -fsS http://127.0.0.1:3100/a
 unset TOKEN
 ```
 
-Supported cities are Bengaluru, Mumbai, Delhi, Hyderabad, Chennai and Pune. Supported diets are `veg`, `jain`, `eggetarian` and `nonveg`. Money at the boundary is INR with up to two decimals. An explicit budget is a hard cap, including zero. Only evaluator token creation accepts an omitted budget. Omission leaves the profile uncapped and preserves all per-order constraints. Null is invalid. Labels and opening times follow the [catalog rules](../ARCHITECTURE.md#catalog-and-policy).
+Supported cities are Bengaluru, Mumbai, Delhi, Hyderabad, Chennai and Pune. Supported diets are `veg`, `jain`, `eggetarian` and `nonveg`. Money at the boundary is INR with up to two decimals. An explicit budget is a hard cap, including zero. Only evaluator token creation accepts an omitted budget. Omission leaves the profile uncapped and preserves all per-order constraints. Null is invalid. Labels and opening times follow the [catalog rules](architecture-details.md#catalog-and-policy).
 
 ## Account API
 
-Direct API clients send JSON and a bearer after signup, login or token creation. The same-origin browser instead requests an HttpOnly cookie on signup or login and receives only a sign-in acknowledgement. See [Genie sessions](../ARCHITECTURE.md#genie-sessions-and-authority).
+Direct API clients send JSON and a bearer after signup, login or token creation. The same-origin browser instead requests an HttpOnly cookie on signup or login and receives only a sign-in acknowledgement. See [Genie sessions](architecture-details.md#genie-sessions-and-authority).
 
 | Method and path | Request and result |
 | --- | --- |

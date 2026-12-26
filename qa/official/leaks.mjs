@@ -13,8 +13,8 @@ const wording = new Set(readPack().tasks.flatMap(({ text }) => {
   const words = plain(text).split(' ');
   return words.length <= run ? (words.length > 2 ? [words.join(' ')] : []) : words.slice(run - 1).map((_, i) => words.slice(i, i + run).join(' '));
 }));
-// The customer's own correction. It is what anybody would say.
-wording.delete('make it two');
+// The customer's own correction, which is what anybody would say, and the example that stands on the opening page of the site.
+for (const free of ['make it two', 'something spicy under 300']) wording.delete(free);
 
 const me = [git('config', 'user.name'), git('config', 'user.email').split('@')[0], userInfo().username].map(plain).filter(name => name.length > 3);
 const shapes = {

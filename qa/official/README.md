@@ -63,3 +63,16 @@ node qa/official/run.mjs --run my-run
 ```
 
 A task that has a result is never run again, so every first result stays. A run stops before 300 requests to the model.
+
+Tokens need a copy of the app on this computer, with a key for Groq in the `.env` file of the given folder. Start it in one terminal, send the messages of the run again from another one, and stop it with Ctrl+C:
+
+```sh
+npm run db:start
+export GROQ_RPM=60 GROQ_RPD=750 GROQ_TPM=200000 GROQ_TPD=3000000
+GENIE_TURN_LOG=.local/official/my-turns.jsonl node qa/official/local.mjs groq .
+node qa/official/tokens.mjs --run my-run --log .local/official/my-turns.jsonl
+```
+
+`node qa/official/report.mjs` fills the tables of [the report](../../docs/evaluation/2026-12-26-official-tasks.md) from the results of `run1` and `run2`. `node qa/official/leaks.mjs` looks for private words, keys and names in everything that a branch changes.
+
+Two more scripts are next to this folder. [rules.mjs](../rules.mjs) tries to break the rules of the server directly at `/mcp`. [pictures.mjs](../pictures.mjs) takes the pictures of the README from the live site.

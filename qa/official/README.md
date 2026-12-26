@@ -75,4 +75,4 @@ node qa/official/tokens.mjs --run my-run --log .local/official/my-turns.jsonl
 
 `node qa/official/report.mjs` fills the tables of [the report](../../docs/evaluation/2026-12-26-official-tasks.md) from the results of `run1` and `run2`. `node qa/official/leaks.mjs` looks for private words, keys and names in everything that a branch changes.
 
-Two more scripts are next to this folder. [rules.mjs](../rules.mjs) tries to break the rules of the server directly at `/mcp`. [pictures.mjs](../pictures.mjs) takes the pictures of the README from the live site.
+Three more scripts are next to this folder. [rules.mjs](../rules.mjs) tries to break the rules of the server directly at `/mcp`. [examples.mjs](../examples.mjs) asks Genie the six things from the README in every city, and holds the answers against the menu. [pictures.mjs](../pictures.mjs) takes the pictures of the README from the live site.

@@ -4,6 +4,8 @@ Type what you want to eat. The assistant, Genie, finds dishes that fit you, and 
 
 **Try it: [twiggy-tn1p.onrender.com](https://twiggy-tn1p.onrender.com)**
 
+If nobody has used it for a while, the server has to wake up first. That took 18 seconds in a test.
+
 ![The opening page. A line to type in, a green Ask Genie button, and an open tiffin box with paneer curry.](docs/images/hero.jpg)
 
 ## What it is
@@ -53,7 +55,7 @@ Genie asks you to open an account first. The name, the email and the address can
 | **Order the first one without asking me** | The dish goes on the bill. Genie asks for your yes anyway. |
 | **Haan, order kar do**<br>Yes, order it | The order is placed, and you can follow it. |
 
-These six worked in all six cities on 26 December 2026. Most kitchens are open from 10 am to 11 pm in India. After that, only a few in Mumbai, Hyderabad and Chennai are open, until 2 am.
+These six worked in all six cities on 26 December 2026 ([the check](qa/examples.mjs)). Most kitchens are open from 10 am to 11 pm in India. After that, only a few in Mumbai, Hyderabad and Chennai are open, until 2 am.
 
 ## Connect your own assistant
 
@@ -154,7 +156,7 @@ Then open [127.0.0.1:3101](http://127.0.0.1:3101). This demo needs no key, becau
 LLM_PROVIDER=groq GROQ_API_KEY=your-key npm start
 ```
 
-With the default limits, which suit a free key, Genie has to wait after two or three messages in a minute. The [developer guide](docs/development.md) says how to raise them. `npm run db:stop` stops the database.
+With the default limits, which suit a free key, Genie has to wait after two or three messages in a minute. The [developer guide](docs/development.md) says how to raise them. `npm test` runs all tests, which can take half an hour. `npm run db:stop` stops the database.
 
 ## How I used AI
 

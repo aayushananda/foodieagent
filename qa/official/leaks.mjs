@@ -33,7 +33,7 @@ export function leaksIn(text) {
 }
 
 const files = [...new Set([
-  ...git('diff', '--name-only', process.argv[2] ?? 'origin/main').split('\n'), ...git('ls-files', '--others', '--exclude-standard').split('\n'),
+  ...git('diff', '--name-only', process.argv[2] ?? git('merge-base', 'origin/main', 'HEAD')).split('\n'), ...git('ls-files', '--others', '--exclude-standard').split('\n'),
 ])].filter(file => file && existsSync(file) && !/\.(?:jpg|gif|png)$/.test(file));
 // The check has to find a planted one of each kind first.
 const planted = [readPack().tasks[1].text, git('config', 'user.name'), 'gsk_' + 'a'.repeat(20), 'Bearer ' + 'b'.repeat(43), 'postgres://' + 'a:b@c', 'someone' + '@mail.com'];

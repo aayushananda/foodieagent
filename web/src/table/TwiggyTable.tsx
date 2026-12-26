@@ -13,7 +13,8 @@ import { SHEET_FIRST, useCovered } from './lib/useCovered.ts';
 import { EXAMPLES, useExample } from './lib/useExample.ts';
 import { useLast } from './lib/useLast.ts';
 import { useSlots, type Wanted } from './lib/useSlots.ts';
-import { heading, oneLine, pieces, shortName } from './lib/words.ts';
+import { clamp, heading, oneLine, pieces, shortName } from './lib/words.ts';
+import { AskSlip, ideasFor } from './parts/AskSlip.tsx';
 import { Beside } from './parts/Beside.tsx';
 import { BillPaper } from './parts/BillPaper.tsx';
 import { AccountCard, accountCardHeight, LimitsCard, limitsCardHeight } from './parts/Cards.tsx';
@@ -22,7 +23,7 @@ import { DishPage, longLines, nameLines, splitName } from './parts/DishPage.tsx'
 import { Header } from './parts/Header.tsx';
 import { InkFilters } from './parts/Ink.tsx';
 import { Opening } from './parts/Opening.tsx';
-import { Cities, GeniePanel, PaperNote } from './parts/Panels.tsx';
+import { Cities, PaperNote } from './parts/Panels.tsx';
 import { Results } from './parts/Results.tsx';
 import { newsOf, Tiffin, Tracking } from './parts/Tracking.tsx';
 import { useLimitsEdit } from './parts/useLimitsEdit.ts';
@@ -120,32 +121,37 @@ export function TwiggyTable({ app: live, back = true }: Props) {
   };
   // focus moves into a panel when it opens, and back to the button that opened it when it is closed
   useEffect(() => {
-    if (panel) box.current?.querySelector<HTMLElement>(`[data-panel="${panel}"]`)?.focus({ preventScroll: true });
-    else if (giveBack.current && opener.current instanceof HTMLElement) opener.current.focus({ preventScroll: true });
+    if (panel) {
+      const paper = box.current?.querySelector<HTMLElement>(`[data-panel="${panel}"]`);
+      // on a laptop the line is ready to write on; on a phone that would bring the keyboard up over the boxes
+      ((phone ? null : paper?.querySelector<HTMLElement>('[data-first]')) ?? paper)?.focus({ preventScroll: true });
+    } else if (giveBack.current && opener.current instanceof HTMLElement) opener.current.focus({ preventScroll: true });
     giveBack.current = false;
   }, [panel]);
-  const quiet = panel !== null && (panel !== 'genie' || phone);
-  const card = panel === 'limits' || panel === 'account' ? panel : null;
+  const quiet = panel !== null;
+  const card = panel === 'limits' || panel === 'account' || panel === 'genie' ? panel : null;
 
-  // ---- Genie's newest answer. A question that this page has no room for opens the conversation, where its answers are buttons too.
-  // On a phone the conversation covers the table, so it makes way for the dishes they have asked for.
+  // ---- Genie's newest answer. A question that this page has no room for opens the slip, where its answers are buttons too.
+  // Food, a changed order or a question about cancelling is on the page itself, so the slip makes way for it.
   const [turn] = live.genie.turns;
   const onTable = live.dishes.map((d) => d.id).join();
-  const answered = useRef({ turn: turn?.id, onTable });
+  const onBill = live.bill.lines.map((l) => `${l.qty} ${l.dish.id}`).join();
+  const answered = useRef({ turn: turn?.id, onTable, onBill, sure: live.sure });
   useEffect(() => {
     const was = answered.current;
-    answered.current = { turn: turn?.id, onTable };
+    answered.current = { turn: turn?.id, onTable, onBill, sure: live.sure };
     if (was.turn === turn?.id) return;
     if (turn?.asks && (scene !== 'results' || (onTable && !oneLine(turn.asks, phone)))) show('genie');
-    else if (phone && panel === 'genie' && scene === 'results' && was.onTable !== onTable) close();
+    else if (panel === 'genie' && ((scene === 'results' && was.onTable !== onTable) || (scene === 'bill' && was.onBill !== onBill) || (live.sure && was.sure !== live.sure))) close();
   }, [turn?.id]);
 
   // ---- signing in, only when it is needed. What they wanted happens right after.
   const pending = useRef<((app: TwiggyApp) => void) | null>(null);
+  const openAccount = () => show('account');
   const need = (then: (app: TwiggyApp) => void) => {
     if (live.person) return then(live);
     pending.current = then;
-    show('account');
+    openAccount();
   };
   const signedIn = !!live.person;
   const wasIn = useRef(signedIn);
@@ -160,7 +166,7 @@ export function TwiggyTable({ app: live, back = true }: Props) {
   // the server signed them out in the middle of something. This has to come after the effect above, which closes every panel
   const { needed } = live.account;
   useEffect(() => {
-    if (needed) show('account');
+    if (needed) (panel === 'genie' ? askGenie : openAccount)();
   }, [needed]);
   const openLimits = () =>
     need((a) => {
@@ -189,6 +195,43 @@ export function TwiggyTable({ app: live, back = true }: Props) {
       a.ask(q);
     });
   };
+
+  // ---- the slip for asking Genie. It is about whatever is open, and keeps its words while it slides away.
+  const [slipHeight, setSlipHeight] = useState(540);
+  const subject = scene === 'dish' ? (dish?.id ?? '') : scene === 'bill' || scene === 'tracking' ? scene : '';
+  const said = live.genie.turns.find((t) => !subject || t.about === subject) ?? null;
+  const { offer } = live.genie;
+  const slip = useLast(
+    {
+      subject,
+      about:
+        scene === 'dish' && dish
+          ? `About ${splitName(dish.name).title}.`
+          : scene === 'bill'
+            ? 'About your order.'
+            : scene === 'tracking'
+              ? `About order ${order?.code ?? ''}.`
+              : 'How Genie chose these.',
+      hello:
+        scene === 'dish'
+          ? "I read the kitchen's label before I answer."
+          : scene === 'bill'
+            ? 'I can change your order, or answer about it.'
+            : scene === 'tracking'
+              ? 'Ask me anything about this order.'
+              : 'Ask me for anything on the menu.',
+      ideas: scene === 'dish' ? ideasFor(dish) : [],
+      turn: said,
+      // only the newest question of Genie's still waits for an answer
+      asks: (said === turn && said?.asks) || [],
+      // the offer belongs to the dishes on the table, so it has no place on a dish or a bill
+      offers: subject || !offer ? [] : [offer.opens ? { ...offer, run: openLimits } : offer],
+    },
+    panel === 'genie',
+  );
+  // Also when the server signs them out while the slip is open. It opens again after that.
+  const askGenie = () => need(() => show('genie'));
+  const high = useLast(card === 'genie', !!card);
 
   // ---- which dish stands where
   const edit = useLimitsEdit(app, stage.u, openLimits);
@@ -226,11 +269,13 @@ export function TwiggyTable({ app: live, back = true }: Props) {
   // ---- where everything sits
   const now = onlyNow(app.limits, app.mine);
   const cardHeight = useLast(
-    card === 'account' ? accountCardHeight(app.person ? 2 : app.account.fields.length) : limitsCardHeight(app.allergens.length, now),
+    card === 'genie' ? slipHeight : card === 'account' ? accountCardHeight(app.person ? 2 : app.account.fields.length) : limitsCardHeight(app.allergens.length, now),
     !!card,
   );
   const name = dish ? nameLines(splitName(dish.name).title) : [''];
   const onGrid = wanted.filter((w) => w.role.at === 'grid');
+  // in a narrow window, a name of fewer letters takes two lines
+  const letters = phone ? (stage.w < 384 ? 13 : 14) : Math.min(21, ((stage.w - 66) / clamp(onGrid.length, 4, 6) - 10) / 9);
   const at = layout({
     w: stage.w,
     h: stage.h,
@@ -239,7 +284,7 @@ export function TwiggyTable({ app: live, back = true }: Props) {
     addLink: edit.canAdd,
     chips: edit.slider ? [] : edit.choices.map((c) => c.label),
     shut: onGrid.map((_, n) => lids[slots.findIndex((s) => s.role.at === 'grid' && s.role.n === n)] ?? true),
-    long: onGrid.map((w) => shortName(w.dish?.name ?? '').length > (phone ? (stage.w < 384 ? 13 : 14) : 21)),
+    long: onGrid.map((w) => shortName(w.dish?.name ?? '').length > letters),
     title: name.length,
     longest: Math.max(1, ...name.map((l) => l.length)),
     clash: !!app.clash && !app.shut,
@@ -254,7 +299,7 @@ export function TwiggyTable({ app: live, back = true }: Props) {
     ),
     billOut,
     longWith: app.goesWith.slice(0, 3).some((d) => shortName(d.name).length > 21),
-    card: { height: cardHeight, out: !!card, list: card === 'limits' && now.length > 0 },
+    card: { height: cardHeight, out: !!card, high, list: card === 'limits' && now.length > 0 },
   });
 
   // ---- where the person last pressed, so the next sheet can start from there
@@ -404,14 +449,13 @@ export function TwiggyTable({ app: live, back = true }: Props) {
             setText('');
             app.go('opening');
           }}
-          onGenie={() => need(() => show('genie'))}
           onLimits={openLimits}
           onCities={() => {
             setCitiesNear(true);
             show('cities');
           }}
           onCitiesSoon={() => setCitiesNear(true)}
-          onPerson={() => show('account')}
+          onPerson={openAccount}
         />
 
         <div inert={quiet}>
@@ -444,7 +488,7 @@ export function TwiggyTable({ app: live, back = true }: Props) {
               text={text}
               onType={type}
               onAsk={() => ask()}
-              onGenie={() => show('genie')}
+              onGenie={askGenie}
               onLimits={openLimits}
               onEverything={() => ask('Show everything')}
             />,
@@ -463,9 +507,10 @@ export function TwiggyTable({ app: live, back = true }: Props) {
                 press.current = [stage.w, stage.h * 0.8];
                 app.nextDish();
               }}
+              onGenie={askGenie}
             />,
           )}
-          {part(seen('bill'), 1, <Beside className={sheet('bill')} app={app} at={at} />)}
+          {part(seen('bill'), 1, <Beside className={sheet('bill')} app={app} at={at} onGenie={askGenie} />)}
           {part(
             seen('tracking'),
             1,
@@ -477,6 +522,7 @@ export function TwiggyTable({ app: live, back = true }: Props) {
               h={stage.h}
               billOut={billOut}
               onBill={() => setBillOut(!billOut)}
+              onGenie={askGenie}
             />,
           )}
 
@@ -533,7 +579,7 @@ export function TwiggyTable({ app: live, back = true }: Props) {
               onPlace={app.place}
               onRecheck={app.recheck}
               onRaise={(to) => app.loosen('price', to)}
-              onPerson={() => show('account')}
+              onPerson={openAccount}
             />,
           )}
         </div>
@@ -556,6 +602,19 @@ export function TwiggyTable({ app: live, back = true }: Props) {
           />,
         )}
         {part(card === 'account', 3, <AccountCard at={card === 'account' ? at.card : at.cardAway} app={app} onClose={close} />)}
+        {part(
+          card === 'genie',
+          3,
+          <AskSlip
+            at={card === 'genie' ? at.card : at.cardAway}
+            {...slip}
+            busy={live.genie.busy}
+            height={slipHeight}
+            onHeight={setSlipHeight}
+            onAsk={(q) => live.ask(q)}
+            onClose={close}
+          />,
+        )}
         <div className={`tw-pcl ${card ? 'up' : ''}`} aria-hidden="true" style={{ transform: pencilAt(at.pencil) }}>
           {(warm > 1 || at.bill.out || card) && (
             <>
@@ -565,7 +624,6 @@ export function TwiggyTable({ app: live, back = true }: Props) {
           )}
         </div>
 
-        {part(panel === 'genie', 2, <GeniePanel app={app} open={panel === 'genie'} onClose={close} />)}
         {part(
           panel === 'cities' || citiesNear,
           4,

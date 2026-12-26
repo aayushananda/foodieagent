@@ -205,8 +205,8 @@ async function evening(mode: Mode, size: Size) {
     await results();
     await type('#tw-q2', 'add the first one');
     await says(/^Place order/);
-    await button(size === 'phone' ? 'Genie' : 'Ask Genie').click();
-    await type('#tw-q3', 'yes');
+    await button('Ask Genie').click();
+    await type('#tw-q4', 'yes');
     await heading('Order placed');
 
     // The third one is above ₹2,000, so it needs a second yes.

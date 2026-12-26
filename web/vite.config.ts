@@ -11,8 +11,10 @@ const smaller: Plugin = {
     for (const name of Object.keys(files).filter((f) => /\.(js|css|html)$/.test(f))) {
       const path = join(dir!, name);
       const bytes = await readFile(path);
-      // larger blocks pack this one script a little tighter
-      await writeFile(`${path}.br`, brotliCompressSync(bytes, { params: { [constants.BROTLI_PARAM_LGBLOCK]: 20 } }));
+      // which settings pack a file best depends on the file, so the smallest of a few is kept
+      const packed = [0, 1, 2, 3].flatMap((postfix) => [18, 20].map((block) =>
+        brotliCompressSync(bytes, { params: { [constants.BROTLI_PARAM_NPOSTFIX]: postfix, [constants.BROTLI_PARAM_LGBLOCK]: block } })));
+      await writeFile(`${path}.br`, packed.reduce((best, one) => (one.length < best.length ? one : best)));
       await writeFile(`${path}.gz`, gzipSync(bytes, { level: 9 }));
     }
   },
@@ -26,9 +28,32 @@ const english: Plugin = {
   transform: (code, id) => (/\/src\/(?:why|wording)\.ts$/.test(id) ? code.replace(/\bhi \?(?=\s)/g, 'false ?').replace(/\bif \(hi\)/g, 'if (false)') : null),
 };
 
+/**
+ * The server sends what they are looking for word by word and in the usual spelling (`spelledOut` in src/table/shapes.ts). So the page doesn't
+ * need the lists of other spellings, and never has to take "spicy veg biryani" apart. test/page-words.test.ts checks that both say the same.
+ */
+export const onThePage: Record<string, [from: RegExp, to: string][]> = {
+  '/src/names.ts': [[/const spellings: [^=]+= \{.+?\n\};/s, ''], [/const phrases: [^=]+= \[\n.+?\n\];/s, ''],
+    [/let words = (.+?;)\n.+ of phrases\).+\n.+ spellings\[word\].+/, 'return $1'],
+    [/export const onTheMenu = .+?\.split\(','\)\);/s, '']],
+  '/src/wants.ts': [[/goesBy, onTheMenu, plainWords/, 'goesBy, plainWords'], [/function apart\(phrase: string\): string\[\] \{.+?\n\}/s, 'const apart = (phrase: string) => [phrase];'], [/(const idle = new Set)\(.+?\.split\(','\)\);/s, '$1<string>();']],
+};
+const words: Plugin = {
+  name: 'twiggy-words',
+  apply: 'build',
+  enforce: 'pre',
+  transform(code, id) {
+    const parts = Object.entries(onThePage).find(([file]) => id.endsWith(file))?.[1];
+    return parts?.reduce((text, [from, to]) => {
+      if (!from.test(text)) this.error('This file has changed, and the page would carry words that it never needs.');
+      return text.replace(from, to);
+    }, code);
+  },
+};
+
 export default defineConfig({
   // Nothing is written into the page as data, because the server only allows files of its own.
   // There is only one script, so the helper that loads others early would never do anything.
   build: { outDir: '../dist', emptyOutDir: true, assetsInlineLimit: 0, modulePreload: { polyfill: false } },
-  plugins: [english, smaller],
+  plugins: [english, words, smaller],
 });

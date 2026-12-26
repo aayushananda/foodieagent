@@ -106,7 +106,8 @@ export function write(
   for (const node of stage.querySelectorAll<HTMLElement>('[data-pen]')) {
     const key = node.dataset.pen ?? '';
     const paper = key.startsWith('card-') ? papers.card : papers.bill;
-    if (!paper.out) continue;
+    // several cards share one place, so skip the ones that are put away
+    if (!paper.out || node.closest('.tw-fmw.off')) continue;
     const text = node.textContent ?? '';
     now[key] = text;
     if (seen[key] !== text && text) jobs.push({ node, key, text, paper });

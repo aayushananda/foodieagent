@@ -11,7 +11,8 @@ export const limitsCardHeight = (allergens: number, now: Now[]) =>
   CARD.h + Math.max(0, Math.ceil(allergens / 2) - 2) * 34 + (now.length ? 44 + 34 * Math.ceil(now.length / 2) : 0);
 export const accountCardHeight = (fields: number) => 292 + fields * 74;
 
-function PaperCard({
+/** The same sheet of paper for every card: the limits, signing in, and asking Genie. */
+export function PaperCard({
   at,
   name,
   label,
@@ -19,7 +20,7 @@ function PaperCard({
   height,
 }: {
   at: Paper;
-  name: 'limits' | 'account';
+  name: 'limits' | 'account' | 'genie';
   label: string;
   children: ReactNode;
   height: number;

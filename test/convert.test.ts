@@ -120,9 +120,9 @@ test('each tool becomes one line in plain words, and a look that was repeated is
       .map(([tool, ok]) => ({ tool, ok })),
     orders: [], order: null, asks: [], table: { checked: 500 }, topic: {}, cart: tray([{ quantity: 2, dish: plate('D1') }]),
   } as unknown as Answer;
-  const turn = turnFrom(answer, 'dosa', 'Here', { id: 't1', city: 'Bengaluru', limits, kitchen: null, six, before, basket });
+  const turn = turnFrom(answer, 'dosa', 'Here', { id: 't1', about: '', city: 'Bengaluru', limits, kitchen: null, six, before, basket });
   assert.deepEqual([turn.you, turn.genie], ['dosa', 'Here']);
-  assert.deepEqual([turn.asks, turnFrom({ ...answer, asks: ['With dairy', 'Without dairy'] }, 'dairy?', 'Which?', { id: 't2', city: 'Bengaluru', limits, kitchen: null, six, before, basket }).asks],
+  assert.deepEqual([turn.asks, turnFrom({ ...answer, asks: ['With dairy', 'Without dairy'] }, 'dairy?', 'Which?', { id: 't2', about: '', city: 'Bengaluru', limits, kitchen: null, six, before, basket }).asks],
     [undefined, ['With dairy', 'Without dairy']], 'the answers to a question are buttons in the conversation too');
   assert.deepEqual(turn.steps.map(s => s.detail), [
     'view_cart: nothing in it yet', 'search_restaurants: Bengaluru, spicy, up to ₹300, no tree nut or soy',

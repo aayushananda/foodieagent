@@ -21,12 +21,14 @@ export function nameLines(title: string, max = 3): string[] {
   return l;
 }
 
+/** Opens the slip. On a dish it is part of the sentence about the label. */
+const ASK = 'Ask Genie about it';
 const labelOf = (d: Dish) =>
   d.allergens.includes(BLANK) ? "The kitchen hasn't listed its allergens" : d.allergens.length ? `The label lists ${list(d.allergens)}` : 'The label lists no allergens';
 /** How many extra lines a long kitchen name and a long label will take. */
 export const longLines = (d: Dish, phone: boolean) => {
   const fits = phone ? 44 : 54;
-  return [`${d.kitchen}, rated 4.5, ${splitName(d.name).portion}`, labelOf(d)].filter((s) => s.length > fits).length;
+  return [`${d.kitchen}, rated 4.5, ${splitName(d.name).portion}`, `${labelOf(d)}. ${ASK}`].filter((s) => s.length > fits).length;
 };
 
 interface Props {
@@ -37,10 +39,11 @@ interface Props {
   onQty: (n: number) => void;
   onLimits: () => void;
   onNext: () => void;
+  onGenie: () => void;
 }
 
 /** One dish up close. One sentence says whether it fits, and the label is always spelled out. */
-export function DishPage({ className, app, at, qty, onQty, onLimits, onNext }: Props) {
+export function DishPage({ className, app, at, qty, onQty, onLimits, onNext, onGenie }: Props) {
   const d = app.dish;
   if (!d) return <section className={className} aria-label="Dish" />;
   const { dish: t, phone } = at;
@@ -110,7 +113,10 @@ export function DishPage({ className, app, at, qty, onQty, onLimits, onNext }: P
         )}
         <p className="tw-lab">
           {label}
-          {clear.length && d.allergens.length && no?.kind !== 'avoid' ? `, and no ${list(clear, 'or')}` : ''}.
+          {clear.length && d.allergens.length && no?.kind !== 'avoid' ? `, and no ${list(clear, 'or')}` : ''}.{' '}
+          <button type="button" className="tw-ln" onClick={onGenie}>
+            {ASK}
+          </button>
         </p>
         {app.clash && !bad && <p className="tw-lab">Your order is from {app.clash}. This would start a new one.</p>}
         <div className="tw-act">

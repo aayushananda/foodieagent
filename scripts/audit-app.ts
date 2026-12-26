@@ -118,7 +118,7 @@ export async function openApp(folder = '.') {
       const [name, data] = (await res.text()).split('\n\n').filter(block => block.startsWith('event: ')).at(-1)!.split('\n') as [string, string];
       if (name !== 'event: answer') throw new Error(data);
       move({ type: 'asking' });
-      move({ type: 'answered', answer: JSON.parse(data.slice(6)), you: text, id: randomUUID(), from: 'opening' });
+      move({ type: 'answered', answer: JSON.parse(data.slice(6)), you: text, id: randomUUID(), from: 'opening', about: '' });
       return shown();
     },
     /** Presses the button that raises a limit, and looks again. */

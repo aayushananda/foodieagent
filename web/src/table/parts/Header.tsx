@@ -12,7 +12,6 @@ interface Props {
   /** A panel is open on top. */
   quiet: boolean;
   onHome: () => void;
-  onGenie: () => void;
   onLimits: () => void;
   onCities: () => void;
   /** A finger or pointer has reached the city's name. */
@@ -21,7 +20,7 @@ interface Props {
 }
 
 /** Shows only what is useful on this screen, so it never gets crowded on a phone. */
-export function Header({ app, phone, narrow, quiet, onHome, onGenie, onLimits, onCities, onCitiesSoon, onPerson }: Props) {
+export function Header({ app, phone, narrow, quiet, onHome, onLimits, onCities, onCitiesSoon, onPerson }: Props) {
   const front = app.scene === 'opening' || app.scene === 'results';
   const live = app.scene === 'tracking' ? [] : app.orders.filter((o) => o.stage < 4);
   const first = live[0];
@@ -31,7 +30,6 @@ export function Header({ app, phone, narrow, quiet, onHome, onGenie, onLimits, o
   const both = !!first && onBill;
   const show = {
     live: !!first && !(phone && !front && onBill),
-    genie: !front,
     limits: !phone || (front ? app.scene === 'results' && !both : !(busy && (narrow || app.bill.total > 9999))),
     city: !phone || (front && !both && !(app.scene === 'results' && busy)),
   };
@@ -56,11 +54,6 @@ export function Header({ app, phone, narrow, quiet, onHome, onGenie, onLimits, o
               : phone
                 ? STAGES[first.stage]
                 : `${shortName(first.lines[0]?.dish.name ?? 'Your order')}, ${STAGES[first.stage].toLowerCase()}`}
-          </button>
-        )}
-        {show.genie && (
-          <button type="button" onClick={onGenie}>
-            {phone ? 'Genie' : 'Ask Genie'}
           </button>
         )}
         {show.limits && (

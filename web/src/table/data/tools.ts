@@ -15,7 +15,7 @@ export const TOOLS = {
 export type Tool = keyof typeof TOOLS;
 
 /**
- * One line in "You and Genie". `detail` says what was asked for or what came back, in words a customer understands.
+ * One line under Genie's answer. `detail` says what was asked for or what came back, in words a customer understands.
  * Never put a prompt, a token, a key or a raw ID in it.
  */
 export function stepFor(tool: Tool, detail: string, ok = true, title: string = TOOLS[tool].done): Step {

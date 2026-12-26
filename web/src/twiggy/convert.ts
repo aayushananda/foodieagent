@@ -192,7 +192,7 @@ export const basketWords = (b: Pick<Basket, 'lines' | 'total'>) =>
   b.lines.length ? `${dishes(b.lines.length)}, ${rupees(b.total)}` : 'nothing in it yet';
 
 /** Each tool that Genie used, in plain words. Repeated looks at the same thing are one line. */
-export function turnFrom(answer: Answer, you: string, genie: string, now: { id: string; city: string; limits: Limits; kitchen: string | null; six: Dish[]; before: Basket; basket: Basket }): Turn {
+export function turnFrom(answer: Answer, you: string, genie: string, now: { id: string; about: string; city: string; limits: Limits; kitchen: string | null; six: Dish[]; before: Basket; basket: Basket }): Turn {
   const steps: Step[] = [];
   let last: Answer['steps'][number] | null = null;
   const placed = answer.orders.find((o) => o.id === answer.order);
@@ -223,7 +223,7 @@ export function turnFrom(answer: Answer, you: string, genie: string, now: { id: 
     }[tool];
     steps.push(stepFor(tool, detail, worked));
   }
-  return { id: now.id, you, genie, steps, ...(answer.asks.length && { asks: answer.asks }) };
+  return { id: now.id, about: now.about, you, genie, steps, ...(answer.asks.length && { asks: answer.asks }) };
 }
 
 /** What is different about an order, such as "2 Kadai Paneer (Regular), ₹544". */

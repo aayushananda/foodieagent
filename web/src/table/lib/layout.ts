@@ -68,8 +68,11 @@ export interface LayoutInput {
   billOut: boolean;
   /** Does a dish beside the bill have a name of two lines? */
   longWith: boolean;
-  /** `list` says that things to remove stand right above the buttons. */
-  card: { height: number; out: boolean; list?: boolean };
+  /**
+   * `list` says that things to remove stand right above the buttons. `high` keeps it at the top of a phone, so the keyboard
+   * can't cover the line people write on.
+   */
+  card: { height: number; out: boolean; list?: boolean; high?: boolean };
 }
 
 const TURN = [-9, 6, 12, -5, 8, -12];
@@ -217,15 +220,19 @@ export function layout(i: LayoutInput) {
   const cs = Math.min(phone ? (w - 20) / CARD.w : 1.15, (h - (phone ? 20 : 30)) / ch);
   const cx = phone ? (w - CARD.w * cs) / 2 : 44;
   const cardAway: Paper = { x: cx, y: -ch * cs - 80, w: CARD.w * cs, h: ch * cs, scale: cs, turn: -7, out: false };
-  const card: Paper = i.card.out ? { ...cardAway, y: (h - ch * cs) / 2, turn: phone ? 0 : -0.8, out: true } : cardAway;
+  const cy = phone && i.card.high ? Math.min(12, (h - ch * cs) / 2) : (h - ch * cs) / 2;
+  const card: Paper = i.card.out ? { ...cardAway, y: cy, turn: phone ? 0 : -0.8, out: true } : cardAway;
 
   // the pencil rests beside whichever paper is out
+  const below = h - card.y - card.h;
   const pencil: [number, number] = card.out
-    ? [cx + card.w - (phone ? 60 : 4), card.y + card.h * (phone ? (i.card.list ? 0.93 : 0.86) : 0.5)]
+    ? phone && i.card.high
+      ? [cx + card.w - 36, card.y + card.h * 0.78]
+      : [cx + card.w - (phone ? 60 : 4), card.y + card.h * (phone ? (i.card.list ? 0.93 : 0.86) : 0.5)]
     : !bill.out
       ? [w + 90, h * 0.4]
       : phone
-        ? [bill.x + bill.w * 0.66, bill.y + bill.h + 6]
+        ? [bill.x + bill.w * 0.88, bill.y + bill.h + 6]
         : [bill.x + bill.w - 2, bill.y + bill.h * 0.47];
 
   // six stand in one row, or in two rows of three on a phone; fewer dishes get more room
@@ -268,6 +275,8 @@ export function layout(i: LayoutInput) {
       case 'grid':
         return grid(r.n);
       case 'close':
+        // the slip would cover the food on a phone, so the food slides down below it
+        if (phone && card.out && i.card.high && below > 130) return at(w * 0.45, h - below * 0.46, Math.min(dd, below * 0.8), 5, 9);
         return at(phone ? w * 0.57 : w * 0.72, phone ? 80 + dd / 2 : h * 0.555, dd, -6, 9);
       case 'held':
         return phone ? at(w - 50, by - 40, 62, -6, 20) : at(billHome.x - 62, by + 118, 124, -6, 20);
@@ -306,7 +315,8 @@ export function layout(i: LayoutInput) {
     tracking,
     tiffin,
     spot,
-    nameWidth: phone ? (w - 24) / cols - 8 : 190,
+    // in a narrow window, a long name takes two lines so that it can't touch the next one
+    nameWidth: phone ? (w - 24) / cols - 8 : Math.min(190, (w - 66) / cols - 10),
   };
 }
 export type Layout = ReturnType<typeof layout>;

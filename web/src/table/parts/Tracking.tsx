@@ -31,10 +31,11 @@ interface Props {
   h: number;
   billOut: boolean;
   onBill: () => void;
+  onGenie: () => void;
 }
 
 /** The table is a sundial: the tiffin stands in the middle, and its shadow points at where the order has got to. */
-export function Tracking({ className, app, at, w, h, billOut, onBill }: Props) {
+export function Tracking({ className, app, at, w, h, billOut, onBill, onGenie }: Props) {
   const o = app.order;
   const [chosen, setSure] = useState(false);
   useEffect(() => setSure(false), [o?.id, app.scene]);
@@ -100,6 +101,9 @@ export function Tracking({ className, app, at, w, h, billOut, onBill }: Props) {
                   Cancel order
                 </button>
               )}
+              <button type="button" className="tw-ln" onClick={onGenie}>
+                Ask Genie
+              </button>
               {!done && !(phone && o.canCancel) && (
                 <button type="button" className="tw-ln" onClick={() => app.go('opening')}>
                   Order something else

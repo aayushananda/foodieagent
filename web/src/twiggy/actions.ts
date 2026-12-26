@@ -374,6 +374,8 @@ export function createTwiggy() {
     // One that was opened from the bill isn't on the table, so it is the only one they see.
     const seen = open && !table.some((d) => d.id === open.id) ? [open] : table;
     const from: Scene = scene === 'opening' ? 'results' : scene;
+    // The answer belongs to this, wherever they are by the time it comes.
+    const about = open?.id ?? (scene === 'bill' || scene === 'tracking' ? scene : '');
     const run = take(false);
     asking = text;
     send({ type: 'asking' });
@@ -396,7 +398,7 @@ export function createTwiggy() {
       });
       if (!answer || run !== turn) return;
       learn(answer.cart);
-      const answered: Action = { type: 'answered', answer, you: text, id: id(), from };
+      const answered: Action = { type: 'answered', answer, you: text, id: id(), from, about };
       if (!state.looking && deals(state, reduce(state, answered))) {
         // Some words bring other dishes without a search, such as "start over". Food still only changes under a lid.
         send({ type: 'busy', busy: 'Thinking', looking: true });

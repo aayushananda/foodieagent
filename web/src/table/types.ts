@@ -58,6 +58,11 @@ export interface Step {
 
 export interface Turn {
   id: string;
+  /**
+   * What was open when they asked: the dish's id on a dish page, 'bill' or 'tracking' there, and '' anywhere else.
+   * The Ask Genie slip only shows an answer that belongs to what is open, so nobody reads one dish's allergens on another.
+   */
+  about: string;
   /** Exactly what they typed or tapped. Leave it empty when the server doesn't know, and never make something up. */
   you: string;
   genie: string;

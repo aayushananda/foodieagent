@@ -9,7 +9,8 @@ import { lockProfile } from '../identity.ts';
 import { receipt } from '../orders.ts';
 import { listedAllergens, type Clock } from '../policy.ts';
 import { id, inr, publicProfile, restrictions, type Ask, type Principal } from '../profile.ts';
-import { onScreen, present, settled, type Limits, type Topic } from '../wants.ts';
+import { plainWords } from '../names.ts';
+import { isKitchen, onScreen, present, settled, type Limits, type Topic } from '../wants.ts';
 
 // What the web app sends and receives. Only the fields its screens use, and never the whole catalogue.
 
@@ -34,6 +35,13 @@ export const plate = (d: Meal) => ({
 
 const diets = { any: 'nonveg', eggetarian: 'eggetarian', vegetarian: 'veg', jain: 'jain' } as const;
 export const asked = (l: Pick<Limits, 'diet' | 'avoid'>): Ask => ({ diet: diets[l.diet], allergens: l.avoid });
+/** The usual spelling of what they are looking for. The page compares it with the names of dishes, and doesn't know any other. */
+export const spelledOut = (found: Topic): Topic => {
+  const usual = (word: string) => (isKitchen(word) || plainWords(word) === word.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim() ? word : plainWords(word));
+  const each = (words?: string[]) => words?.map(usual);
+  const { query, with: all, with_any: any, without, parts, ...rest } = found;
+  return { ...rest, ...(query && { query: usual(query) }), ...(parts && { parts: parts.map(part => ({ ...part, name: usual(part.name) })) }), ...(all && { with: each(all) }), ...(any && { with_any: each(any) }), ...(without && { without: each(without) }) };
+};
 /** What Genie has in mind after its last search. */
 export function fromState(state: Pick<State, 'filters' | 'parts' | 'eggOnly' | 'each' | 'choices' | 'kept'>): { limits: Limits; topic: Topic } {
   const { parts, eggOnly, each, choices, kept } = state;
@@ -44,7 +52,7 @@ export function fromState(state: Pick<State, 'filters' | 'parts' | 'eggOnly' | '
   const own = each && choices?.length && Object.keys(price).length;
   const { limits, topic: { with_any, ...found } } = onScreen(own ? ofOrder(state) : search, eggOnly);
   const rest = own ? { ...found, ranges: { ...found.ranges, total_inr: { ...found.ranges?.total_inr, ...price } } } : found;
-  return { limits, topic: parts ? { ...rest, parts } : { ...rest, ...(with_any && { with_any }) } };
+  return { limits, topic: spelledOut(parts ? { ...rest, parts } : { ...rest, ...(with_any && { with_any }) }) };
 }
 
 export const tail = (value: string) => value.slice(-4).toUpperCase();

@@ -5,7 +5,7 @@ import { useLast } from '../lib/useLast.ts';
 import { list, px, rupees } from '../lib/words.ts';
 
 /** The left side of the bill: up to three dishes that go with it, from the same kitchen. Phones show the heading and a way to its menu. */
-export function Beside({ className, app, at }: { className: string; app: TwiggyApp; at: Layout }) {
+export function Beside({ className, app, at, onGenie }: { className: string; app: TwiggyApp; at: Layout; onGenie: () => void }) {
   const { beside: b, phone } = at;
   const l = together(app.mine, app.limits);
   // While the stamp comes down, the order is gone from the bill already. The words beside it stay until the next page covers them.
@@ -55,6 +55,9 @@ export function Beside({ className, app, at }: { className: string; app: TwiggyA
         )}
         <button type="button" className="tw-ln" onClick={menu}>
           {phone ? 'Add more from this kitchen' : `Everything from ${bill.kitchen}`}
+        </button>
+        <button type="button" className="tw-ln" onClick={onGenie}>
+          Ask Genie
         </button>
       </div>
     </section>

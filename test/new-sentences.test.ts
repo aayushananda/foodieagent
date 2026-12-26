@@ -135,6 +135,10 @@ test('a question or a comparison changes nothing, whatever the model makes of it
     ...start,
     ['compare the first two', change({ do: 'add', dish: 'S1,S2' }), /^Butter Chicken \(Special\): ₹286, 28 min.* Butter Chicken: ₹228, 28 min/, bill('1 Butter Chicken (Special)')],
     ['whats the price gap between the first two', look({ at: ['S1', 'S2'], unknown: 'the price difference' }), /The difference is ₹58\.$/],
+    // Which dish they mean is nothing that a menu could leave out.
+    ['pehla zyada teekha hai ya doosra?', look({ at: ['S1', 'S2'], unknown: 'pehla zyada teekha hai ya doosra' }), 'Sab barabar hain, 5 mein se 3.'],
+    ['r8 so whats hotter in terms of spice, the 1st or the last of the first two', look({ at: ['S1', 'S2'], unknown: 'if the first is spicier than the second' }), 'They are all the same, 3 out of 5.'],
+    ['is the second healthier than the first?', look({ at: ['S1', 'S2'], unknown: 'if the second is healthier than the first' }), "The menu doesn't say if the second is healthier than the first."],
     ['how much would I save with the second one instead of the first?', look({ at: ['S2', 'S1'], about: ['price'] }), /The difference is ₹58\.$/, bill('1 Butter Chicken (Special)')],
     ['how long till it is here if i order right now', null, /^Your order has Butter Chicken \(Special\) .* about 28 minutes\.$/],
     // Nobody has picked a dish yet, least of all the one that the bread should go with.

@@ -166,7 +166,8 @@ export function settled(input: SearchInput): SearchInput {
   const [every, never]: [string[], string[]] = [[], []];
   const own: Ranges = { ...ranges };
   const says = (words: string[]) => words.filter(word => !idle.has(plainWords(word)));
-  const each = (words: string[]) => says(words).flatMap(apart);
+  // "Good" says nothing by itself either, once "good non veg" is two words.
+  const each = (words: string[]) => says(says(words).flatMap(apart));
   const add = (field: Field, range: Range) => { own[field] = tighter(own[field], range); };
   if (min_spice !== undefined) add('spice_level', { at_least: min_spice });
   if (max_spice !== undefined) add('spice_level', { at_most: max_spice });

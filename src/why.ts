@@ -59,8 +59,8 @@ export interface Why {
   labels: string[];
 }
 
-const number = new Intl.NumberFormat('en-IN', { maximumFractionDigits: 2 });
-const money = (n: number) => '₹' + number.format(n);
+export const number = new Intl.NumberFormat('en-IN', { maximumFractionDigits: 2 });
+export const money = (n: number) => '₹' + number.format(n);
 /** Every price is in whole rupees, so "under 300" is kept as 299. In words it stays what they said. */
 export const asSaid = (price: number, under = false) => (under || price % 10 !== 9 ? { under, price } : { under: true, price: price + 1 });
 export const join = (words: string[], and = 'and') =>

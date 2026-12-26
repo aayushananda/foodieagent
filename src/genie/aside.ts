@@ -8,8 +8,9 @@ import { answerTo, isTopic } from './service.ts';
 // Two things that no search can answer: what no menu says, and what Twiggy can't do. A model names them in a few words, in the
 // customer's language, and Genie says so in one sentence. It never promises to do it later, and never offers a button for it.
 
-/** Words that say nothing about what is asked. */
+/** Words that say nothing about what is asked, also the ones that only point at a dish. */
 const idle = new Set(('if whether how much many what which who when where why that the a an is are it its this these those they them there any all of for to in on at with has have having had contain contains containing do does can could be been or and not no from as by about ' +
+  'first second third fourth fifth sixth last other than pehla pehli pehle doosra doosri doosre dusra dusri dusre teesra teesri teesre chautha chauthi aakhri wala wali wale ' +
   'dish dishes food item items meal meals one ones ki kya koi kaun kaunsa kaunsi kaunse kitna kitni kitne yeh ye yah woh is ismein isme inmein hai hain ho hota hoti hote mein me ka ke ko se par aur ya nahi').split(' '));
 const content = (words: string) => plainWords(tidy(words)).split(' ').filter(word => word && !idle.has(word));
 /** Words for what every dish has on the menu. */

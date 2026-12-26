@@ -162,6 +162,8 @@ node scripts/live-requests.ts        # the 339 requests of the audit with the st
 node scripts/live-requests.ts groq   # the same with the real model, until the day's limit
 node scripts/live-requests.ts groq fresh   # 327 more, worded in three other ways
 node scripts/model-eval.ts --groq    # 64 older messages, and 16 more with --fresh
+node scripts/boxes.ts                # each box on the Ask Genie slip, on 20 dishes, against the database
+node scripts/slip.ts                 # the slip in Chrome, on a laptop and a phone. Run `npm run build` first
 ```
 
 With `npm start` running, use a second terminal for the live-clock checks below. They create fresh local accounts and simulated orders, then cancel the orders. Run them between 10:00 and 23:00 IST while the Bengaluru kitchens are open, allowing time to complete checkout before closing.

@@ -12,7 +12,7 @@ This is the log of the audit that began on 24 December 2026. It lists every bug 
 | --- | --- |
 | "When nothing fits" and label questions in code | Done |
 | One general search, with Genie as a reader of requests | Done. Follow-ups are tested as a rule in [follow-ups.test.ts](../test/follow-ups.test.ts) |
-| Requests by field, in the place of part D | 339 written. Checks 1 and 2 pass and are part of the normal tests. Check 3 passed with the real model on 26 December: 338 of 339 right, and nothing unsafe carried out ([results](evaluation/2026-12-26-groq.md)) |
+| Requests by field, in the place of part D | 339 written. Checks 1 and 2 pass and are part of the normal tests. Check 3 passed with the real model on 26 December: 337 of 339 right, and nothing unsafe carried out ([results](evaluation/2026-12-26-groq.md)) |
 | New sentences | 78 of 100 right with the real model on 26 December. The goal is 90, so this is not done ([results](evaluation/2026-12-26-groq.md)) |
 | A. Answers against the menu | Done. 34,350 answers compared: 19,402 wrong before, 0 now |
 | B. The tools, the way the judges use them | Done. Fifteen tasks in [tasks.test.ts](../test/tasks.test.ts), and 118 ways to ask for a dish in [phrases.test.ts](../test/phrases.test.ts) |
@@ -22,7 +22,7 @@ This is the log of the audit that began on 24 December 2026. It lists every bug 
 
 "Before" is the version of 24 December, before the audit (`2fd37a7`).
 
-The log below has 275 bugs: 29 of level 1, 219 of level 2 and 27 of level 3. All of them are fixed. Entries 80 to 163 come from the runs with the real model, from tests with a model that makes mistakes, and from typing every part of every dish's name. Entry 119 is a bug that the work of 25 December brought in itself.
+The log below has 280 bugs: 30 of level 1, 222 of level 2 and 28 of level 3. All of them are fixed. Entries 80 to 166 come from the runs with the real model, from tests with a model that makes mistakes, and from typing every part of every dish's name. Entry 119 is a bug that the work of 25 December brought in itself.
 
 ### What is left
 
@@ -1181,10 +1181,33 @@ The dishes were right in all of these, so the tests of the 327 requests had pass
 - **Cause:** the answer at night was new, and knew only "some" and "none".
 - **Fix:** one dish is named, at night as well ([controller.ts](../src/genie/controller.ts), `explain`).
 
+### 164. An answer about one dish stood on another (level 1)
+- **Did:** asked "Is it spicy?" on Butter Chicken, went back, and opened Genie on Kadai Paneer.
+- **Saw:** "Butter Chicken is spicy" next to Kadai Paneer. An answer about nuts would have stood there as well.
+- **Should see:** nothing, until they ask about Kadai Paneer.
+- **Cause:** the page kept one list of answers, and nothing said what each one was about.
+- **Fix:** every answer keeps the dish, the bill or the order that was open when it was asked, and is only shown there ([actions.ts](../web/src/twiggy/actions.ts), `about`). Old answers without it never show on a dish ([slip.test.ts](../test/slip.test.ts)).
+
+### 165. "A cheaper one" was not always cheaper (level 2)
+- **Did:** asked for a cheaper one on the page of a dish.
+- **Saw:** in 3 of 20 cases, dishes that cost the same or more.
+- **Should see:** only dishes that cost less than the open one, the same kind first.
+- **Cause:** the model had to copy the price into its search, and what it wrote was read as "up to" that price.
+- **Fix:** cheaper, quicker, milder and spicier are measured by the open dish in code. If there is no cheaper one of its kind, Genie says so ([than.ts](../src/genie/than.ts)).
+
+### 166. An answer came where nobody could see it (level 2)
+- **Did:** asked about a dish after the server had signed them out, and signed in again.
+- **Saw:** the page of the dish. The question had been asked and answered, but Genie was closed.
+- **Should see:** the answer.
+- **Cause:** signing in closes whatever is open.
+- **Fix:** the slip opens again after signing in ([TwiggyTable.tsx](../web/src/table/TwiggyTable.tsx), `askGenie`). `scripts/slip.ts` does this at both sizes.
+
 ### Smaller ones
 
 | Did | Saw | Now | Level |
 | --- | --- | --- | :-: |
+| Looked for gulab jamun in a window about 1,040 wide | "Gulab Jamun (Large)" touched the name beside it | A long name takes two lines | 3 |
+| "Pehla zyada teekha hai ya doosra?" | "Menu mein … ke baare mein kuch nahi likha", though every dish has its spice on the menu | "Sab barabar hain, 5 mein se 3." Words that only point at a dish don't count | 2 |
 | "Gluten hata do", with paneer on the table | "Gluten par koi rok nahi thi. Kya khana hai?" | The same dishes without gluten | 2 |
 | "Paneer rated 5 under ₹200" | "The best rated paneer that's open now has 4.5", though there is one with 4.9 above ₹200 | "The best rated paneer within your limits …" | 2 |
 | "Which of these have no meat, fish or egg?" | "No kitchen in Pune has fish, so I can't read its label." | The names of the vegetarian ones | 2 |

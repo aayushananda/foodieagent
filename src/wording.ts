@@ -5,11 +5,9 @@
 import type { SearchInput } from './contract.ts';
 import { plainWords } from './names.ts';
 import { isKitchen, isManner, meaningOf, onScreen, present, sortOf, spicy, type Field, type Limits, type Range, type Topic } from './wants.ts';
-import { asSaid, join, type Diet, type Wish } from './why.ts';
+import { asSaid, join, money as rupees, number, type Diet, type Wish } from './why.ts';
 
-const number = new Intl.NumberFormat('en-IN', { maximumFractionDigits: 2 });
 const plain = (n: number) => number.format(n);
-const rupees = (n: number) => '₹' + plain(n);
 export const capital = (words: string) => words.slice(0, 1).toUpperCase() + words.slice(1);
 
 type Noun = { one: string; any: string; many?: boolean };

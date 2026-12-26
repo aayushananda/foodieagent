@@ -14,7 +14,9 @@ import type { Choice, Kept, Option, Requirement, State } from './store.ts';
 // Turns a wish into the search on the table. What holds for every search is put back in, whatever got lost is found again, and
 // where two readings are left, the customer gets both of them as buttons.
 
-export type Asked = { search: SearchInput; parts?: Requirement[]; kept: Kept; beside?: State['beside'] };
+export type Asked = { search: SearchInput; parts?: Requirement[]; kept: Kept; beside?: State['beside'];
+  /** The price in it is for the dish they are looking for, and no limit for their order. */
+  each?: true };
 const price = ['max_price_inr', 'under_inr'] as const;
 
 /** "Under 200 each", "300 per head", "har ek 200 se kam": the price of one, however many they are. */

@@ -853,6 +853,11 @@
   color: var(--soft);
   text-wrap: pretty;
 }
+/* part of the sentence, so it is no taller than one */
+.tw .tw-lab .tw-ln {
+  min-height: 32px;
+  color: var(--ink);
+}
 .tw-act {
   display: flex;
   gap: 14px;
@@ -1517,6 +1522,156 @@
   font-size: 15px;
 }
 
+/* ---------- asking Genie: one question and one answer, on the same paper ---------- */
+
+.tw-slip {
+  position: absolute;
+  left: 26px;
+  right: 26px;
+  top: 116px;
+  font-style: italic;
+  font-size: 19px;
+}
+.tw-slip > div {
+  padding: 8px 0 11px;
+  border-top: 1.6px solid var(--rule);
+}
+.tw-slip > div:first-child {
+  border-top: 5px double var(--rule);
+}
+.tw-slip .tw-cks {
+  grid-template-columns: 1.14fr 1fr;
+}
+.tw .tw-cks button {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 34px;
+  white-space: nowrap;
+}
+.tw .tw-cks button[disabled] {
+  cursor: default;
+}
+.tw-cks button[aria-pressed='true'] .tw-tk1 {
+  stroke-dashoffset: 0;
+  opacity: 1;
+  transition: stroke-dashoffset 0.32s cubic-bezier(0.5, 0, 0.4, 1);
+}
+/* a printed dotted line under each row of handwriting, solid green while it is being written on */
+.tw-line {
+  position: relative;
+  /* keeps the writing's margins inside, so the words sit on their line */
+  display: flow-root;
+}
+.tw .tw-line textarea {
+  display: block;
+  width: 100%;
+  /* room for tall letters above the first row and tails below the last one */
+  margin: -9px 0 -8px;
+  padding: 9px 0 8px;
+  border: 0;
+  border-radius: 0;
+  outline: 0;
+  resize: none;
+  overflow: hidden;
+  background: radial-gradient(circle at 2px 35px, rgba(38, 38, 43, 0.6) 1px, transparent 1.4px) 0 0 / 5px 38px content-box;
+  color: var(--pencil);
+}
+.tw .tw-line textarea:focus {
+  background: linear-gradient(transparent 34px, var(--leaf) 34px 37px, transparent 37px) 0 0 / 100% 38px content-box;
+}
+.tw .tw-line :is(textarea, .tw-pen) {
+  font-family: 'La Belle Aurore', 'Anek Devanagari', 'Segoe Print', 'Bradley Hand', cursive;
+  font-style: normal;
+  font-size: 29px;
+  line-height: 38px;
+}
+/* once it is asked, the words turn into graphite */
+.tw .tw-line.done textarea {
+  color: transparent;
+}
+.tw .tw-line > .tw-pen {
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 0;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  pointer-events: none;
+}
+.tw-ans {
+  max-height: 252px;
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+/* as tall as a short answer and its check, so the paper hardly changes size */
+.tw-ans.wait {
+  min-height: 60px;
+}
+.tw .tw-ans > p {
+  margin-top: 2px;
+  font-style: normal;
+  font-size: 21px;
+  line-height: 28px;
+  white-space: pre-line;
+  overflow-wrap: anywhere;
+}
+.tw .tw-ans > .tw-soon {
+  font-style: italic;
+  font-size: 19px;
+  color: rgba(38, 38, 43, 0.72);
+}
+.tw-ans > .new {
+  animation: tw-print 0.45s both;
+}
+@keyframes tw-print {
+  from {
+    clip-path: inset(0 0 100% 0);
+  }
+  to {
+    clip-path: inset(0 0 -10% 0);
+  }
+}
+.tw-pick {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 22px;
+  font-family: var(--ui);
+  font-style: normal;
+  font-size: 17px;
+}
+.tw .tw-chk {
+  margin-top: 7px;
+  font-size: 16px;
+  line-height: 24px;
+}
+.tw-chk li {
+  display: flex;
+  align-items: baseline;
+}
+.tw-chk i {
+  flex: 1;
+  margin: 0 7px;
+  border-bottom: 2px dotted rgba(38, 38, 43, 0.45);
+}
+.tw-chk .bad {
+  color: var(--stamp);
+}
+.tw-slip > footer {
+  display: flex;
+  align-items: center;
+  gap: 22px;
+  padding: 12px 0 20px;
+  border-top: 1.6px solid var(--rule);
+  font-family: var(--ui);
+  font-style: normal;
+}
+.tw .tw-mcp {
+  margin-top: -11px;
+  padding-bottom: 17px;
+  font-size: 15px;
+}
+
 .tw-pcl {
   position: absolute;
   left: 0;
@@ -1672,33 +1827,8 @@
   opacity: 0;
 }
 
-/* ---------- Genie's side panel ---------- */
+/* ---------- the heading of the city page ---------- */
 
-.tw-pan {
-  position: absolute;
-  z-index: 70;
-  top: 0;
-  right: 0;
-  bottom: 0;
-  width: min(440px, 100%);
-  padding: 22px 26px 30px;
-  overflow: auto;
-  overscroll-behavior: contain;
-  background: #fff;
-  box-shadow:
-    -6px 0 0 rgba(0, 16, 38, 0.06),
-    -24px 0 60px rgba(0, 16, 38, 0.18);
-  transform: translateX(112%);
-  visibility: hidden;
-  transition:
-    transform 0.6s var(--out),
-    visibility 0s 0.6s;
-}
-.tw-pan.on {
-  transform: none;
-  visibility: visible;
-  transition: transform 0.6s var(--out);
-}
 .tw-ph {
   display: flex;
   justify-content: space-between;
@@ -1711,77 +1841,6 @@
   line-height: 1.1;
   letter-spacing: -0.02em;
 }
-.tw-talk {
-  display: flex;
-  align-items: flex-end;
-  gap: 14px;
-  margin: 4px 0 22px;
-}
-.tw .tw-talk input {
-  font-size: 20px;
-}
-.tw .tw-talk .tw-go {
-  min-height: 46px;
-  padding: 3px 20px 0;
-}
-.tw :is(.tw-busy, .tw-none) {
-  padding: 14px 0 16px;
-  border-top: 2px solid var(--ink);
-  font-weight: 560;
-}
-.tw .tw-none {
-  font-weight: 400;
-  color: var(--soft);
-}
-.tw .tw-log > li {
-  padding: 14px 0 16px;
-  border-top: 2px solid var(--ink);
-}
-.tw-log .me {
-  font-weight: 650;
-  font-size: 18px;
-}
-.tw .tw-log .ge {
-  margin-top: 5px;
-  white-space: pre-line;
-}
-.tw-pick {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0 22px;
-}
-.tw .tw-log ol {
-  display: grid;
-  gap: 9px;
-  margin-top: 10px;
-}
-.tw-log ol li {
-  display: grid;
-  grid-template-columns: 22px 1fr;
-  gap: 9px;
-  font-size: 16px;
-  line-height: 1.34;
-}
-.tw-log ol svg {
-  width: 20px;
-  height: 20px;
-  margin-top: 1px;
-}
-.tw-log ol b {
-  font-weight: 650;
-}
-.tw-log ol p > span {
-  display: block;
-  color: var(--soft);
-  overflow-wrap: anywhere;
-}
-.tw .tw-mcp {
-  margin-top: 18px;
-  padding-top: 14px;
-  border-top: 2px solid var(--ink);
-  font-size: 16px;
-}
-
 /* ---------- cities: a famous place behind each city's own colour ---------- */
 
 .tw-city {
@@ -2101,8 +2160,8 @@
   .tw-note > p {
     flex: 1 1 150px;
   }
-  .tw-pan {
-    padding: 16px 20px 26px;
+  .tw-slip .tw-cks button {
+    min-height: 42px;
   }
   .tw-city {
     padding: 10px 20px 20px;

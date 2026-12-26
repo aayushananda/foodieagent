@@ -177,7 +177,8 @@ export type Action =
   | { type: 'busy'; busy: string; looking: boolean }
   | { type: 'found'; found: Found; topic: Topic; checked: number; you: string; id: string }
   | { type: 'failed'; note: Notice; back?: Pick<State, 'limits' | 'topic' | 'found'> }
-  | { type: 'answered'; answer: Answer; you: string; id: string; from: Scene }
+  /** `about` is what was open when they asked. */
+  | { type: 'answered'; answer: Answer; you: string; id: string; from: Scene; about: string }
   | { type: 'more'; dishes: TableDish[]; more: boolean; page: number }
   | { type: 'dish'; dish: TableDish; shut: string | null }
   | { type: 'shut'; kitchen: string; shut: string | null }
@@ -288,7 +289,7 @@ export function reduce(s: State, a: Action): State {
         me: { ...next.me!, name: a.kept.name || who.name },
         mine: { ...next.mine, minutes: a.kept.minutes ?? null },
         city: a.kept.city ?? next.city,
-        turns: next.turns.length ? next.turns : talk.words.map((words, i) => ({ id: `r${i}`, you: '', genie: words, steps: [] })),
+        turns: next.turns.length ? next.turns : talk.words.map((words, i) => ({ id: `r${i}`, about: '', you: '', genie: words, steps: [] })),
       };
     }
     case 'caught up':
@@ -358,7 +359,7 @@ export function reduce(s: State, a: Action): State {
       const six = dishesOf(next);
       const limits = force(s);
       const turn: Turn = {
-        id: a.id, you: a.you, genie: speech({ ...next, found: { ...a.found, ...UNSAID } }, six).says,
+        id: a.id, about: '', you: a.you, genie: speech({ ...next, found: { ...a.found, ...UNSAID } }, six).says,
         steps: searchSteps({ city: cityOf(s.city).name, limits, topic: a.topic, kitchen: a.found.kitchen?.name, checked: a.checked, six }),
       };
       // Changing limits by hand only rewrites its own line of the conversation.
@@ -486,7 +487,7 @@ export function foundFrom(s: Pick<State, 'mine'>, laid: Laid, { limits, topic }:
   };
 }
 
-function answered(s: State, { answer: a, you, id, from }: Extract<Action, { type: 'answered' }>): State {
+function answered(s: State, { answer: a, you, id, from, about }: Extract<Action, { type: 'answered' }>): State {
   const { me, mine, city, profile } = person(s, a.person);
   const limits = { ...limitsFrom(a.limits), ...s.touched };
   // Genie was told about their own longest wait as well. It isn't a limit of this ask.
@@ -500,7 +501,9 @@ function answered(s: State, { answer: a, you, id, from }: Extract<Action, { type
   const six = table?.dishes.slice(table.page * 6, table.page * 6 + 6) ?? [];
   const words = saidBy(a);
   const wanted = limits.price != null && mine.price != null && limits.price > mine.price ? limits.price : null;
-  const turn = turnFrom(a, you, words, { id, city: cityOf(city).name, limits: both, kitchen: table?.kitchen?.name ?? null, six, before: s.basket, basket: base.basket });
+  // A question of Genie's about the order stands on the page that it opens, or nobody could answer it.
+  const on = a.asks.length && s.scene === from && (a.lead === 'bill' || a.lead === 'tracking') ? a.lead : about;
+  const turn = turnFrom(a, you, words, { id, about: on, city: cityOf(city).name, limits: both, kitchen: table?.kitchen?.name ?? null, six, before: s.basket, basket: base.basket });
   const next: State = { ...base, found: table, turns: [turn, ...s.turns] };
   if (a.failure && six.length) {
     // The food that is still there keeps its own words.

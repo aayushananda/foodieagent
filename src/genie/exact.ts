@@ -10,6 +10,7 @@ import type { Change, Find, Plan } from './plan.ts';
 import { dishWords, hasSpareNumber, it, labelsIn, numberIn, ofKitchen, onlyPoints, partsOf, placesIn, questionIn, tidy, withoutHelp, count } from './read.ts';
 import { elsewhere, isQuality } from '../silent.ts';
 import { besideIn, type Beside } from './beside.ts';
+import { thanIt, type Than } from './than.ts';
 import { besides, someKitchen, tooMuch, topicOf, unhappy, whyShut, whySo, withTheirName, type Topic } from './service.ts';
 import type { Option, State } from './store.ts';
 
@@ -149,6 +150,8 @@ export type Certain =
   | { by: 'why'; of: 'total_inr' | 'eta_minutes' | 'lid' }
   /** "Too expensive" */
   | { by: 'less'; of: 'total_inr' | 'eta_minutes' }
+  /** "A cheaper one", on the page of a dish. */
+  | { by: 'than'; than: Than }
   /** "Surprise me": the best rated of what they are looking at. */
   | { by: 'best' }
   /** "What else do they have?", and nobody knows who they are. */
@@ -308,6 +311,8 @@ export function certainly(raw: string, previous: State, rules: { affirmative: bo
   if (why) return { by: 'why', of: why };
   const less = tooMuch(raw);
   if (less) return { by: 'less', of: less };
+  const than = open ? thanIt(raw) : null;
+  if (than?.sure) return { by: 'than', than };
   // "Wrong dish, clear it" says what to do about it.
   if (unhappy(raw) && !(['remove', 'empty', 'swap', 'set', 'less', 'add'] as const).some(kind => asksFor(raw, kind))) return { by: 'sorry' };
   const total = text.replace(/[?.! ]+$/, '');

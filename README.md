@@ -160,18 +160,18 @@ It starts Twiggy on your computer, brings all 40 tasks to Genie, and prints the 
 
 ## The brief, point by point
 
-| What it asks for | Does it work? | Where to see it |
+| What it asks for | Works? | Where to see it |
 |---|---|---|
-| **M1**: Accounts with address, diet, allergies and budget | **Works** | On the page: sign up, then “My limits” and your initial at the top right |
-| **M2**: Kitchens, search filters, bills, orders that move by themselves, closed kitchens | **Works** | [contract.mjs](qa/contract.mjs) holds 48 searches in six cities against the menu. [lifecycle.mjs](qa/lifecycle.mjs) followed an order to the door in 17 minutes |
-| **M3**: MCP server with eight tools, a token for each person, and no order without a valid confirmation | **Works** | The Inspector picture above, and [contract.mjs](qa/contract.mjs). A confirmation that was used already gives back the same order, not an error |
-| **M4**: Order in your own words, over several messages, with a question when it's unclear and a yes before the order | **Works**, but not for every sentence | The 40 tasks above. In a test with 100 new sentences, 78 were right on the first try |
-| **M5**: Rules in code: allergies, diet, a second yes above ₹2,000, hidden instructions in the menu | **Works** | [rules.mjs](qa/rules.mjs): 16 attempts to break them, none got through |
-| **M6**: A script that runs at least 25 tasks and reports the results | **Works** | [evaluate.mjs](qa/evaluate.mjs) runs all 40 |
+| **M1**: Accounts with address, diet, allergies and budget | **Yes** | On the page: sign up, then “My limits” and your initial at the top right |
+| **M2**: Kitchens, search filters, bills, orders that move by themselves, closed kitchens | **Yes** | [contract.mjs](qa/contract.mjs) holds 48 searches in six cities against the menu. [lifecycle.mjs](qa/lifecycle.mjs) followed an order to the door in 17 minutes |
+| **M3**: MCP server with eight tools, a token for each person, and no order without a valid confirmation | **Yes** | The Inspector picture above, and [contract.mjs](qa/contract.mjs). A confirmation that was used already gives back the same order, not an error |
+| **M4**: Order in your own words, over several messages, with a question when it's unclear and a yes before the order | **Yes**, but not always | The 40 tasks above. In a test with 100 new sentences, 78 were right on the first try |
+| **M5**: Rules in code: allergies, diet, a second yes above ₹2,000, hidden instructions in the menu | **Yes** | [rules.mjs](qa/rules.mjs): 16 attempts to break them, none got through |
+| **M6**: A script that runs at least 25 tasks and reports the results | **Yes** | [evaluate.mjs](qa/evaluate.mjs) runs all 40 |
 | **G1**: Answers that stream, and the tool calls | **Partly** | The Ask Genie slip shows each tool as it runs. The answer then comes in one piece |
 | **G2**: Remembers what you ordered before | **No** | Genie says that it can't repeat an order |
 | **G3**: Follow the order live in the chat | **Partly** | The page of the order moves by itself. Genie's slip gets no message |
-| **Bonus**: Hinglish | **Works** | Try “Sabse sasta kya hai?” |
+| **Bonus**: Hinglish | **Yes** | Try “Sabse sasta kya hai?” |
 | **Bonus**: Voice | **No** | Not built |
 | **Bonus**: Order together with a shared link | **No** | Not built |
 | **Bonus**: Ideas for the time of day or the weather | **No** | Not built |

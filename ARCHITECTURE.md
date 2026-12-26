@@ -54,13 +54,15 @@ On our own page, code also checks the yes itself. Only a clear yes, typed as the
 
 There is no real kitchen, so a clock plays its part. The server stores only the moment of the order. Whenever somebody looks, it works out the step from the time that has passed. Nothing runs in the background, and a restart loses nothing.
 
-| Time since the order | Step | Cancel? |
-|---|---|---|
-| up to 15 seconds | `PLACED` | yes |
-| up to 1 minute | `ACCEPTED` | yes |
-| up to three quarters of the delivery time | `PREPARING` | no |
-| up to the delivery time | `OUT_FOR_DELIVERY` | no |
-| after that | `DELIVERED` | no |
+| Time since the order | Step |
+|---|---|
+| up to 15 seconds | `PLACED` |
+| up to 1 minute | `ACCEPTED` |
+| up to three quarters of the delivery time | `PREPARING` |
+| up to the delivery time | `OUT_FOR_DELIVERY` |
+| after that | `DELIVERED` |
+
+It can be cancelled in the first minute, until the kitchen starts cooking.
 
 The delivery time is the cooking time plus three minutes for each kilometre from the middle of the city. While an order is on its way, the server looks every three seconds and tells the page when the step has changed.
 

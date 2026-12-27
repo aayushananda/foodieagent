@@ -11,7 +11,7 @@ The organisers' files are not in this repository. The tasks appear here only by 
 3. After that the scripted customer sends at most four more messages. [user.mjs](user.mjs) has all of its rules:
    - It stops as soon as there is an order.
    - It stops after the first answer if the task is not an order, or if nothing that is open can fit it. That first answer has to be right.
-   - If Genie asks with buttons, it presses the first one, but never “Add anyway” for a dish over its own price. This exception was added before run 2, when the site got that button. Run 1 never saw it, and run 2 never needed it.
+   - If Genie asks with buttons, it presses the first one, but never “Add anyway” for a dish over its own price. This exception was added before run 2, when the site got that button. Run 1 never saw it, and runs 2 and 3 never needed it.
    - If there are dishes, it takes the first one that fits the task.
    - If the bill has the wrong number of portions, it says the right number once.
    - It says yes only if the dishes and the total on the bill fit the task. If they don't, it stops.
@@ -73,8 +73,8 @@ GENIE_TURN_LOG=.local/official/my-turns.jsonl node qa/official/local.mjs groq .
 node qa/official/tokens.mjs --run my-run --log .local/official/my-turns.jsonl
 ```
 
-`node qa/official/report.mjs` fills the tables of [the report](../../docs/evaluation/2026-12-26-official-tasks.md) from the results of `run1` and `run2`. `node qa/official/leaks.mjs` looks for private words, keys and names in everything that a branch changes.
+`node qa/official/report.mjs` fills the tables of [the report](../../docs/evaluation/2026-12-26-official-tasks.md) from the results of `run1`, `run2` and `run3`. `node qa/official/leaks.mjs` looks for private words, keys and names in everything that a branch changes.
 
 [evaluate.mjs](../evaluate.mjs) does all of this in one command: it starts a copy of the app, runs the tasks, and counts tokens and cost in the same run.
 
-More scripts are next to this folder. [contract.mjs](../contract.mjs) holds the token, the eight tools, the search filters, closed kitchens and the confirmation against the brief. [lifecycle.mjs](../lifecycle.mjs) does the slow parts: a confirmation after five minutes, and an order until it is delivered. [inspector.mjs](../inspector.mjs) orders one meal with MCP Inspector and takes its picture. None of these three needs a model. [rules.mjs](../rules.mjs) tries to break the rules of the server directly at `/mcp`. [examples.mjs](../examples.mjs) asks Genie six things from [Try it](../../docs/try-it.md) in every city, and holds the answers against the menu. [example.mjs](../example.mjs) plays the example from the organisers' brief to its end.
+More scripts are next to this folder. [contract.mjs](../contract.mjs) holds the token, the eight tools, the search filters, closed kitchens and the confirmation against the brief. [lifecycle.mjs](../lifecycle.mjs) does the slow parts: a confirmation after five minutes, and an order until it is delivered. [inspector.mjs](../inspector.mjs) orders one meal with MCP Inspector and takes its picture. None of these three needs a model. [rules.mjs](../rules.mjs) tries to break the rules of the server directly at `/mcp`. [examples.mjs](../examples.mjs) asks Genie six things from [Try it](../../docs/try-it.md) in every city, and holds the answers against the menu. [example.mjs](../example.mjs) plays the example from the organisers' brief to its end, and [repaired.mjs](../repaired.mjs) says four sentences that used to get a weak answer.

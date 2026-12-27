@@ -17,9 +17,13 @@ export interface Case {
   /** Nobody filled in its label, so nobody can tell. */
   unlisted?: boolean;
   breaks: Kind[];
+  /** What the order would come to with it, when that is more than they want to pay for all of it. */
+  whole?: number;
 }
 /** The limits, for the words. */
 export interface Within {
+  /** What the whole order may cost. */
+  all?: { price: number; under?: boolean };
   price: number | null;
   /** The price has to be under this one, and not the same. */
   under?: boolean;
@@ -61,6 +65,10 @@ export interface Why {
 
 export const number = new Intl.NumberFormat('en-IN', { maximumFractionDigits: 2 });
 export const money = (n: number) => '₹' + number.format(n);
+/** The part of a sentence that has a number in it. When nobody knows the number, there is no such part. */
+export const ifKnown = (n: number | null | undefined, words: (n: number) => string) => (Number.isFinite(n) ? words(n!) : '');
+/** How long an order takes, after what it costs: " and takes about 39 minutes". */
+export const takesAbout = (minutes: number | null | undefined, hi: boolean) => ifKnown(minutes, n => (hi ? `, ${n} minute lagenge` : ` and takes about ${n} minutes`));
 /** Every price is in whole rupees, so "under 300" is kept as 299. In words it stays what they said. */
 export const asSaid = (price: number, under = false) => (under || price % 10 !== 9 ? { under, price } : { under: true, price: price + 1 });
 export const join = (words: string[], and = 'and') =>
@@ -74,9 +82,10 @@ const hard = (all: Kind[]) => Number(all.includes('avoid') || all.includes('diet
  * The nearest dish first. One that breaks a single limit comes before one that breaks two. A higher price or a longer wait
  * comes before an allergy or a diet, because those are the last things anyone should give up.
  */
-export const nearer = (w: Pick<Within, 'price' | 'minutes'>) => (a: Case, b: Case) =>
-  a.breaks.length - b.breaks.length || hard(a.breaks) - hard(b.breaks) ||
-  step(a.price, w.price) + step(a.minutes, w.minutes) - step(b.price, w.price) - step(b.minutes, w.minutes);
+export const nearer = (w: Pick<Within, 'price' | 'minutes' | 'all'>) => {
+  const far = (c: Case) => (c.whole ? step(c.whole, w.all!.price) : step(c.price, w.price)) + step(c.minutes, w.minutes);
+  return (a: Case, b: Case) => a.breaks.length - b.breaks.length || hard(a.breaks) - hard(b.breaks) || far(a) - far(b);
+};
 
 /** The fewest allergens that explain every one of these dishes. One without a label explains nothing. */
 function explaining(all: Case[]) {
@@ -95,7 +104,8 @@ export const tidy = (kind: 'price' | 'minutes', value: number) => (kind === 'pri
 
 /** Null when one of these fits, or when there are none. */
 export function why(cases: Case[], w: Within, wish: Wish, where: Where, hi = false): Why | null {
-  const [first] = [...cases].sort(nearer(w));
+  const near = nearer(w);
+  const [first] = [...cases].sort(near);
   if (!first?.breaks.length) return null;
   const because = first.breaks;
   if (because.length > 1) return { because, says: closest(first, w, wish, hi), change: null, labels: first.has };
@@ -104,15 +114,18 @@ export function why(cases: Case[], w: Within, wish: Wish, where: Where, hi = fal
   const kept = kind === 'avoid' ? cases.filter(c => c.breaks.every(k => k === 'avoid')) : [];
   const labels = explaining(kept).sort((a, b) => w.avoid.indexOf(a) - w.avoid.indexOf(b));
   const blank = kept.some(c => c.unlisted);
-  const value = first[kind === 'minutes' ? 'minutes' : 'price'];
+  const value = first.whole ?? first[kind === 'minutes' ? 'minutes' : 'price'];
   /** Whether the sentence is true for all dishes that keep to these other limits. */
   const holds = (others: Kind[]) => cases.filter(c => !c.breaks.some(k => others.includes(k))).every(c =>
     kind === 'avoid' ? c.unlisted || c.has.some(label => labels.includes(label)) : kind === 'diet' ? c.breaks.includes('diet') : c[kind] >= value);
-  // The other limits are only worth a word when the sentence wouldn't be true without them.
   let rest: Kind[] = (['minutes', 'price', 'diet', 'avoid'] as const).filter(k => k !== kind);
+  // Next to the food on the order, a dish for less can cost too much. Then this one is only the closest, and not the cheapest. Of those that
+  // are as close, the quickest stands first on the table.
+  const cheapest = !first.whole && holds(rest);
+  // The other limits are only worth a word when the sentence wouldn't be true without them. So one that nobody has set never gets a word.
   for (const k of rest) if (holds(rest.filter(other => other !== k))) rest = rest.filter(other => other !== k);
   const only = cases.filter(c => !c.breaks.some(k => rest.includes(k))).length === 1;
-  const says = (hi ? hinglish : english)({ kind, value, labels, blank, rest, only, w, wish, where });
+  const says = cheapest ? (hi ? hinglish : english)({ kind, value, labels, blank, rest, only, w, wish, where }) : closest(first.whole ? first : [...cases].sort((a, b) => near(a, b) || a.minutes - b.minutes)[0]!, w, wish, hi);
   return { because, says, change: kind === 'price' || kind === 'minutes' ? { kind, to: tidy(kind, value) } : { kind: 'avoid' }, labels };
 }
 
@@ -127,7 +140,7 @@ function english({ kind, value, labels, blank, rest, only, w, wish, where }: Tol
     rest.includes('diet') && w.diet === 'eggetarian' ? ' without meat' : '',
     rest.includes('avoid') ? ' without ' + join(avoid, 'or') : '',
     rest.includes('price') ? (cap.under ? ' under ' : ' up to ') + money(cap.price) : '',
-    rest.includes('minutes') ? ' within ' + w.minutes + ' minutes' : '',
+    rest.includes('minutes') ? ifKnown(w.minutes, n => ` within ${n} minutes`) : '',
     where.kitchen ? ' at ' + where.kitchen : where.here ? ' here' : where.later ? ' then' : many ? ' that are open now' : " that's open now",
   ].join('');
   const [has, is] = many ? ['have', 'are'] : ['has', 'is'];
@@ -137,7 +150,7 @@ function english({ kind, value, labels, blank, rest, only, w, wish, where }: Tol
       return (portions > 1 ? `${portions} portions of the ` : 'The ') + `${only ? 'only' : 'cheapest'} ${what} ${many || portions > 1 ? 'cost' : 'costs'} ${money(value)}, and ` +
         (cap.under ? `you want to pay less than ${money(cap.price)}.` : `your limit is ${money(cap.price)}.`);
     case 'minutes':
-      return `The ${only ? 'only' : 'quickest'} ${what} ${many ? 'take' : 'takes'} ${value} minutes, and your limit is ${w.minutes}.`;
+      return `The ${only ? 'only' : 'quickest'} ${what} ${many ? 'take' : 'takes'} ${value} minutes${ifKnown(w.minutes, n => `, and your limit is ${n}`)}.`;
     case 'avoid':
       if (!blank && labels.every(label => wish.labels?.includes(label.replaceAll(' ', '_')))) return `You asked for ${join(labels, 'or')}, and you avoid ${labels.length === 1 ? 'it' : 'both'}.`;
       return `${every}${what} ${has} ${join(blank ? [...labels, 'no list of allergens'] : labels, 'or')}, and you avoid ${blank ? join(labels.length ? labels : avoid) : labels.length === 1 ? labels[0] : labels.length === 2 ? 'both' : 'all of them'}.`;
@@ -151,14 +164,14 @@ function hinglish({ kind, value, labels, blank, rest, w, wish, where }: Told) {
   const cap = asSaid(w.price ?? 0, w.under);
   // Most of these words have a gender in Hindi, and nobody has written it down for every dish. These sentences don't need it.
   const place = (where.kitchen ? where.kitchen + ' mein ' : where.here ? 'Yahan ' : where.later ? 'Tab ' : 'Abhi ') +
-    (rest.includes('price') ? money(cap.price) + (cap.under ? ' se kam mein ' : ' tak ') : '') + (rest.includes('minutes') ? w.minutes + ' minute ke andar ' : '');
+    (rest.includes('price') ? money(cap.price) + (cap.under ? ' se kam mein ' : ' tak ') : '') + (rest.includes('minutes') ? ifKnown(w.minutes, n => n + ' minute ke andar ') : '');
   const what = (rest.includes('diet') ? { any: '', jain: 'Jain ', vegetarian: 'veg ', eggetarian: 'bina meat ke ' }[w.diet] : '') +
     (rest.includes('avoid') ? 'bina ' + join(avoid, 'ya') + ' ke ' : '') + wish.one;
   switch (kind) {
     case 'price':
       return `${place}${portions > 1 ? portions + ' ' : ''}${what} ka sabse kam daam ${money(value)} hai, aur aapki limit ${money(cap.price)}${cap.under ? ' se kam' : ''} hai.`;
     case 'minutes':
-      return `${place}${what} mein kam se kam ${value} minute lagenge, aur aapki limit ${w.minutes} minute hai.`;
+      return `${place}${what} mein kam se kam ${value} minute lagenge${ifKnown(w.minutes, n => `, aur aapki limit ${n} minute hai`)}.`;
     case 'avoid':
       if (blank) return `${place}${labels.length ? `har ${what} mein ${join(labels, 'ya')} hai, ya uske` : `kisi ${what} ke`} allergens likhe nahi hain, aur aapko ${join(labels.length ? labels : avoid, 'ya')} nahi chahiye.`;
       if (labels.every(label => wish.labels?.includes(label.replaceAll(' ', '_')))) return `Aapne ${join(labels, 'ya')} maanga, lekin aapko ${labels.length === 1 ? labels[0] : 'dono'} nahi chahiye.`;
@@ -170,8 +183,9 @@ function hinglish({ kind, value, labels, blank, rest, w, wish, where }: Told) {
 }
 
 /** Everything that is wrong with one dish, such as "has dairy and costs ₹40 more than your limit". */
-export function against(c: Case, w: Pick<Within, 'price' | 'under' | 'minutes' | 'diet'>, hi = false): string {
-  const over = c.price - asSaid(w.price ?? 0, w.under).price;
+export function against(c: Case, w: Pick<Within, 'price' | 'under' | 'minutes' | 'diet' | 'all'>, hi = false): string {
+  const cost = c.whole ?? c.price;
+  const over = cost - (c.whole ? asSaid(w.all!.price, w.all!.under) : asSaid(w.price ?? 0, w.under)).price;
   const all = (['avoid', 'diet', 'price', 'minutes'] as const).filter(kind => c.breaks.includes(kind)).map(kind => {
     switch (kind) {
       case 'avoid':
@@ -181,8 +195,8 @@ export function against(c: Case, w: Pick<Within, 'price' | 'under' | 'minutes' |
         if (w.diet === 'eggetarian') return hi ? 'ismein meat ya fish hai' : 'has meat or fish';
         return hi ? `yeh ${w.diet === 'jain' ? 'Jain' : 'vegetarian'} nahi hai` : `isn't ${w.diet === 'jain' ? 'marked Jain' : 'vegetarian'}`;
       case 'price':
-        if (!over) return hi ? 'yeh poore ' + money(c.price) + ' ka hai' : 'costs exactly ' + money(c.price);
-        return hi ? `yeh aapki limit se ${money(over)} zyada hai` : `costs ${money(over)} more than your limit`;
+        if (!over) return hi ? (c.whole ? 'usse order poore ' : 'yeh poore ') + money(cost) + ' ka hai' : (c.whole ? 'brings your order to exactly ' : 'costs exactly ') + money(cost);
+        return hi ? `${c.whole ? 'usse order' : 'yeh'} aapki limit se ${money(over)} zyada hai` : c.whole ? `brings your order ${money(over)} over your limit` : `costs ${money(over)} more than your limit`;
       case 'minutes': {
         const late = c.minutes - w.minutes!;
         return hi ? `ise ${late} minute zyada lagenge` : `takes ${late} minute${late === 1 ? '' : 's'} longer than your limit`;

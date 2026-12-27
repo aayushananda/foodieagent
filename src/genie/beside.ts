@@ -11,6 +11,8 @@ export type Beside = {
   wish: string;
   /** Whether these words can only mean a dish or the order in front of them. */
   sure: boolean;
+  /** "From the same kitchen" is the one on their order, unless they are looking at another one. */
+  there?: true;
 };
 const points = /^(?:it|this|that|these|those|them|these two|both|(?:the |this |that )?(?:first|second|third|fourth|fifth|sixth|last|1st|2nd|3rd|4th|5th|6th)(?: (?:one|dish))?|(?:this|that|the|my|our) (?:one|dish|order|meal|food|main|cart|basket|bill|plate))$/;
 const [together, withIt] = ['(?:with|alongside|along with|next to)', '(?:for|with|alongside|along with|next to|to go with)'];
@@ -19,6 +21,8 @@ const patterns = [
   new RegExp(`\\b(?:goes|go|going|pairs?|paired|pairing|works?|suits?|tastes?) (?:\\w+ ){0,2}?${together} (.+)$`),
   // "What should I have with this?", "something to drink with it"
   new RegExp(`\\b(?:have|eat|get|order|take|try|drink|add|serve|want|need|sip|munch|dip|recommend|suggest) (?:\\w+ ){0,3}?${together} (.+)$`),
+  // "What can I add to that?"
+  /\b(?:what|which|anything|something)\b(?: \w+){0,4} (?:add|put|get|order) (?:\w+ ){0,2}?(?:to|on) (it|this|that|these|those|them|(?:my|the|this|that|our) (?:order|bill|cart|basket|meal))$/,
   // "Sides for this", "any bread with it", "something sweet with the biryani"
   new RegExp(`\\b(?:sides?|side dish(?:es)?|accompaniments?|add ?-?ons?|extras?|drinks?|beverages?|breads?|rice|naan|roti|desserts?|sweets?|salads?|starters?|snacks?|something|anything|what else|which \\w+|any \\w+) (?:\\w+ ){0,3}?${withIt} (.+)$`),
 ];
@@ -40,6 +44,11 @@ export function besideIn(raw: string): Beside | null {
     const it = /^(?:is|us|in|un|iss|uss)$/.test(whose);
     return { with: it ? 'it' : `${before} ${whose}`.trim(), wish: left(it ? `${before} ${after}` : after!), sure: it || /\b(?:order|(?:pehl|dusr|doosr|teesr|tisr|chauth|akhir|aakhir)\w* (?:wal[aei]|dish))$/.test(whose) };
   }
+  // "What else could we have?" is about more of the same order, when there is one.
+  if (/^(?:(?:so|and|ok|okay|hmm|well|cool|great|now)[, ]+)*(?:what|anything) else (?:(?:can|could|should|do|would|shall|might) (?:i|we)|is there|there is|there)(?: (?:add|have|get|order|eat|take|want|to add|to have|to eat))*$|^(?:aur )(?:kya|kuch) (?:aur )?(?:le|add|order|mangwa|manga|kha)\w*(?: \w+){0,3}$/.test(text)) return { with: 'my order', wish: '', sure: false };
+  if (/^(?:(?:so|and|ok|okay|hmm)[, ]+)*(?:any|some|what|which|got any|do (?:you|they) have(?: any)?) (?:good |nice |other )?(?:sides?|side dish(?:es)?|accompaniments?|add ?-?ons?|extras?)(?: (?:are there|do (?:you|they) have|is there|here|too|as well))?$/.test(text)) return { with: 'my order', wish: '', sure: false };
+  const [, from] = /^(.*\b(?:more|else|other|others|another|dishes|something|anything|aur|kuch|kya)\b.*?)\b(?:(?:from|at|in|of) (?:this|that|the same|their|same)(?: (?:kitchen|restaurant|place|one))|from (?:there|here|them)|(?:yahan|wahan|yahin|wahin|isi|usi|us|is)(?: (?:kitchen|restaurant))? se)\b/.exec(text) ?? [];
+  if (from !== undefined) return { with: 'my order', wish: left(from.replace(/\b(?:more|other|others|another|dishes|food|same|options?|milega|milta|sakta|hai|mil)\b/g, ' ')), sure: false, there: true };
   for (const pattern of patterns) {
     const match = pattern.exec(text);
     const dish = match?.[1]?.replace(/ (?:please|too|also|now|today|tonight|then)$/, '').trim();

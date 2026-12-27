@@ -10,7 +10,7 @@ import { receipt } from '../orders.ts';
 import { listedAllergens, type Clock } from '../policy.ts';
 import { id, inr, publicProfile, restrictions, type Ask, type Principal } from '../profile.ts';
 import { plainWords } from '../names.ts';
-import { isKitchen, onScreen, present, settled, type Limits, type Topic } from '../wants.ts';
+import { isKitchen, oneWord, onScreen, present, settled, type Limits, type Topic } from '../wants.ts';
 
 // What the web app sends and receives. Only the fields its screens use, and never the whole catalogue.
 
@@ -37,22 +37,28 @@ const diets = { any: 'nonveg', eggetarian: 'eggetarian', vegetarian: 'veg', jain
 export const asked = (l: Pick<Limits, 'diet' | 'avoid'>): Ask => ({ diet: diets[l.diet], allergens: l.avoid });
 /** The usual spelling of what they are looking for. The page compares it with the names of dishes, and doesn't know any other. */
 export const spelledOut = (found: Topic): Topic => {
-  const usual = (word: string) => (isKitchen(word) || plainWords(word) === word.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim() ? word : plainWords(word));
+  const usual = (word: string) => {
+    const plain = oneWord(plainWords(word));
+    return isKitchen(word) || plain === word.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim() ? word : plain;
+  };
   const each = (words?: string[]) => words?.map(usual);
   const { query, with: all, with_any: any, without, parts, ...rest } = found;
   return { ...rest, ...(query && { query: usual(query) }), ...(parts && { parts: parts.map(part => ({ ...part, name: usual(part.name) })) }), ...(all && { with: each(all) }), ...(any && { with_any: each(any) }), ...(without && { without: each(without) }) };
 };
 /** What Genie has in mind after its last search. */
-export function fromState(state: Pick<State, 'filters' | 'parts' | 'eggOnly' | 'each' | 'choices' | 'kept'>): { limits: Limits; topic: Topic } {
-  const { parts, eggOnly, each, choices, kept } = state;
-  const search = settled(state.filters ?? {});
-  // On the screen a price limit counts for the whole order. A price for one more dish is a part of what they are looking for.
-  const { max_price_inr: most, under_inr: under } = search;
-  const price = present({ at_most: most === kept?.max_price_inr ? undefined : most, under });
-  const own = each && choices?.length && Object.keys(price).length;
-  const { limits, topic: { with_any, ...found } } = onScreen(own ? ofOrder(state) : search, eggOnly);
-  const rest = own ? { ...found, ranges: { ...found.ranges, total_inr: { ...found.ranges?.total_inr, ...price } } } : found;
-  return { limits, topic: spelledOut(parts ? { ...rest, parts } : { ...rest, ...(with_any && { with_any }) }) };
+export function fromState(state: Pick<State, 'filters' | 'parts' | 'eggOnly' | 'kept'>): { limits: Limits; topic: Topic } {
+  const { parts, eggOnly, kept } = state;
+  const [search, whole] = [settled(state.filters ?? {}), ofOrder(state)];
+  // On the screen a limit counts for the whole order. A price or a time for one more dish is a part of what they are looking for.
+  const { max_price_inr, under_inr, max_eta_minutes } = whole;
+  const own = {
+    total_inr: { at_most: search.max_price_inr === max_price_inr ? undefined : search.max_price_inr, under: search.under_inr === under_inr ? undefined : search.under_inr },
+    eta_minutes: { at_most: search.max_eta_minutes === max_eta_minutes ? undefined : search.max_eta_minutes },
+  };
+  const { limits, topic: { with_any, ranges: found = {}, ...rest } } = onScreen({ ...search, max_price_inr, under_inr, max_eta_minutes }, eggOnly || kept?.eggs);
+  const ranges = present({ ...found, ...Object.fromEntries((['total_inr', 'eta_minutes'] as const).map(name => { const range = present({ ...found[name], ...present(own[name]) }); return [name, Object.keys(range).length ? range : undefined]; })) });
+  const topic = { ...rest, ...(Object.keys(ranges).length && { ranges }) };
+  return { limits, topic: spelledOut(parts ? { ...topic, parts } : { ...topic, ...(with_any && { with_any }) }) };
 }
 
 export const tail = (value: string) => value.slice(-4).toUpperCase();

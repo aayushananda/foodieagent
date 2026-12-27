@@ -62,6 +62,17 @@ export const anyKitchen = /\b(?:any|all|other|every|another|different|kisi bhi|k
  */
 const ways: [RegExp, string][] = ([
   ['never ?mind', ','],
+  ['(?:from|off|on) the streets?|street[- ]?style|road ?side(?: food)?', 'street food'],
+  // "A little hotter", and not "and hot"
+  ['(?:that|which(?:ever)?|jo) (?:gets? here|comes?|arrives?|reaches(?: me| us)?|is here|gets? to (?:me|us)) (?:the )?(?:first|soonest|earliest|fastest|quickest)', 'quickest'],
+  // "Something that arrives earlier" is quicker, and "halka teekha" is mild.
+  ['(?:(?:that|which|to) )?(?:arrives?|comes?|reach(?:es)?|gets?|be|is)(?: (?:here|there|me|us|to me|to us|delivered))*(?: (?:a bit|much|even))? (?:earlier|sooner|faster|quicker)|(?:takes?|with) (?:a bit |much )?less (?:time|waiting|wait)|(?:pehle|jaldi) (?:aane|pahunchne) wal[aei]', 'quicker'],
+  ['halk[aei] (?:sa |si |se )?(?:t[ei]+kh[aei]|spicy|mirch)', 'mild'],
+  ['(?:thoda|thodi|zara|isse|usse) (?:sa |si )?(?:aur |zyada |jyada )+(?:t[ei]+kh[aei]|spicy|chatpat[aei])', 'spicier'],
+  // "Something not as hot" is milder than this one
+  ["(?:not|isn'?t|aren'?t) (?:quite |nearly |half )?as (?:spicy|hot|t[ei]+kh[aei])(?: as (?:this|that|it|these|those)(?: one)?)?", 'less spicy'],
+  ["(?:not|isn'?t|aren'?t) (?:quite |nearly |half )?as (?:expensive|costly|pricey|dear|mehng[aei])(?: as (?:this|that|it|these|those)(?: one)?)?", 'cheaper'],
+  ["(?:not|isn'?t|aren'?t) (?:quite |nearly |half )?as (?:slow|late)(?: as (?:this|that|it|these|those)(?: one)?)?", 'quicker'],
   // "Not spicy at all" and "bilkul teekha nahi" leave no room for a mild one
   [`(?:not|non|isn'?t|aren'?t|never) (?:at all |even (?:a (?:bit|little) )?|the (?:least|slightest)(?: bit)? )(?:spicy|hot)|(?:completely |totally |absolutely )(?:not |non[ -]?|un)spicy|(?:not |non[ -]?|un)spicy (?:at all|whatsoever|in the (?:least|slightest))`, 'no spice'],
   [`(?:bilkul|zara|thoda|ek ?dum) (?:sa |bhi )*(?:t[ei]+kh[aei]|spicy) (?:nahi|nahin|nai|na)|(?:t[ei]+kh[aei]|spicy) (?:bilkul|zara|thoda) (?:sa |bhi )*(?:nahi|nahin|nai|na)`, 'no spice'],
@@ -302,7 +313,7 @@ export function priceIn(raw: string): { inr: number; strict: boolean } | null {
     of(text.match(/(?:₹|\brs\.?\s*)?\b(\d[\d,]*)\s*(?:rupees?|rupaye|rs)?\s*(?:at (?:the )?most|max(?:imum)?|tops|or (?:less|below|under|lower))\b/)) ??
     of(text.match(/(?:₹|\brs\.?\s*)?(\d[\d,]*)\s*(?:rupees?|rupaye|rs)?\s*(?:ke andar|tak|ke (?:aas ?paas|kareeb|karib))\b/)) ??
     // Without a word such as "rupees", a small number is more likely a count or a time.
-    (loose && loose.inr >= 50 ? loose : null) ?? of(text.match(/(?:₹|\brs\.?)\s*(\d[\d,]*(?:\.\d{1,2})?)/)) ?? of(text.match(/\b(\d[\d,]*)\s*(?:rupees?|rupaye|bucks|\/-)/)) ??
+    (loose && loose.inr >= 50 ? loose : null) ?? of(text.match(/(?:₹|\brs\.?)\s*(\d[\d,]*(?:\.\d{1,2})?)/)) ?? of(text.match(/\b(\d[\d,]*)\s*(?:rupees?|rupaye|bucks|rs\b|\/-)/)) ??
     of(text.match(/\b(\d{2,}) (?:mein|me)\b/));
 }
 /** Words that ask for more than an amount instead of less. */
@@ -342,8 +353,10 @@ export const opens = /\b(?:open\w*|still up|late night|clos(?:e|es|ing)|khul\w*|
 /** "I'm vegetarian" is about the person, so it holds for everything that comes after it. */
 export function eats(raw: string): 'veg' | 'jain' | 'eggetarian' | 'vegan' | null {
   const text = raw.toLowerCase().replace(/[’‘`´]/g, "'").replace(/\s+/g, ' ');
-  if (/\b(?:not|no longer|nahi|nahin)\b[^,.!?]*\b(?:veg|vegetarian|jain|vegan)\b/.test(text)) return null;
-  const who = text.match(/^(?:(?:hi|hey|hello)[, ]+)?(?:an? |pure |strict )*(veg|vegetarian|vegan|jain|eggetarian|veggie) here\b/)?.[1] ?? text.match(/\b(?:main|mai|hum(?: log| sab| dono)?|mere ghar mein|ghar mein|ghar pe)(?: (?:toh?|sirf|bas|keval|sab|log|pure|hi))* (veg|vegetarian|jain|shakahari)(?: (?:hi|khana|food))* kh\w+/)?.[1] ?? text.match(/\b(?:i am|i'm|im|i(?:'ve| have) been|we(?:'ve| have) been|we are|we're|main|mai|hum|hum log|mein)\s+(?:(?:a|an|all|both|also|just|only|pure|strictly|strict|toh|to|ek|sab|log)\s+)*(pure veg|veg|vegetarians?|veggie|jains?|vegans?|egg[ei]tarians?|shakahari)\b/)?.[1] ??
+  if (/\b(?:not|no longer|nahi|nahin)\b[^,.!?]*\b(?:veg|vegetarian|jain|vegan)\b|\b(?:veg|vegetarian|jain|vegan|shakahari) (?:nahi|nahin)\b/.test(text)) return null;
+  const who = text.match(/^(?:(?:hi|hey|hello)[, ]+)?(?:an? |pure |strict )*(veg|vegetarian|vegan|jain|eggetarian|veggie) here\b/)?.[1] ?? text.match(/\b(?:main|mai|hum(?: log| sab| dono)?|mere ghar mein|ghar mein|ghar pe)(?: (?:toh?|sirf|bas|keval|sab|log|pure|shudd?h|ekdum|hi))* (veg|vegetarian|jain|shakahari)(?: (?:hi|khana|food))* kh\w+/)?.[1] ?? text.match(/\b(?:i am|i'm|im|i(?:'ve| have) been|we(?:'ve| have) been|we are|we're|main|mai|hum|hum log|mein)\s+(?:(?:a|an|all|both|also|just|only|pure|strictly|strict|shudd?h|ekdum|toh|to|ek|sab|log)\s+)*(pure veg|veg|vegetarians?|veggie|jains?|vegans?|egg[ei]tarians?|shakahari)\b/)?.[1] ??
+    // "Ghar pe sab jain hain", "everyone here is vegetarian"
+    text.match(/\b(?:(?:ghar|family|pariva+r)(?: (?:pe|par|mein|me|ke))?(?: (?:sab(?:hi)?|saare|log|hum|toh?|pure|shudd?h))+ |(?:everyone|everybody|(?:all|both) of us|(?:my|our|the)(?: whole| entire)? family)(?: (?:here|at home|at (?:this|the) table|in (?:this|my|our) (?:house|home|family)))? (?:is|are) (?:(?:a|all|also|pure|strictly|strict) )*)(veg|vegetarians?|jains?|vegans?|egg[ei]tarians?|shakahari)\b/)?.[1] ??
     (/\b(?:i|we)(?: all| both)? (?:don't|dont|do not|never|can't) eat (?:any )?(?:meat|non[ -]?veg|chicken)\b|\b(?:main |hum )?(?:meat|non[ -]?veg|maas) nahi(?:n)? kha\w*\b/.test(text) ? (/\begg|\band[ae]\b/.test(text) ? 'eggetarian' : 'veg') : undefined);
   if (!who) return null;
   return who.startsWith('jain') ? 'jain' : who.startsWith('vegan') ? 'vegan' : who.startsWith('egg') ? 'eggetarian' : 'veg';

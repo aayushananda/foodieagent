@@ -7,7 +7,7 @@ export const TOOLS = {
   add_to_cart: { busy: 'Changing it', done: 'Changed your order', icon: 'bag' },
   view_cart: { busy: 'Checking your order', done: 'Checked your order', icon: 'bag' },
   preview_order: { busy: 'Working out the total', done: 'Worked out the total', icon: 'hold' },
-  place_order: { busy: 'Placing your order', done: 'Placed your order, after your yes', icon: 'check' },
+  place_order: { busy: 'Placing your order', done: 'Placed your order', icon: 'check' },
   track_order: { busy: 'Checking where it is', done: 'Checked where your order is', icon: 'look' },
   cancel_order: { busy: 'Cancelling it', done: 'Cancelled your order', icon: 'check' },
 } as const satisfies Record<string, { busy: string; done: string; icon: Step['icon'] }>;

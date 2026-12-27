@@ -269,7 +269,7 @@ const found = 'Sweet Lassi gets to you first.';
 const cannot = "Genie can't chat right now. Try a dish name, or use the limits above.";
 const reply = (page: Page, more: Partial<Answer>): Answer => ({
   ...page.me(), says: found, asks: [], sets: [], steps: [{ tool: 'search_restaurants', ok: true }], failure: null, lead: 'results',
-  order: null, sure: false, limits: { price: null, minutes: null, taste: null, diet: 'any', avoid: [] }, topic: {}, kitchen: null,
+  order: null, sure: false, swap: null, limits: { price: null, minutes: null, taste: null, diet: 'any', avoid: [] }, topic: {}, kitchen: null,
   table: page.laid(menu.slice(0, 6)), ...more, talk: { version: 1, avoid: [], words: [], ...more.talk },
 });
 async function asked(page: Page, words: string, more: Partial<Answer>) {

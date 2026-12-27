@@ -62,5 +62,6 @@ test('words that no menu can answer need no model either', async t => {
   assert.equal(await says('italian'), 'No kitchen in Pune has Italian food. Shall I show you the best rated dishes?');
   assert.equal(await says('cold drink'), 'No kitchen in Pune has cold drinks. Shall I show you the best rated dishes?');
   assert.equal(await says('breakfast'), "The menu doesn't say which dishes are good for breakfast. Shall I show you the best rated dishes?");
-  assert.equal(await says('kuch halka'), 'Menu mein yeh nahi likha ki kaunsi dish light hai. Sabse achhi rating wali dishes dikhaun?');
+  // Light food is the food of the healthy kitchens. None of them is open in Pune, so mild dishes come nearest.
+  assert.equal(await says('kuch halka'), 'Pune mein abhi koi healthy kitchen khula nahi hai, isliye yeh kam teekhi dishes hain. Kaunsa chahiye?');
 });

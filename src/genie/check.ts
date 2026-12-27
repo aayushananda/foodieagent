@@ -196,6 +196,8 @@ const added = /\b(?:and|n|aur|plus|also|bhi|with|along)\b|&/i;
 export function allOfThese(text: string, search: SearchInput, last: SearchInput = {}): SearchInput {
   const { with_any: any = [], ...rest } = search;
   if (any.length < 2 || choice.test(text)) return search;
+  // "Fish or prawns", and then "in 45 minutes": it is still either of the two.
+  if (last.with_any && any.every(word => last.with_any!.some(other => plainWords(other) === plainWords(word)))) return search;
   // "Isn't hot" asks for something mild, and so does "too spicy".
   const cool = (term: Term): Term => (term.wants === false && term.meaning?.is === 'taste' && hotOrNot(term.meaning.range) === 'hot' ? { ...term, meaning: meaningOf('mild'), wants: true } : term);
   const terms = termsIn(text).map(cool).filter(term => term.wants !== false);

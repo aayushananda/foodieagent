@@ -6,7 +6,8 @@ import {
   saidBy, savedFrom, savedTo, searchSteps, turnFrom, UNLISTED, type TableDish,
 } from '../web/src/twiggy/convert.ts';
 import type { Answer, Laid, Receipt, Topic, Tray } from '../web/src/twiggy/api.ts';
-import { mustGo, NONE } from '../web/src/table/lib/limits.ts';
+import { mustGo, NONE, reasons } from '../web/src/table/lib/limits.ts';
+import { nextOf } from '../web/src/twiggy/state.ts';
 import { heading, pieces } from '../web/src/table/lib/words.ts';
 import type { Limits } from '../web/src/table/types.ts';
 
@@ -88,9 +89,11 @@ test('a menu only shows what they asked for, and the heading says what that is',
     ['D1,D2', 'D1', 'D2', 'D2', 'D2', '']);
   assert.deepEqual([kept({ ranges: { spice_level: { at_least: 2 } } }), kept({ ranges: { spice_level: { under: 2 } } }), kept({ parts: [{ name: 'dosa', quantity: 2 }, { name: 'idli', quantity: 1 }] })],
     ['D1', 'D2', 'D1']);
-  // What one more dish may cost, for as many portions as they want.
+  // What one more dish may cost is a limit. A dish that costs more is there, and its lid says why.
   const price = dosa.price;
-  assert.deepEqual([kept({ ranges: { total_inr: { under: price } } }), kept({ ranges: { total_inr: { at_most: price } }, query: 'dosa' }), kept({ ranges: { total_inr: { at_most: price } }, query: 'dosa', quantity: 2 })], ['', 'D1', '']);
+  const lid = (topic: Topic) => reasons(dosa, { ...NONE, ...nextOf({ topic, found: null }) }).map(r => r.short).join();
+  assert.equal(kept({ ranges: { total_inr: { under: price } }, query: 'dosa' }), 'D1');
+  assert.deepEqual([lid({ ranges: { total_inr: { under: price } } }), lid({ ranges: { total_inr: { at_most: price } } }), lid({ ranges: { total_inr: { at_most: price } }, quantity: 2 })], ['₹1 over', '', `₹${price} over`]);
   const says = (topic: Topic) => pieces(heading(NONE, topic)).join(' ');
   assert.deepEqual([says({}), says({ query: 'biryani' }), says({ cuisine: 'Street Food', ranges: { spice_level: { at_most: 2 } } })],
     ['Something of any taste', 'Biryani', 'Mild street food']);

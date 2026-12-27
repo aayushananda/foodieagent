@@ -12,6 +12,7 @@ import { transaction } from '../db.ts';
 import { Problem } from '../errors.ts';
 import type { Hooks } from '../genie/client.ts';
 import { Controller } from '../genie/controller.ts';
+import { held } from '../genie/finding.ts';
 import { binding, current } from '../genie/intent.ts';
 import { measureTurn, progressSent } from '../genie/metrics.ts';
 import { disabled, type Provider } from '../genie/provider.ts';
@@ -19,7 +20,7 @@ import { Conversations, stale, type Kept, type Session, type State } from '../ge
 import { lockProfile } from '../identity.ts';
 import { id, normalizeAllergens, type Principal } from '../profile.ts';
 import { facts, lay } from './lay.ts';
-import { present, searchArgs } from '../wants.ts';
+import { present, searchArgs, spicy } from '../wants.ts';
 import { active, fromState, limits, orders, standing, talk, topic, type Limits, type Topic } from './shapes.ts';
 
 /** Words that someone typed, and what is on their table while they say them. */
@@ -56,14 +57,24 @@ class Watched extends Conversations {
   }
 }
 
-/** The limits that somebody has set by hand. These stay for whatever they ask next, until they change them again. */
-function byHand(kept: Kept, before: Limits, now: Limits, all: boolean): Kept {
-  const { max_price_inr, max_eta_minutes, ...eats } = kept;
-  return present({
-    max_price_inr: all || before.price !== now.price ? now.price ?? undefined : max_price_inr,
-    max_eta_minutes: all || before.minutes !== now.minutes ? now.minutes ?? undefined : max_eta_minutes,
-    ...(all || before.diet !== now.diet ? { veg_only: now.diet === 'vegetarian', jain_only: now.diet === 'jain', eggs: now.diet === 'eggetarian' } : eats),
-  });
+/**
+ * What holds for whatever they ask next. The page shows all of it, and they can change it there, so the page is right. Genie knows
+ * some of it better, such as "under 300" for a price of 299, and that stays for as long as nobody has moved it.
+ */
+function byHand(kept: Kept, before: ReturnType<typeof fromState>, { limits: { price, minutes, taste, diet }, topic, fresh }: Pick<Question, 'limits' | 'topic' | 'fresh'>): Pick<State, 'kept' | 'passing'> & { still: boolean } {
+  const [was, now] = [before.topic.ranges ?? {}, topic.ranges ?? {}];
+  const same = (name: keyof typeof was) => !fresh && isDeepStrictEqual(was[name], now[name]);
+  const money = present({ max_price_inr: kept.max_price_inr, under_inr: kept.under_inr });
+  const numbers = same('total_inr') && same('eta_minutes');
+  return {
+    still: numbers,
+    kept: present({
+      ...(price === null ? {} : !fresh && price === before.limits.price && Object.keys(money).length ? money : { max_price_inr: price }), max_eta_minutes: minutes ?? undefined,
+      veg_only: diet === 'vegetarian', jain_only: diet === 'jain', eggs: diet === 'eggetarian', loose: !fresh && diet === before.limits.diet && ['vegetarian', 'jain'].includes(diet) ? kept.loose : undefined,
+      ...(taste === before.limits.taste && same('spice_level') ? { spice: kept.spice, met: kept.met } : { spice: taste === 'spicy' ? { at_least: spicy } : now.spice_level }),
+      one: numbers ? kept.one : undefined,
+    }),
+  };
 }
 
 // Puts the table into Genie's conversation. People also change limits, dishes and the bill by hand, and Genie has to
@@ -80,14 +91,20 @@ function onTheTable(state: State, version: number, input: Question, cart: Cart, 
     isDeepStrictEqual(before.topic, topic) && (state.filters?.restaurant_id ?? null) === kitchen;
   // The table can't show two dishes as one choice, so Genie's own list stands until something changes.
   const sets = same && state.choices?.some(choice => choice.items);
+  const { kept = {}, still } = byHand(state.kept ?? {}, before, input);
+  // Whatever holds has a place of its own, and goes back into the search from there.
+  const { spice_level: _spice, ...ranges } = topic.ranges ?? {};
+  const own = searchArgs({ price: null, minutes: null, diet: 'any', taste: limits.taste === 'sweet' ? 'sweet' : null, avoid }, { ...topic, ranges: Object.keys(ranges).length ? ranges : undefined }, kitchen ?? undefined);
   const next: State = {
     history: state.history, orders: live, bound: binding(cart), busy: false, language: state.language, eggOnly: limits.diet === 'eggetarian', allergic: state.allergic,
-    ...(!fresh && { dialogue: state.dialogue, focus: state.focus, asked: state.asked, each: state.each, silent: state.silent }), kept: byHand(state.kept ?? {}, before.limits, limits, fresh),
+    ...(!fresh && { dialogue: state.dialogue, focus: state.focus, asked: state.asked, silent: state.silent,
+      // With an order that was placed by hand since, the next one is a new one.
+      wondered: live.every(id => state.orders?.includes(id)) ? state.wondered : undefined }), kept, ...(still && { passing: state.passing }),
     kitchen: rows.find(({ r }) => r.id === kitchen)?.r.name ?? (kitchen && kitchen === state.filters?.restaurant_id ? state.kitchen : undefined),
-    filters: searchArgs({ ...limits, avoid }, topic, kitchen ?? undefined), parts: topic.parts,
+    filters: held(own, kept, avoid, topic.parts), parts: topic.parts,
     choices: sets ? state.choices : screenDishIds.flatMap(dish => rows.filter(({ d }) => d.id === dish).map(row => facts(row, user, now, topic.quantity))),
     // The question goes along with Genie's own words. Without them nobody could tell what a "yes" is to.
-    ...(same && { pending: state.pending, message: state.message, nextOffset: state.nextOffset, rest: state.rest, beside: state.beside }),
+    ...(same && { pending: state.pending, message: state.message, nextOffset: state.nextOffset, rest: state.rest, beside: state.beside, swap: state.swap }),
   };
   return next;
 }
@@ -259,6 +276,8 @@ export class Table {
       const now = await standing(db, clock, owner);
       const user = await lockProfile(db, owner);
       const live = now.orders.filter(active);
+      // The dish on the bill that makes way for one of these.
+      const swap = state.swap && (await readBasket(db, owner)).lines.find(line => line.line_id === state.swap)?.dish_id;
       const changed = now.cart.id !== before.cart_id || now.cart.revision !== before.revision;
       const kitchen = state.filters?.restaurant_id ?? null;
       // A question leaves the dishes as they are. Only a search, a fresh start or another kitchen brings new ones.
@@ -278,13 +297,18 @@ export class Table {
       const named = live.filter(order => order.lines.every(line => words.includes(line.dish.name)));
       // What Genie asks can be answered with a button.
       const asks = pending?.kind === 'either' ? pending.options.map(option => option.label) : pending?.kind === 'which' ? pending.orders.map(order => order.label)
-        : pending?.kind === 'change' ? pending.among?.map(({ label }) => label) ?? []
-        // A price from this chat can make way, and the cap in My limits can't.
-        : pending?.kind === 'cheaper' ? [...(pending.anyway ? [pending.anyway.length ? 'Add anyway' : 'Keep it anyway'] : []), 'Show cheaper ones'] : [];
+        : pending?.kind === 'change' ? pending.among?.map(({ label }) => label) ?? [] : pending?.kind === 'clarify' ? pending.labels ?? []
+        // What they asked for in this chat can make way, and the cap in My limits can't.
+        : pending?.kind === 'cheaper' ? [...(pending.anyway ? [pending.anyway.length ? 'Add anyway' : 'Keep it anyway'] : []), pending.over?.some(limit => limit !== 'price') ? 'Show what fits' : 'Show cheaper ones']
+        : pending?.kind === 'widen' && pending.spice ? ['Any spice is fine'] : [];
+      // "Shall I add it anyway?" is about this dish. Whoever can't see it has to hear what it costs by itself.
+      const [one] = pending?.kind === 'cheaper' && pending.anyway?.length === 1 ? pending.anyway : [];
+      const line = one?.line && !one.dish ? (await readBasket(db, owner)).lines.find(({ line_id }) => line_id === one.line)?.dish_id : undefined;
+      const dear = one?.dish && !one.dish.items ? { name: one.dish.dish_name, price: one.dish.price_inr } : now.cart.lines.find(({ dish }) => dish.id === line)?.dish;
       const order = pending?.kind === 'cancel' ? pending.order
         : (now.orders.find(order => !known.includes(order.id)) ?? (named.length === 1 ? named[0] : live[0]))?.id;
       return {
-        ...now, talk: talk(state, version), says: words, asks, sets: sets(state), steps, failure, lead,
+        ...now, talk: talk(state, version), says: words, asks, ...(dear && { dear: { name: dear.name, price: dear.price } }), swap: swap || null, sets: sets(state), steps, failure, lead,
         order: lead === 'tracking' ? order ?? null : null, limits, topic: asked.topic, kitchen: asked.kitchen,
         // Genie wants to know whether to cancel this order. Its page then asks the same, with its own two buttons.
         sure: lead === 'tracking' && pending?.kind === 'cancel',
@@ -297,7 +321,7 @@ export class Table {
     const offered = [...new Set((state.choices ?? []).flatMap(choice => (choice.items ?? [choice]).map(dish => dish.dish_id)))];
     const skip = more ? input.screenDishIds : [];
     return lay(db, this.commerce.clock, user, { limits, topic, kitchen: state.filters?.restaurant_id, first: offered.filter(dish => !skip.includes(dish)), skip,
-      hi: state.language === 'hinglish', beside: state.beside?.kinds });
+      hi: state.language === 'hinglish', beside: state.beside?.kinds, swap: state.swap, passing: state.passing });
   }
 }
 

@@ -2,11 +2,10 @@
  * Everything the screens show, in one place. `reduce` is the only thing that changes it, and nothing else keeps a copy.
  * It has no timers and calls nobody. When and what to ask the server is decided in `actions.ts`.
  */
-import type { Bill, CityId, Limits, Scene, Step, Turn } from '../table/types.ts';
+import type { Bill, CityId, Limits, Scene, Turn } from '../table/types.ts';
 import { cityOf } from '../table/data/cities.ts';
-import { stepFor } from '../table/data/tools.ts';
 import { answer } from '../table/lib/answers.ts';
-import { fixLabel, mustGo, NONE, together, whyNot } from '../table/lib/limits.ts';
+import { fixLabel, lower, mustGo, NONE, together, whyNot } from '../table/lib/limits.ts';
 import { clockTime, list, rupees, shortName } from '../table/lib/words.ts';
 import { sortOf } from '../../../src/wants.ts';
 import { nowhere, shut, tidy as tidyUp, type Why } from '../../../src/why.ts';
@@ -90,6 +89,8 @@ export interface Found {
   asks: string[];
   /** The price they asked for, when it was higher than their own cap. */
   wanted: number | null;
+  /** The dish on the bill that one of these takes the place of. */
+  swap?: string | null;
 }
 
 export interface State {
@@ -205,14 +206,20 @@ export type Action =
 
 /** Their standing limits and this ask together. The stricter one always counts. */
 export const force = (s: Pick<State, 'mine' | 'limits'>) => together(s.mine, s.limits);
-/** A new ask forgets everything but the allergies. */
-export const anew = (l: Limits): Limits => (l.avoid.length ? { ...NONE, avoid: l.avoid } : NONE);
+/** What counts for one more dish: how many of it, a price or a time for it alone, and what is on the bill already. */
+export function nextOf(s: Pick<State, 'topic' | 'found'> & Partial<Pick<State, 'basket' | 'wishes'>>) {
+  const { quantity, ranges: { total_inr: price, eta_minutes: wait, spice_level } = {} } = s.topic;
+  const lines = s.basket ? shownLines({ basket: s.basket, wishes: s.wishes! }).filter((l) => l.dish.id !== s.found?.swap) : [];
+  return { portions: quantity, one: { price: lower(price?.at_most, price?.under && price.under - 1), minutes: lower(wait?.at_most) }, spice: spice_level, bill: { lines, total: sum(lines) } } satisfies Partial<Limits>;
+}
+/** A new order forgets everything but the allergies. What they asked for stays for as long as there is food on the bill. */
+export const anew = (s: State): Limits => (shownLines(s).length ? s.limits : { ...NONE, avoid: s.limits.avoid });
 
 const live = (o: Placed) => o.stage < 4;
 const also = (orders: Placed[], order: Placed) => [...orders, order].sort((a, b) => b.placedOn.getTime() - a.placedOn.getTime());
 /** Orders only ever move forwards. What is old or already known changes nothing, and one that is over never comes back. */
 function withOrders(s: State, news: Receipt[]): State {
-  let { orders, over } = s;
+  let { orders, over, turns, limits } = s;
   let gone: Placed | undefined;
   for (const receipt of news) {
     const order = orderFrom(receipt);
@@ -221,16 +228,22 @@ function withOrders(s: State, news: Receipt[]): State {
       gone = old ?? gone;
       orders = old ? orders.filter((o) => o !== old) : orders;
     } else if (old && order.stage > old.stage) orders = orders.map((o) => (o === old ? order : o));
-    else if (!old && live(order) && !over.includes(order.id)) orders = also(orders, order);
+    else if (!old && live(order) && !over.includes(order.id)) {
+      orders = also(orders, order);
+      turns = [];
+      // What they asked for was for this order. How they eat and what they avoid is about them.
+      limits = { ...limits, price: null, minutes: null, taste: null };
+    }
     if ((!order || !live(order)) && !over.includes(receipt.id)) over = [...over, receipt.id];
   }
   if (orders === s.orders && over === s.over) return s;
-  if (!gone) return tidy({ ...s, orders, over });
+  // An order that was placed or cancelled ends the talk about it. The next one starts without old answers.
+  if (!gone) return tidy({ ...s, orders, over, turns, limits });
   const { id, code, lines } = gone;
   const note: Notice = {
     text: `${code} is cancelled. Nothing was charged.`, tone: 'info', button: { label: 'Order it again', act: { do: 'reorder', lines } },
   };
-  const next = { ...s, orders, over, note };
+  const next = { ...s, orders, over, note, turns: [] };
   return s.scene === 'tracking' && s.order === id ? leave(next, 'opening') : tidy(next);
 }
 /** One that has arrived stays until they leave its page. */
@@ -246,7 +259,7 @@ function leave(s: State, scene: Scene): State {
   const next = { ...(scene === 'opening' ? moveOn(s) : s), scene };
   if (scene !== 'bill') next.placed = null;
   next.sure = null;
-  if (scene === 'opening') Object.assign(next, { limits: anew(s.limits), topic: {}, ...IDLE, found: null });
+  if (scene === 'opening') Object.assign(next, { limits: anew(s), topic: {}, ...IDLE, found: null });
   return tidy(next);
 }
 
@@ -275,12 +288,20 @@ function caughtUp(s: State, me: Me): State {
 /** A bill with nothing on it isn't worth looking at. */
 const unlessEmpty = (s: State, to: Scene = 'results') => (s.scene === 'bill' && !s.placed && !shownLines(s).length ? leave(s, to) : s);
 
+/** Which order "bill" and "tracking" stand for right now. */
+const meant = (s: State, about: string) => (about === 'bill' ? shownLines(s)[0]?.dish.kitchenId : about === 'tracking' ? orderOf(s)?.id : about);
 export function reduce(s: State, a: Action): State {
+  const next = step(s, a);
+  // What was said about one order never stands on another one.
+  const turns = next.turns.filter((t) => meant(s, t.about) === meant(next, t.about) || !s.turns.includes(t));
+  return turns.length < next.turns.length ? { ...next, turns } : next;
+}
+function step(s: State, a: Action): State {
   switch (a.type) {
     case 'started': {
       const allergens = s.allergens.length ? s.allergens : allergensFrom(a.allergens);
       if (!a.me) return { ...s, allergens, me: null, was: s.me?.key ?? s.was };
-      const { person: who, talk } = a.me;
+      const { person: who } = a.me;
       const last = s.me?.key ?? s.was;
       // Someone else gets a clean table. The same person carries on where they were.
       const next = caughtUp(!last || last === who.key ? s : begin(s.city), a.me);
@@ -289,7 +310,6 @@ export function reduce(s: State, a: Action): State {
         me: { ...next.me!, name: a.kept.name || who.name },
         mine: { ...next.mine, minutes: a.kept.minutes ?? null },
         city: a.kept.city ?? next.city,
-        turns: next.turns.length ? next.turns : talk.words.map((words, i) => ({ id: `r${i}`, about: '', you: '', genie: words, steps: [] })),
       };
     }
     case 'caught up':
@@ -341,7 +361,7 @@ export function reduce(s: State, a: Action): State {
     case 'asking': {
       const first = s.scene === 'opening';
       // A question leaves the food as it is. Before anything has been dealt, the lids go on together with the new page.
-      return { ...moveOn(s), busy: 'Thinking', looking: !s.found, touched: {}, scene: first ? 'results' : s.scene, limits: first ? anew(s.limits) : s.limits };
+      return { ...moveOn(s), busy: 'Thinking', looking: !s.found, touched: {}, scene: first ? 'results' : s.scene, limits: first ? anew(s) : s.limits };
     }
     case 'looking': {
       const { limits, topic, kitchen } = a.search;
@@ -357,14 +377,14 @@ export function reduce(s: State, a: Action): State {
     case 'found': {
       const next = { ...moveOn(s), found: a.found, topic: a.topic, ...IDLE };
       const six = dishesOf(next);
-      const limits = force(s);
+      const limits = { ...force(s), ...nextOf(next) };
       const turn: Turn = {
         id: a.id, about: '', you: a.you, genie: speech({ ...next, found: { ...a.found, ...UNSAID } }, six).says,
         steps: searchSteps({ city: cityOf(s.city).name, limits, topic: a.topic, kitchen: a.found.kitchen?.name, checked: a.checked, six }),
       };
       // Changing limits by hand only rewrites its own line of the conversation.
       const [last, ...older] = s.turns;
-      return { ...next, turns: last && !last.you && !a.you && !/^r/.test(last.id) ? [turn, ...older] : [turn, ...s.turns] };
+      return { ...next, turns: last && !last.you && !a.you ? [turn, ...older] : [turn, ...s.turns] };
     }
     case 'failed': {
       const next = { ...s, ...a.back, ...IDLE, note: a.note };
@@ -443,12 +463,11 @@ export function reduce(s: State, a: Action): State {
     case 'placed': {
       const next = withOrders({ ...s, placing: false, review: null, stale: false, refused: null, spent: s.basket.id, basket: EMPTY }, a.orders);
       const placed = next.orders.find((o) => o.id === a.order) ?? null;
-      const turns = placed ? withStep(s.turns, stepFor('place_order', `${placed.code}, ${rupees(placed.total)}`)) : s.turns;
       // They may have gone elsewhere while the server was still working on it.
       if (s.scene !== 'bill' && placed)
-        return { ...next, turns, order: a.order, note: { text: `${placed.code} is placed. It arrives about ${placed.arrives}.`, tone: 'info' } };
+        return { ...next, order: a.order, note: { text: `${placed.code} is placed. It arrives about ${placed.arrives}.`, tone: 'info' } };
       // What is printed on the paper never changes while they look at it, so it keeps its number until it slides away.
-      return { ...next, turns, order: a.order, placed: placed && { ...placed, number: s.basket.number } };
+      return { ...next, order: a.order, placed: placed && { ...placed, number: s.basket.number } };
     }
     case 'orders': {
       const next = withOrders(s, a.orders);
@@ -467,21 +486,18 @@ export function reduce(s: State, a: Action): State {
       return s.slow === a.slow ? s : { ...s, slow: a.slow };
   }
 }
-/** What they did with a button belongs to the last thing they asked for. */
-const withStep = (turns: Turn[], step: Step) => turns.map((t, i) => (i ? t : { ...t, steps: [...t.steps, step] }));
-
 /** Another taste, for the same dish. Sweets are food of their own, so nobody who wants one still wants the biryani. */
 function retasted({ ranges, ...topic }: Topic, taste: Limits['taste']): Topic {
   const { spice_level: _old, ...others } = ranges ?? {};
   return taste === 'sweet' ? {} : Object.keys(others).length ? { ...topic, ranges: others } : topic;
 }
 /** What the server found, in the order in which it should be shown. Every dish is what they asked for. */
-export function foundFrom(s: Pick<State, 'mine'>, laid: Laid, { limits, topic }: Search): Found {
+export function foundFrom(s: Pick<State, 'mine'> & Partial<State>, laid: Laid, { limits, topic }: Search, swap?: string | null): Found {
   const both = together(s.mine, limits);
   const all = laid.dishes.map(dishFrom);
   const whole = !!laid.kitchen;
   return {
-    dishes: arrange(whole ? all.filter(isAsked(topic, limits.taste)) : all, { ...both, portions: topic.quantity }, whole, sortOf(topic), laid.fixed > 0), page: 0, more: laid.more,
+    dishes: arrange(whole ? all.filter(isAsked(topic, limits.taste)) : all, { ...both, ...nextOf({ ...s, topic, found: { ...NONE_FOUND, swap } }) }, whole, sortOf(topic), laid.fixed > 0), page: 0, more: laid.more, swap,
     kitchen: laid.kitchen, closed: laid.closed ? { opens: laid.opens } : null,
     why: laid.why && { ...laid.why, instead: laid.why.instead && dishFrom(laid.why.instead) }, about: spelled(both), ...UNSAID,
   };
@@ -497,14 +513,16 @@ function answered(s: State, { answer: a, you, id, from, about }: Extract<Action,
     { ...moveOn(s), me, mine, city, profile, basket: newer(s, a.cart), limits, topic: a.topic, seen: a.talk.version, ...IDLE },
     a.orders,
   );
-  const table = a.table ? unmoved(s, foundFrom({ mine }, a.table, { limits, topic: a.topic, kitchen: a.table.kitchen })) : relisted(s, limits);
+  const table = a.table ? unmoved(s, foundFrom({ ...base, mine }, a.table, { limits, topic: a.topic, kitchen: a.table.kitchen }, a.swap)) : relisted(s, limits);
   const six = table?.dishes.slice(table.page * 6, table.page * 6 + 6) ?? [];
   const words = saidBy(a);
   const wanted = limits.price != null && mine.price != null && limits.price > mine.price ? limits.price : null;
   // A question of Genie's about the order stands on the page that it opens, or nobody could answer it.
   const on = a.asks.length && s.scene === from && (a.lead === 'bill' || a.lead === 'tracking') ? a.lead : about;
-  const turn = turnFrom(a, you, words, { id, about: on, city: cityOf(city).name, limits: both, kitchen: table?.kitchen?.name ?? null, six, before: s.basket, basket: base.basket });
-  const next: State = { ...base, found: table, turns: [turn, ...s.turns] };
+  const turn = turnFrom(a, you, words, { id, about: on, city: cityOf(city).name, limits: { ...both, ...nextOf({ ...base, found: table }) }, kitchen: table?.kitchen?.name ?? null, six, before: s.basket, basket: base.basket });
+  // "Your order is placed" is about nothing that can still be asked about. Only an answer that brings food is.
+  const done = a.lead !== 'results' && a.steps.some((t) => t.ok && /place|cancel/.test(t.tool));
+  const next: State = { ...base, found: table, turns: done ? [] : [turn, ...base.turns] };
   if (a.failure && six.length) {
     // The food that is still there keeps its own words.
     const button: Button = { label: 'Try again', act: { do: 'retry', what: 'question' } };
@@ -629,13 +647,14 @@ const BESIDE = ['bread', 'rice', 'drink', 'jamun', 'rasmalai', 'custard', 'icecr
 export function besideOf(s: Pick<State, 'menu' | 'basket' | 'wishes' | 'mine' | 'limits' | 'placed'>): TableDish[] {
   const lines = s.placed?.lines ?? shownLines(s);
   if (!s.menu || lines[0]?.dish.kitchenId !== s.menu.kitchenId) return [];
-  const { diet, avoid } = force(s);
+  const { taste, ...l } = force(s);
   const place = (d: TableDish) => (BESIDE.includes(d.picture) ? BESIDE.indexOf(d.picture) : BESIDE.length);
   const kind = (d: TableDish) => d.name.replace(/\s*\([^)]*\)$/, '');
   const taken = new Set(lines.map((l) => kind(l.dish)));
   const three: TableDish[] = [];
   for (const d of [...s.menu.dishes].sort((a, b) => place(a) - place(b) || a.price - b.price)) {
-    if (taken.has(kind(d)) || whyNot(d, { ...NONE, diet, avoid })) continue;
+    // Nobody makes a hot dessert, so that is fine next to something spicy.
+    if (taken.has(kind(d)) || (taste === 'spicy' && !d.taste.length) || whyNot(d, { ...l, ...nextOf({ ...s, topic: {}, found: null }), taste: null })) continue;
     taken.add(kind(d));
     if (three.push(d) === 3) break;
   }
@@ -670,12 +689,13 @@ export const known = (s: State): TableDish[] => [
 ];
 
 /** What Genie says, and the one thing worth offering. After a question the only thing to do is to answer it. */
-export function speech(s: Pick<State, 'found' | 'limits' | 'mine' | 'city' | 'topic'>, six: TableDish[]): { says: string; offer: Button | null; asks: Button[] } {
+export function speech(s: Said, six: TableDish[]): { says: string; offer: Button | null; asks: Button[] } {
   const asks = (s.found?.asks ?? []).map((text): Button => ({ label: text, act: { do: 'say', text } }));
   const { says, offer } = offered(s, six);
   return { says, offer: asks.length ? null : offer, asks };
 }
-function offered(s: Pick<State, 'found' | 'limits' | 'mine' | 'city' | 'topic'>, six: TableDish[]): { says: string; offer: Button | null } {
+type Said = Pick<State, 'found' | 'limits' | 'mine' | 'city' | 'topic'> & Partial<Pick<State, 'basket' | 'wishes'>>;
+function offered(s: Said, six: TableDish[]): { says: string; offer: Button | null } {
   const { mine, limits, found } = s;
   if (!found) return { says: '', offer: null };
   const both = force(s);
@@ -699,12 +719,12 @@ function offered(s: Pick<State, 'found' | 'limits' | 'mine' | 'city' | 'topic'>,
   return { says, offer: once.length ? { label: `Always avoid ${list(once)}`, act: { do: 'avoid', names: once } } : null };
 }
 /** Which of these dishes can be ordered, or why none of them can. */
-function reasonOf(s: Pick<State, 'topic'>, found: Found, both: Limits, six: TableDish[]) {
+function reasonOf(s: Said, found: Found, both: Limits, six: TableDish[]) {
   const { kitchen, dishes } = found;
   const wish = wishOf(s.topic, both.taste);
   // The server's words are about exactly these limits. While one is being moved, the dishes on the table say enough.
   if (!kitchen && found.about === spelled(both) && found.why) return { says: found.why.says, why: found.why, instead: found.why.instead };
-  const l = { ...both, portions: s.topic.quantity };
+  const l = { ...both, ...nextOf(s) };
   if (!kitchen) return { ...answer(six, l, wish), instead: null };
   // A menu is here as a whole, so nobody has to be asked.
   const where = { kitchen: kitchen.name, later: !!found.closed };

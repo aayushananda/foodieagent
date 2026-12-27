@@ -7,7 +7,7 @@ import { rank } from '../table/lib/answers.ts';
 import { BLANK, whyNot } from '../table/lib/limits.ts';
 import { clockTime, heading, list, rupees } from '../table/lib/words.ts';
 import { goesBy } from '../../../src/names.ts';
-import { inside, searchArgs, settled, wanted, type Sort } from '../../../src/wants.ts';
+import { searchArgs, settled, wanted, type Sort } from '../../../src/wants.ts';
 import type { Answer, Asked, Laid, Person, Receipt, Topic, Tray } from './api.ts';
 
 /** The screens know a kitchen by its name. Two kitchens are only the same when their ids are. */
@@ -86,8 +86,6 @@ export function isAsked(topic: Topic, taste: Limits['taste']): (d: TableDish) =>
     const total_inr = d.price * (topic.quantity ?? 1);
     return (
       (!topic.query || goesBy(d.name, topic.query)) &&
-      // A price in the topic is for one more dish, and no limit for the whole order.
-      inside(total_inr, topic.ranges?.total_inr) &&
       fits({
         dish_name: d.name, restaurant_name: d.kitchen, cuisine: d.cuisine, veg_type: d.mark, jain_friendly: d.jain, allergens: d.allergens.map(unlabelled),
         total_inr, eta_minutes: d.minutes, spice_level: d.spice, dish_rating: d.rating ?? 0,
@@ -195,7 +193,6 @@ export const basketWords = (b: Pick<Basket, 'lines' | 'total'>) =>
 export function turnFrom(answer: Answer, you: string, genie: string, now: { id: string; about: string; city: string; limits: Limits; kitchen: string | null; six: Dish[]; before: Basket; basket: Basket }): Turn {
   const steps: Step[] = [];
   let last: Answer['steps'][number] | null = null;
-  const placed = answer.orders.find((o) => o.id === answer.order);
   for (const step of answer.steps) {
     const { tool, ok, lookup } = step;
     const like = (s: typeof last) => s?.tool === tool && s.lookup === lookup;
@@ -216,8 +213,9 @@ export function turnFrom(answer: Answer, you: string, genie: string, now: { id: 
       get_menu: now.kitchen ?? 'the labels of these dishes',
       view_cart: basketWords(now.before),
       add_to_cart: worked ? changed(now.before, now.basket) : 'your order is as it was',
-      preview_order: worked ? `${rupees(answer.cart.total)}, arrives ${now.basket.arrives}` : 'your order is as it was',
-      place_order: worked && placed ? `${codeOf(placed)}, ${rupees(placed.total)}` : 'nothing was ordered',
+      preview_order: worked ? `${rupees(answer.cart.total)}${now.basket.arrives && `, arrives ${now.basket.arrives}`}` : 'your order is as it was',
+      // One that worked ends the talk, so nobody reads it.
+      place_order: 'nothing was ordered',
       track_order: answer.orders.length ? list([...new Set(answer.orders.slice(0, 3).map(codeOf))]) : 'no orders',
       cancel_order: worked ? 'nothing was charged' : 'the order is as it was',
     }[tool];

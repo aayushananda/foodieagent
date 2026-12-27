@@ -4,7 +4,7 @@
  * <TwiggyTable app={...} /> takes one object of this shape. `demo/useDemo.ts` fills it with sample data.
  * To go live, write one hook that fills it from the real server. The screens themselves shouldn't change.
  */
-import type { Topic } from '../../../src/wants.ts';
+import type { Range, Topic } from '../../../src/wants.ts';
 import type { Picture } from './data/pictures.ts';
 
 export type Scene = 'opening' | 'results' | 'dish' | 'bill' | 'tracking';
@@ -21,8 +21,13 @@ export interface Limits {
   taste: Taste | null;
   diet: Diet;
   avoid: string[];
-  /** The price is for this many of a dish. Only the lids and the words under them count like that. */
+  /** The price is for this many of a dish. Only the lids and the words under them count like this and like the next three. */
   portions?: number;
+  /** What one more dish may cost and how long it may take, when they said so with food on the bill already. */
+  one?: Pick<Limits, 'price' | 'minutes'>;
+  /** What stays on the bill. A dish from the same kitchen goes next to it, and then all of it together has to keep to the price. */
+  bill?: Pick<Bill, 'lines' | 'total'>;
+  spice?: Range;
 }
 
 export interface Dish {
@@ -187,6 +192,8 @@ export interface TwiggyApp {
   /** Goes back to the first six. Null until there are no more. */
   restart: (() => void) | null;
 
+  /** What counts for the lids on top of the limits. */
+  next: Partial<Limits>;
   /** This ask only. The screens always apply it together with `mine`, and the stricter one wins. */
   limits: Limits;
   /** Called on every step of a drag. Update at once, then ask the server 300 ms after the last call. */

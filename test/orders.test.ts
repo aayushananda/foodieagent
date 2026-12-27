@@ -185,7 +185,8 @@ test('waiting for a catalog lock cannot extend a quote lifetime', async () => {
   try {
     await locker.query('BEGIN');
     const { rows: [row] } = await locker.query("SELECT pg_backend_pid() AS pid FROM dishes WHERE id='D0001' FOR UPDATE");
-    const pending = a.place(confirmation_id);
+    // Listen from the start: the refusal can be there before the rollback has answered.
+    const refused = assert.rejects(a.place(confirmation_id), { code: 'EXPIRED_CONFIRMATION' });
     // Observe a real waiter before advancing the private test clock.
     let blocked = false;
     for (let i = 0; i < 100 && !blocked; i++) {
@@ -196,7 +197,7 @@ test('waiting for a catalog lock cannot extend a quote lifetime', async () => {
     }
     a.advance(300_001);
     await locker.query('ROLLBACK');
-    await assert.rejects(pending, { code: 'EXPIRED_CONFIRMATION' });
+    await refused;
     assert.ok(blocked);
     assert.equal(await a.count(), 0);
   } finally {

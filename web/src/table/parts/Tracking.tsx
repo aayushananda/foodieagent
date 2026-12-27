@@ -3,21 +3,12 @@ import type { Order, TwiggyApp } from '../types.ts';
 import { cityOf } from '../data/cities.ts';
 import { img } from '../lib/images.ts';
 import type { Layout } from '../lib/layout.ts';
-import { px, rupees, shortName } from '../lib/words.ts';
+import { px, rupees } from '../lib/words.ts';
 import { STAGES } from './Header.tsx';
+import { newsOf } from './news.ts';
 
 const ANGLE = [-20, 15, 50, 86, 122];
 const HEAD = ['Order placed', 'Accepted', 'Cooking', 'On the way', 'Delivered'];
-export const newsOf = (o: Order) => {
-  const what = o.lines.length === 1 ? shortName(o.lines[0]?.dish.name ?? 'order') : 'order';
-  return [
-    `Waiting for ${o.kitchen}.`,
-    `${o.kitchen} has your order.`,
-    `${o.kitchen} is making your ${what}.`,
-    'Your tiffin has left the kitchen.',
-    'Your tiffin is at the door. Enjoy it.',
-  ][o.stage]!;
-};
 const spot = (at: Layout, angle: number, r: number) => {
   const a = (angle * Math.PI) / 180;
   return [at.tiffin.x + r * Math.cos(a), at.tiffin.y + r * Math.sin(a)] as const;

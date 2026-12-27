@@ -13,7 +13,9 @@ test('a question about Genie gets an answer about Genie, and somebody hungry get
   const { say } = await guided(t);
   for (const text of ['Could you guide me around?', 'Explain your features', 'what all can you do for me?']) assert.match((await say(text)).says, /^Hi! .*I can find dishes, read their labels/, text);
   assert.match((await say('Namaste, kaise madad karoge?')).says, /^Namaste! .*dishes dhoondta hoon/);
-  for (const text of ['I feel peckish', 'bahut bhookh lagi hai', 'Craving something comforting']) assert.ok((await say(text, said('other'))).table!.dishes.length > 20, text);
+  // Whoever is hungry and says nothing about what gets one question with three answers, and after that the dishes.
+  assert.deepEqual((await say('I feel peckish', said('other'))).asks, ['Something spicy', 'Something mild', 'North Indian']);
+  for (const text of ['bahut bhookh lagi hai', 'Craving something comforting']) assert.ok((await say(text, said('other'))).table!.dishes.length > 20, text);
   for (const text of ["I'm not hungry", 'Who won the match?']) {
     const { says, table } = await say(text, said('other'));
     assert.deepEqual([/^I can only help with food and your orders\./.test(says), table], [true, null], text);

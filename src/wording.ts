@@ -50,7 +50,7 @@ function askedFor({ query, cuisine, with: all = [], with_any: any = [], parts }:
     .sort((a, b) => Number(last.has(a)) - Number(last.has(b)));
   const cuisines = [...(cuisine ? [[cuisine]] : []), ...words.flatMap(({ m }) => (m.is === 'cuisine' ? [m.cuisines] : []))].map(kindOfFood);
   const has = words.filter(({ m }) => m.is === 'allergen' || m.is === 'mark').map(({ word }) => said(word));
-  const size = words.flatMap(({ m }) => (m.is === 'size' ? [m.size.toLowerCase()] : [])).join(' ');
+  const size = words.flatMap(({ m }) => (m.is === 'size' ? [m.size] : [])).join(' ');
   let noun: Noun | null = null;
   if (parts) {
     const each = join(parts.map(part => (part.quantity > 1 ? part.quantity + ' ' : '') + part.name));

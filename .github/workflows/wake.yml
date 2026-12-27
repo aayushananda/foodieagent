@@ -1,9 +1,10 @@
-# The free server sleeps at night. This wakes it before the day starts, and from 8 am it keeps itself awake (src/awake.ts).
+# The server keeps itself awake (src/awake.ts), but it can't wake itself. This looks once an hour whether it has fallen asleep, and wakes it
+# at 6 in the morning in January. The hours are the same as in src/awake.ts, and test/awake.test.ts compares them.
 name: Wake the site
 on:
   schedule:
-    # 7:45, 8:00 and 8:15 in the morning in India. GitHub's clock is UTC.
-    - cron: '15,30,45 2 * * *'
+    # Every full hour in India. GitHub's clock is UTC, five and a half hours behind.
+    - cron: '30 * * * *'
   workflow_dispatch:
 permissions: {}
 concurrency: wake
@@ -13,7 +14,25 @@ jobs:
     timeout-minutes: 5
     steps:
       - name: Open the site until it answers, for up to 3 minutes
+        env:
+          # Somebody who starts this by hand wants the site now, whatever the hour.
+          BY_HAND: ${{ github.event_name == 'workflow_dispatch' }}
         run: |
+          now=${NOW:-$(date +%s)}
+          day=$(TZ=Asia/Kolkata date -d "@$now" +%Y%m%d)
+          hour=$(TZ=Asia/Kolkata date -d "@$now" +%-H)
+          awake=no
+          if [ "$day" -le 20261231 ]; then
+            awake=yes
+          elif [ "$day" -le 20270131 ]; then
+            if [ "$hour" -lt 3 ] || [ "$hour" -ge 6 ]; then awake=yes; fi
+          elif [ "$hour" -ge 8 ]; then
+            awake=yes
+          fi
+          if [ "$awake" = no ] && [ "$BY_HAND" != true ]; then
+            echo "It is $hour o'clock in India, and the site may sleep."
+            exit 0
+          fi
           end=$((SECONDS + 180))
           while [ "$SECONDS" -lt "$end" ]; do
             if curl --fail --silent --output /dev/null --max-time 30 https://twiggy-tn1p.onrender.com/healthz; then

@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState, useSyncExternalStore } from 'react';
 import type { Field, Note, TwiggyApp } from './table/types.ts';
 import { guess } from './table/lib/guess.ts';
 import { createTwiggy } from './twiggy/actions.ts';
-import { besideOf, billOf, clashOf, dishesOf, orderOf, phaseOf, SLEEPY, speech, type Button } from './twiggy/state.ts';
+import { besideOf, billOf, clashOf, dishesOf, orderOf, nextOf, phaseOf, SLEEPY, speech, type Button } from './twiggy/state.ts';
 
 const EMAIL: Field = { name: 'email', label: 'Email', type: 'email', autoComplete: 'email' };
 const FIELDS: Record<'in' | 'up', Field[]> = {
@@ -18,7 +18,11 @@ const FIELDS: Record<'in' | 'up', Field[]> = {
 /** The real server behind the table. It joins the state and the actions, and gives the screens the one object they read. */
 export function useTwiggy(): TwiggyApp {
   const [twiggy] = useState(createTwiggy);
-  useEffect(() => twiggy.start(), [twiggy]);
+  useEffect(() => {
+    // Voice comes after the page, so nobody waits for it.
+    setTimeout(() => import('./table/voice/voice.ts').then((it) => it.voice(twiggy)), 3000);
+    return twiggy.start();
+  }, [twiggy]);
   const s = useSyncExternalStore(twiggy.subscribe, twiggy.read);
   const { act, more, restart, submit, switchMode, dismiss, ...does } = twiggy.does;
 
@@ -35,7 +39,7 @@ export function useTwiggy(): TwiggyApp {
   const left = !!found && (found.more || found.dishes.length > (found.page + 1) * 6);
   const phase = phaseOf(s);
   const bill = useMemo(() => billOf(s, phase), [phase, basket, wishes, placed]);
-  const goesWith = useMemo(() => besideOf(s), [menu, basket, wishes, placed, mine.diet, mine.avoid, limits.diet, limits.avoid]);
+  const goesWith = useMemo(() => besideOf(s), [menu, basket, wishes, placed, mine, limits]);
   const person = useMemo(() => s.me && { name: s.me.name, place: 'Home', address: s.me.address }, [s.me]);
   const { login } = s;
   const account = useMemo(() => ({ ...login, fields: FIELDS[login.mode], submit, switchMode, dismiss }), [login, submit, switchMode, dismiss]);
@@ -54,6 +58,7 @@ export function useTwiggy(): TwiggyApp {
     guess: (text) => guess(text, s.allergens),
     kitchen: found?.kitchen?.name ?? null,
     wish: topic,
+    next: nextOf(s),
     more: left ? more : null,
     restart: found?.page && !left ? restart : null,
     dish: s.dish,

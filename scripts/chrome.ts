@@ -6,6 +6,7 @@ import { chromium, type Page } from 'playwright-core';
 import { createApp } from '../src/app.ts';
 import { localPool } from '../src/db.ts';
 import { disabled } from '../src/genie/provider.ts';
+import type { Services } from '../src/voice/services.ts';
 import { offlinePlanner } from './offline-planner.ts';
 
 export const sizes = { laptop: { width: 1280, height: 680 }, phone: { width: 390, height: 735 } };
@@ -18,18 +19,19 @@ export type Mode = keyof typeof offline;
 
 const DAY = 86_400_000;
 /** The kitchens close at night. The nearest half past seven in India keeps them open, whatever the time is now. */
-function evening(now = Date.now()) {
+export function evening(now = Date.now()) {
   const at = Math.floor(now / DAY) * DAY + 14 * 3_600_000;
   return at - now > DAY / 2 ? at - DAY : now - at > DAY / 2 ? at + DAY : at;
 }
 
-export async function start(mode: Mode = 'model') {
+/** `voice` takes the place of Sarvam and Groq, and `args` are for Chrome itself, such as a recording instead of the microphone. */
+export async function start(mode: Mode = 'model', { voice, args = [] }: { voice?: Services; args?: string[] } = {}) {
   const pool = localPool('twiggy_test');
   let ahead = evening() - Date.now();
-  const { app, close } = createApp(pool, async () => new Date(Date.now() + ahead), offline[mode]);
+  const { app, close } = createApp(pool, async () => new Date(Date.now() + ahead), offline[mode], undefined, voice);
   const server = app.listen(0, '127.0.0.1');
   await once(server, 'listening');
-  const browser = await chromium.launch({ channel: 'chrome', headless: true });
+  const browser = await chromium.launch({ channel: 'chrome', headless: true, args });
   return {
     browser,
     url: `http://127.0.0.1:${(server.address() as AddressInfo).port}`,

@@ -1,6 +1,7 @@
 /**
  * The Ask Genie slip in Chrome, on a laptop and on a phone: on a dish, on the dishes page, on the bill and on an order. It checks
  * that an answer never stands on another dish or under another question, and that the slip makes way for food and for a changed order.
+ * An order that is placed through it and cancelled again leaves nothing behind for the next bill. Vada pav and dabeli have their own pictures.
  * Run `npm run build` first. Nothing leaves this computer. The pictures go to .local/slip.
  */
 import assert from 'node:assert/strict';
@@ -14,7 +15,7 @@ let door: Promise<unknown> = Promise.resolve();
 const inTurn = (work: () => Promise<unknown>) => (door = door.then(work));
 
 async function visit(size: Size) {
-  const { browser, url, close } = await start('model');
+  const { browser, url, close, skip } = await start('model');
   const page = await (await browser.newContext({ viewport: sizes[size], isMobile: size === 'phone', hasTouch: size === 'phone' })).newPage();
   try {
     page.setDefaultTimeout(9000);
@@ -163,7 +164,35 @@ async function visit(size: Size) {
     await ask('when will it arrive?');
     await said();
     await shot('11-tracking-answered');
+    // The order moves on while the slip is open, and every step adds a line by itself. Nobody asks Genie for it.
+    const questions = sent.length;
+    const lines = slip.locator('.tw-ans .tw-chk li');
+    for (const [i, [seconds, says]] of ([[20, /has your order\.$/], [50, /is making your /], [27 * 60, /has left the kitchen\.$/], [20 * 60, /at the door\. Enjoy it\.$/]] as const).entries()) {
+      skip(seconds);
+      await lines.nth(i).waitFor();
+      assert.match(await lines.nth(i).innerText(), says);
+      assert.equal(await lines.count(), i + 1);
+    }
+    assert.equal(sent.length, questions, 'no question went to Genie');
+    await shot('13-delivered');
     assert.deepEqual(trouble, []);
+    // The next bill has a slip without any of it.
+    await page.keyboard.press('Escape');
+    await gone();
+    await button('Order again').click();
+    await page.getByLabel('What do you want to eat?').fill('paneer');
+    await page.keyboard.press('Enter');
+    await page.waitForFunction(() => document.querySelectorAll('.tw-nm:not(.off)').length === 6);
+    await still();
+    await dishes.first().click();
+    await still();
+    await button(/^Add ₹/).click();
+    await page.locator('.tw-bx .tw-go', { hasText: /^Place order/ }).waitFor();
+    await still();
+    await openSlip();
+    await fresh();
+    assert.equal(await slip.locator('.tw-chk').count(), 0, await slip.innerText());
+    await shot('14-next-bill');
     console.log(`${size}: ${sent.length} questions, and every answer stood where it belongs. The first dish was ${first.replace(/\s+/g, ' ')}.`);
   } catch (error) {
     await page.screenshot({ path: `${captures}/${size}-failed.png` });
@@ -252,6 +281,96 @@ async function signedOut(size: Size) {
   }
 }
 
+/** An order goes through the slip, is cancelled, and a new bill begins. What was said about the first one is never on the second. */
+async function placedAndCancelled(size: Size) {
+  const { browser, url, close } = await start('model');
+  const page = await (await browser.newContext({ viewport: sizes[size], isMobile: size === 'phone', hasTouch: size === 'phone' })).newPage();
+  try {
+    page.setDefaultTimeout(9000);
+    const button = (name: string | RegExp) => page.getByRole('button', { name, exact: typeof name === 'string' });
+    const dishes = page.locator('.tw-objs button[tabindex="0"]');
+    const slip = page.locator('[data-panel="genie"]');
+    const line = slip.locator('#tw-q4');
+    const still = async () => {
+      await rest(200);
+      await page.waitForFunction(() => document.getAnimations().every(a => a.playState !== 'running' || a.effect?.getTiming().iterations === Infinity));
+    };
+    const shot = async (name: string) => { await still(); await page.screenshot({ path: `${captures}/${size}-${name}.png` }); };
+    const gone = () => page.waitForFunction(() => document.querySelector('[data-panel="genie"]')?.closest('.tw-fmw')?.classList.contains('off'));
+    const ask = async (words: string) => { await line.fill(words); await page.keyboard.press('Enter'); };
+    const openSlip = async () => { await button('Ask Genie').click(); await line.waitFor(); await still(); };
+    /** Nothing that was said before is on the slip, and nothing stands on its line. */
+    const empty = async (where: string) => {
+      assert.equal(await slip.locator('.tw-ans .new').count(), 0, `${where}: ${await slip.innerText()}`);
+      assert.equal(await line.inputValue(), '', where);
+      assert.doesNotMatch(await slip.innerText(), /placed|cancelled|₹|Rs\./, where);
+    };
+    /** The picture on a dish, by the name of its file. */
+    const pictured = async (name: string) => { for (const src of await page.locator('.tw-objs img').evaluateAll(all => all.filter(img => img.getBoundingClientRect().width > 0).map(img => (img as HTMLImageElement).currentSrc))) if (src.includes(`/${name}-`)) return true; return false; };
+
+    await page.goto(url);
+    await page.waitForLoadState('networkidle');
+    await page.getByLabel('What do you want to eat?').fill('vada pav');
+    await page.keyboard.press('Enter');
+    await button("I'm new here").click();
+    await fillAccount(page);
+    await inTurn(async () => {
+      await button('Open my account').click();
+      await page.waitForFunction(() => document.querySelectorAll('.tw-nm:not(.off)').length === 6);
+    });
+    await shot('20-vada-pav');
+    assert.ok(await pictured('vadapav') && !await pictured('burger'), 'vada pav has its own picture');
+    await dishes.first().click();
+    await shot('21-vada-pav-page');
+    await button('Ask Genie about it').click();
+    await line.waitFor();
+    await still();
+    await ask('add this one');
+    await gone();
+    await page.locator('.tw-bx .tw-go', { hasText: /^Place order/ }).waitFor();
+    await shot('22-vada-pav-bill');
+    await openSlip();
+    await empty('a new bill');
+    await ask('yes');
+    await page.getByRole('heading', { name: 'Order placed', exact: true }).waitFor();
+    await still();
+    await openSlip();
+    await empty('an order that has just been placed');
+    await page.keyboard.press('Escape');
+    await gone();
+    await button('Cancel order').click();
+    await button('Yes, cancel it').click();
+    await page.getByLabel('What do you want to eat?').waitFor();
+    await still();
+
+    // A new order, with a new bill. "Under 120" holds for all of it, and what is over counts from 120.
+    await page.getByLabel('What do you want to eat?').fill('dabeli under 120');
+    await page.keyboard.press('Enter');
+    await page.waitForFunction(() => document.querySelectorAll('.tw-nm:not(.off)').length === 6);
+    await shot('23-dabeli');
+    assert.ok(await pictured('dabeli') && !await pictured('burger'), 'dabeli has its own picture');
+    await dishes.first().click();
+    await shot('24-dabeli-page');
+    await button('One more').click();
+    await button(/^Add 2/).click();
+    const over = page.getByText(/That's Rs\.\s[\d,]+ over/).first();
+    await over.waitFor();
+    await still();
+    const [total, by] = [await page.locator('[data-pen="total"]').innerText(), /[\d,]+(?= over)/.exec(await over.innerText())![0]].map(words => Number(words.replace(/\D/g, '')));
+    assert.equal(by, total! - 120, 'the rupees over count from the number they typed');
+    await shot('25-dabeli-bill');
+    await openSlip();
+    await empty('the bill after an order that was cancelled');
+    await shot('26-empty-slip');
+    console.log(`${size}: an order was placed and cancelled, and the next bill has an empty slip.`);
+  } catch (error) {
+    await page.screenshot({ path: `${captures}/${size}-placed-failed.png` });
+    throw error;
+  } finally {
+    await close();
+  }
+}
+
 await mkdir(captures, { recursive: true });
 const only = process.argv[2] as Size | undefined;
-await Promise.all((Object.keys(sizes) as Size[]).filter(size => !only || size === only).flatMap(size => [visit(size), signedOut(size)]));
+await Promise.all((Object.keys(sizes) as Size[]).filter(size => !only || size === only).flatMap(size => [visit(size), signedOut(size), placedAndCancelled(size)]));

@@ -1,7 +1,7 @@
 import { timeOf } from '../policy.ts';
 import type { Cart } from '../contract.ts';
 import { plainWords, kindOf } from '../names.ts';
-import { join, short } from '../why.ts';
+import { ifKnown, join, short } from '../why.ts';
 import { placesIn } from './read.ts';
 import type { Result } from './store.ts';
 
@@ -33,10 +33,10 @@ export const called = (order: Receipt, hi: boolean) => (hi ? `${order.restaurant
 
 /** "Rasmalai from Spice Kitchen 79 is being cooked. It should arrive around 8:25 pm." */
 export function statusOf(order: Receipt, hi = false) {
-  const arrives = timeOf(new Date(Date.parse(order.placed) + order.eta! * 60_000));
+  const arrives = ifKnown(order.eta, n => timeOf(new Date(Date.parse(order.placed) + n * 60_000)));
   const many = !hi && order.lines.reduce((sum, line) => sum + line.quantity, 0) > 1;
   const said = many ? now[order.status][0].replace(/^is /, 'are ').replace(/^has /, 'have ').replace(/^was /, 'were ') : now[order.status][hi ? 1 : 0];
-  return `${called(order, hi)} ${said}.` + (!active(order) ? '' : hi ? ` ${arrives} tak pahunchega.` : ` ${many ? 'They' : 'It'} should arrive around ${arrives}.`);
+  return `${called(order, hi)} ${said}.` + (!active(order) || !arrives ? '' : hi ? ` ${arrives} tak pahunchega.` : ` ${many ? 'They' : 'It'} should arrive around ${arrives}.`);
 }
 
 /** The orders that these words are about, or null when nothing singles one out. */

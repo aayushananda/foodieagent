@@ -94,6 +94,23 @@ test('every dish in the catalogue has a picture, and every picture the table can
     assert.deepEqual(rows.filter(d => !matchesPicture(d.name)), []);
   } finally { await db.end(); }
   const kinds: Record<string, Picture> = { 'Peanut Chikki (Large)': 'jamun', 'Paneer Tikka Salad': 'salad', 'Chole Bhature': 'bread',
-    'Kadai Paneer (Regular)': 'paneer', 'Chilli Paneer': 'tikka', 'Paneer Biryani': 'biryani', 'Vada Pav': 'burger', 'Medu Vada': 'idli' };
+    'Kadai Paneer (Regular)': 'paneer', 'Chilli Paneer': 'tikka', 'Paneer Biryani': 'biryani', 'Medu Vada': 'idli' };
   for (const [name, picture] of Object.entries(kinds)) assert.equal(pictureFor(name), picture, name);
+});
+
+test('a vada pav and a dabeli have pictures of their own, and no other dish on the menu gets one of those', async () => {
+  const names = { 'Vada Pav': 'vadapav', 'Vada Pav (Combo)': 'vadapav', 'Wada Pav': 'vadapav', 'Cheese Vadapav': 'vadapav', 'Dabeli': 'dabeli', 'Dabeli (Special)': 'dabeli',
+    'Pav Bhaji': 'curry', 'Pav Bhaji (Large)': 'curry', 'Medu Vada': 'idli', 'Medu Vada (Special)': 'idli', 'Veg Burger': 'burger', 'Grilled Sandwich': 'burger' };
+  for (const [name, picture] of Object.entries(names)) assert.equal(pictureFor(name), picture, name);
+  assert.deepEqual([TABLE['vadapav' as Picture], TABLE['dabeli' as Picture]], ['#6fe0cb', '#ffc02e']);
+  const db = localPool('twiggy_test');
+  try {
+    const { rows } = await db.query<{ name: string }>('SELECT DISTINCT name FROM dishes');
+    const drawn = (picture: string) => rows.map(d => d.name).filter(name => pictureFor(name) === picture);
+    for (const [picture, name] of [['vadapav', 'Vada Pav'], ['dabeli', 'Dabeli']] as const) {
+      assert.ok(drawn(picture).length, picture);
+      assert.deepEqual(drawn(picture).filter(dish => !dish.startsWith(name)), []);
+      assert.deepEqual(rows.map(d => d.name).filter(dish => dish.startsWith(name) && pictureFor(dish) !== picture), []);
+    }
+  } finally { await db.end(); }
 });

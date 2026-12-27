@@ -39,7 +39,7 @@ The id is a random number that the server keeps, together with the person, the e
 
 Above ₹2,000, `place_order` first refuses with `EXTRA_CONFIRMATION_REQUIRED`. The order goes through only when a second request brings back the number of that refusal and the exact total.
 
-On our own page, code also checks the yes itself. Only a clear yes, typed as the answer to the open bill, lets Genie order. “Yes, if it has no nuts” is not one. For other assistants, the server can't see whether they have asked. That is up to them.
+On our own page, code also checks the yes itself. Only a clear yes, typed or spoken as the answer to the open bill, lets Genie order. “Yes, if it has no nuts” is not one. For other assistants, the server can't see whether they have asked. That is up to them.
 
 ## How Genie decides to ask or to act
 

@@ -554,7 +554,7 @@ export function certainly(raw: string, previous: State, rules: { affirmative: bo
   if ((avoid.length || declared) && !left && !/\d|\b(?:add|swap|replace|remove|order|put|make|buy|choose|pick)\b/.test(text) && !placesIn(text, 6).length && !termsIn(raw).some(term => term.sort || (term.meaning!.is !== 'allergen' && term.wants !== false) || (term.meaning!.is === 'allergen' && term.wants === true)) &&
     // "Yes, if there are no nuts in it" asks about what is on the order.
     !(quoted && /\b(?:if|agar)\b/.test(text))) return { by: 'allergy' };
-  if (eats(raw) && !dishWords(text.replace(/\b(?:pure|strictly|strict|vegetarians?|shakahari|egg[ei]tarians?|vegans?|jains?|log|meat|hu|hoon)\b/g, ' ')) && !/\d/.test(text) && termsIn(raw).every(term => !term.sort && ['mark', 'allergen'].includes(term.meaning!.is))) return { by: 'diet' };
+  if (eats(raw) && !dishWords(text.replace(/\b(?:pure|shudd?h|strictly|strict|vegetarians?|shakahari|egg[ei]tarians?|vegans?|jains?|log|meat|hu|hoon)\b/g, ' ')) && !/\d/.test(text) && termsIn(raw).every(term => !term.sort && ['mark', 'allergen'].includes(term.meaning!.is))) return { by: 'diet' };
 
   const food = foodAt(text.replace(/\?$/, ''));
   const kitchen = food ? null : kitchenOnly(text.replace(/\?$/, ''));

@@ -39,7 +39,7 @@ import { asks, dishWords, hungry, it, numberIn, partsOf, placesIn, tidy } from '
 import { screen, type Event } from './screen.ts';
 import { answerTo, isTopic, topicOf, withTheirName } from './service.ts';
 import { mend } from './spelling.ts';
-import { mealAt, mostOrdered, says as saysNothing, speaksOfBefore, wantsBefore, wantsFood, type Before } from './usual.ts';
+import { mealAt, mostOrdered, says as saysNothing, setsLimit, speaksOfBefore, wantsBefore, wantsFood, type Before } from './usual.ts';
 import { Conversations, stale, type Choice, type Kept, type Numbers, type Offer, type Option, type Over, type Session, type State, type Step, type Pending, type Write, type Result } from './store.ts';
 import { misfits } from './verify.ts';
 import { refusal } from './words.ts';
@@ -1766,6 +1766,17 @@ export class Controller {
       // No menu says which dishes are light, and a model may say just that. What they get for it is settled all the same.
       const notLight = 'unknown' in given && given.unknown || 'cant' in given && given.cant || '';
       if (guess && lite && (/\b(?:light\w*|halk\w*|heav\w*|healthy)\b/i.test(notLight) || (!notLight && given.do === 'talk' && given.about === 'other'))) return carryOut({ do: 'find', search: termsIn(text).reduce((all, term) => (term.sort ? all : plus(all, term)), {} as SearchInput), free: [] }, true);
+      // A limit in their words holds, whatever a model makes of the rest. "The match begins in half an hour, and we want to be eating by then" is no order for later.
+      if (guess && (given.do === 'talk' || (given.do === 'look' && given.unknown && !given.at.length && !given.about.length && !given.test && !given.sort)) && setsLimit(text)) {
+        const wish: Find = { do: 'find', search: {}, free: [] };
+        // "Sing me a song, and I need dinner under 300": they still hear that there's no song.
+        const { rest: left, cant, unknown } = given;
+        const others = present({ rest: left, cant, unknown: unknown && !wholeOf(text, unknown) && !termsIn(unknown).length ? unknown : undefined });
+        // "We're vegetarian, do you deliver to Noida?" gets its answer.
+        if (given.do === 'look' || (['other', 'help', 'later'].includes(given.about) && !topicOf(text, false))) return carryOut({ ...wish, ...others }, true);
+        const meant = asMeant(wish, text, { last: previous.filters ?? {}, dishes: choices.length, bill: cart.lines.length > 0, orders: !!previous.orders?.length });
+        if (meant.do === 'find') hold(inTheirWords(text, asking(backed(meant, text, previous.filters ?? {}, holding(previous.kept)), {}), hi, [], food()).kept);
+      }
       const spoken = guess && given.do !== 'change' ? besideIn(text) : null;
       const nextTo = spoken?.there && (!cart.lines.length || event.openDishId || previous.filters?.restaurant_id) ? null : spoken;
       // "Something with chicken" has chicken in it, and goes with nothing.

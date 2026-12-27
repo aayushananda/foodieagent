@@ -153,8 +153,8 @@ export const breaks = (d: Dish, { upTo = Infinity, minutes = Infinity, avoid = [
   diet === 'jain' && !(d.jain_friendly && d.veg_type === 'veg') && 'is not Jain', spice === 'mild' && d.spice_level > 2 && 'is spicy', spice === 'spicy' && d.spice_level < 3 && 'is not spicy',
 ].filter(why => why !== false);
 
-/** Genie says that there is none, or that it would be too much. */
-const claims = /\b(?:no (?:open )?(?:kitchen|other)|doesn't have|nothing|none of|there's no|over your limit|more than your|limit se|kisi (?:\w+ )?(?:kitchen )?mein|mein .+ nahi (?:hai|hain|mil\w*)|kuch (?:bhi )?nahi)\b/i;
+/** Genie says that there is none, or that it would be too much. "There's no idli on your order" is about something else. */
+const claims = /\b(?:no (?:open )?(?:kitchen|other)|doesn't have|nothing|none of|there's no (?![\w ]+ on your order)|over your limit|more than your|limit se|kisi (?:\w+ )?(?:kitchen )?mein|(?<!order )mein .+ nahi (?:hai|hain|mil\w*)|kuch (?:bhi )?nahi)\b/i;
 type Judged = { broken: string[]; weak: string[]; /** Dishes with a lid on, and why. */ closed: string[] };
 /** What is wrong after a message. `menu` has every dish of every open kitchen in their city. */
 export function judge(menu: Map<string, Dish>, { counts, wants }: Pick<Step, 'counts' | 'wants'>, now: Now, was?: Now): Judged {

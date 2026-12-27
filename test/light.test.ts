@@ -1,7 +1,7 @@
 import { test, type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
 import { light } from '../src/genie/light.ts';
-import { find, look, play, say, type Said, type Step } from './play.ts';
+import { change, find, look, play, say, type Said, type Step } from './play.ts';
 import { nothing, talk } from './table-helpers.ts';
 import { NONE } from '../web/src/table/lib/limits.ts';
 import { limitsFrom } from '../web/src/twiggy/convert.ts';
@@ -89,4 +89,9 @@ test('where no healthy kitchen is open they hear so and get mild dishes, and nob
   // A model that says that nobody knows changes nothing about it, and a question about one dish still gets the truth.
   await play(t, [['aaj kuch halka khane ka mann hai', say({ about: 'other' }), /^Yeh sab aapke liye hai/, ({ dishes }) => assert.ok(dishes.every(d => d.cuisine === light.cuisine))],
     ['is the first one light?', look({ at: ['S1'], with: ['light'] }), /doesn't say whether .* is light/]], { city });
+});
+
+test('"kuch halka" in the place of a dish is light food as well', async t => {
+  await play(t, [['show me something spicy', find({ with: ['spicy'], new: true })], ['add the first one', null],
+    ['iski jagah kuch halka de do', change({ do: 'swap', line: 'B1' }), undefined, ({ dishes, bill }) => { assert.equal(bill.length, 1, 'the dish is still there until they pick another'); assert.ok(dishes.length > 0 && dishes.every(d => d.cuisine === light.cuisine), dishes.map(d => d.cuisine).join()); }]], { city });
 });

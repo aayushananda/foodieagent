@@ -3,8 +3,10 @@ import { plainWords } from '../names.ts';
 import { isQuality } from '../silent.ts';
 import { sweets } from '../wants.ts';
 import { asksFor } from './change.ts';
-import { minutesIn, priceIn, termsIn } from './heard.ts';
-import { tidy } from './read.ts';
+import { eats, minutesIn, priceIn, termsIn } from './heard.ts';
+import { light, nearest } from './light.ts';
+import { amountsIn } from './measure.ts';
+import { partsOf, tidy } from './read.ts';
 
 // "Get me my usual" and "I'm hungry" name no dish. The first one is about their own orders from before, and the second one is worth a question.
 
@@ -66,6 +68,23 @@ export function unclear(raw: string): boolean {
 const full = /\b(?:not|no longer|never|isn'?t|aren'?t|wasn'?t)(?: \w+){0,2} (?:hungry|peckish|starving|eating)\b|\b(?:don'?t|do not) (?:really )?(?:want|need|feel like|fancy)(?: (?:to|any|eat|eating|have|order|ordering|some|more))* (?:food|dinner|lunch|breakfast|meals?|khana|eat|eating|anything)\b|\bno (?:more )?(?:food|dinner|lunch|breakfast|meals?)\b|\b(?:bhoo?kh?|bhukh|khana|khaana|dinner|lunch|nashta)(?: \w+)? (?:nahi|nahin|mat)\b|\balready (?:ate|eaten|had)\b/;
 /** They speak of food, and say nothing about which. */
 export const wantsFood = (raw: string) => meal.test(tidy(raw)) && !full.test(tidy(raw)) && says(tidy(raw).replace(/\bpet (?:khaa?li|mein chuh\w*)/, ' '));
+/** What has been, a condition, and another time than now set no limit: "you said 30 minutes", "go ahead if it's under 300", "order it in an hour". */
+const noLimit = /\b(?:took|was|were|late|ago|already|yesterday|last (?:time|night|week)|said|told|promised|paid|waited|waiting|kal|pichhl\w*|if|unless|agar|provided|as long as|later|after|baad|not (?:now|yet|before))\b|\b(?:right|correct|isn't it|won't it|na) ?\?|\b(?:order|place|book|schedule|remind|call|start|cook)\b[^,.;?!]*\bin (?:\d+|an?|half|one|two)\b/;
+/** "Is it spicy?" and "why does it take 40 minutes?" ask about something. "What can I have for 200?" is a wish. */
+const asksAbout = /^(?:(?:and|but|so|ok|okay) )*(?:is|are|does|did|do (?:they|these|those)|why|how|which|who|when|where|kyu?n?|kyon|kaise|kitn\w+)\b/;
+const asMinutes: [RegExp, string][] = [[/\bhalf an? hour\b|\bhalf hour\b/g, '30 minutes'], [/\b(?:an|one) hour\b/g, '60 minutes']];
+/**
+ * "All I can spend is 500", "the match begins in half an hour, and we want to be eating by then", "keep the food mild", "we're all Jain": they set a
+ * limit for the food that they want. It holds, whatever a model makes of the rest.
+ */
+export function setsLimit(raw: string): boolean {
+  const text = tidy(raw);
+  if (eats(raw)) return true;
+  if (full.test(text) || noLimit.test(text)) return false;
+  const parts = partsOf(asMinutes.reduce((left, [words, minutes]) => left.replace(words, minutes), text)).filter(part => !asksAbout.test(part));
+  const sided = parts.some(part => amountsIn(part).some(({ field, range }) => ['total_inr', 'eta_minutes'].includes(field) && (range.at_most ?? range.under) !== undefined));
+  return sided || ((meal.test(text) || wishing.test(text)) && (priceIn(text) !== null || parts.some(part => termsIn(part).some(({ meaning, sort }) => !sort && ['taste', 'mark'].includes(meaning?.is ?? '')))));
+}
 /** "No idea what", "I can't decide". */
 const undecided = /\b(?:no idea|not sure|unsure|(?:i )?(?:don'?t|do not|dunno|can'?t|cannot) (?:really )?(?:know|decide|say))(?: (?:what|which)(?: (?:to (?:eat|have|order|get)|i want))?)?\b/g;
 /** Nothing in it that a menu could answer, and nothing to do to an order. */
@@ -83,8 +102,8 @@ export const anyOfThem = /^(?:(?:oh|um|hmm+|well|no|ok(?:ay)?|genie|yaar|bhai)[,
 type Idea = { label: string; en: string; hi: string; search: SearchInput; /** When nobody here has any of it. */ or?: Idea };
 const ideas = {
   spicy: { label: 'Something spicy', en: 'something spicy', hi: 'kuch teekha', search: { with: ['spicy'] } },
-  light: { label: 'Something light', en: 'something light', hi: 'kuch halka', search: { cuisine: 'Healthy' },
-    or: { label: 'Something mild', en: 'something mild', hi: 'kuch kam teekha', search: { with: ['mild'] } } },
+  light: { label: 'Something light', en: 'something light', hi: 'kuch halka', search: light,
+    or: { label: 'Something mild', en: 'something mild', hi: 'kuch kam teekha', search: nearest } },
   sweet: { label: 'Something sweet', en: 'something sweet', hi: 'kuch meetha', search: { cuisine: sweets } },
   south: { label: 'South Indian', en: 'something South Indian', hi: 'kuch South Indian', search: { cuisine: 'South Indian' } },
   north: { label: 'North Indian', en: 'something North Indian', hi: 'kuch North Indian', search: { cuisine: 'North Indian' } },

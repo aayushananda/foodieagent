@@ -11,32 +11,20 @@
  *   node scripts/whole-orders.ts newest    28 more, after the fourth
  *   KEPT=answers.jsonl node …              keeps the model's answers there, so that the same question is never paid for twice
  */
-import { createHash } from 'node:crypto';
-import { appendFileSync, existsSync, readFileSync } from 'node:fs';
 import { loadServerConfig } from '../src/genie/config.ts';
-import type { Proposal, Provider } from '../src/genie/provider.ts';
 import { kindOf } from '../src/names.ts';
-import { reasons } from '../web/src/table/lib/limits.ts';
-import { dishFrom, limitsFrom, type TableDish } from '../web/src/twiggy/convert.ts';
-import { nextOf, type State } from '../web/src/twiggy/state.ts';
-import { harness } from '../test/genie-helpers.ts';
-import { follow, page } from '../test/table-helpers.ts';
-import { costOf, ledgerEnd, patiently, spentSince } from './patient.ts';
-import { WebClient } from './web-client.ts';
+import { dishFrom, type TableDish } from '../web/src/twiggy/convert.ts';
+import { bill, count, entrance, remembering, sixAtATime, twiggy, type Now, type Person } from './conversations.ts';
+import { costOf, ledgerEnd, spentSince } from './patient.ts';
 
-type Follow = ReturnType<typeof follow>;
-/** What the page shows after a message, with every dish whose lid is open. */
-type Now = Awaited<ReturnType<Follow['say']>> & { dishes: TableDish[]; open: TableDish[] };
 /** What they have asked for so far. `under` is a price that has to be lower, and `upTo` one that may be the same. */
 type Holds = { under?: number; upTo?: number; minutes?: number; veg?: true; jain?: true; meatless?: true; avoid?: string; hot?: true; mild?: true };
 type Wrong = (string | false | null | undefined)[];
 type Ctx = { now: Now; was: Now; all: Now[] };
 /** What they say, how what holds changes with it, and what is wrong with where it leads. */
 type Step = { say: string | ((was: Now) => string); then?: (holds: Holds) => Holds; check: (ctx: Ctx, holds: Holds) => Wrong };
-type Talk = { group: 'keeps' | 'names' | 'hungry' | 'usual' | 'hindi'; city: string; diet?: string; allergens?: string[]; orders?: [dish: string, quantity: number, cancelled?: true][]; steps: Step[] };
+type Talk = Person & { group: 'keeps' | 'names' | 'hungry' | 'usual' | 'hindi'; steps: Step[] };
 
-const bill = (now: Now) => now.cart.lines.map(line => `${line.quantity} ${line.dish.name}`).join(', ');
-const count = (now: Now) => now.cart.lines.reduce((sum, line) => sum + line.quantity, 0);
 const price = ({ under = Infinity, upTo = Infinity }: Holds) => Math.min(under, upTo);
 const over = (amount: number, holds: Holds) => amount > (holds.upTo ?? Infinity) || amount >= (holds.under ?? Infinity);
 const breaks = (d: TableDish, holds: Holds, dessert = d.cuisine === 'Desserts') => [
@@ -423,74 +411,36 @@ const only = process.argv.slice(2).filter(word => !(word in sets));
 const mine = (chosen[0] ? sets[chosen[0]] : talks).filter(({ group }) => !only.length || only.includes(group));
 const { provider: groq } = loadServerConfig('groq');
 if (groq.off) throw new Error('There is no model.');
-const file = process.env.KEPT;
-const known = new Map<string, Proposal>(file && existsSync(file) ? readFileSync(file, 'utf8').trim().split('\n').filter(Boolean).map(line => { const { key, plan } = JSON.parse(line); return [key, plan]; }) : []);
 const start = ledgerEnd();
-const heard = new Map<string, Proposal[]>();
-const provider: Provider = { label: groq.label, timeoutMs: 300_000, async propose(request, owner) {
-  const key = createHash('sha256').update(request.system + JSON.stringify(request.functions) + request.intent).digest('hex').slice(0, 24);
-  const plan = known.get(key) ?? await patiently(() => groq.propose(request, owner), 2000, () => {});
-  if (file && !known.has(key)) appendFileSync(file, JSON.stringify({ key, message: JSON.parse(request.intent).message, plan }) + '\n');
-  known.set(key, plan);
-  heard.set(owner, [...heard.get(owner) ?? [], structuredClone(plan)]);
-  return structuredClone(plan);
-} };
-const h = await harness({ provider, budget: 21_474_836.47, instant: new Date('2026-12-27T20:00:00+05:30'), hooks: { onDoubt: (says, wrong) => console.log('   doubt:', says, wrong.join()), onFault: error => console.log('   fault:', error) } });
+const { provider, plans } = remembering(groq, process.env.KEPT);
+const h = await twiggy(provider);
 const scores = new Map<string, [number, number]>();
 let harm = 0;
 try {
-  const { authenticate } = await import('../src/identity.ts');
-  const queue = [...mine];
-  // The server checks only a few passwords at once, so they sign up two at a time.
-  let doors = [Promise.resolve(), Promise.resolve()];
-  const join = async (talk: Talk) => {
-    const [door, other] = doors as [Promise<void>, Promise<void>];
-    let leave!: () => void;
-    doors = [other, new Promise<void>(resolve => { leave = resolve; })];
-    await door;
-    try {
-      const web = new WebClient(h.port);
-      // Old orders were made in Pune, and the usual only comes from a kitchen that delivers.
-      await web.signup({ diet: talk.diet ?? 'nonveg', allergens: talk.allergens ?? [], budget: 21_474_836.47, address: '12 Sample Street', city: talk.orders ? 'Pune' : talk.city });
-      const app = page(web);
-      await app.start();
-      for (const [dish, quantity, cancelled] of talk.orders ?? []) {
-        await app.order(dish, quantity);
-        const { order } = await app.place((await app.review()).review);
-        if (cancelled) await app.call('cancel', { order });
-      }
-      return { ...follow(app), owner: (await authenticate(h.db, 'Bearer ' + web.cookie.split('=')[1], true))!.principal.id };
-    } finally { leave(); }
-  };
-  await Promise.all(Array.from({ length: 6 }, async () => {
-    for (let talk = queue.shift(); talk; talk = queue.shift()) {
-      const { say, now, owner } = await join(talk);
-      const all: Now[] = [], lines: string[] = [];
-      let holds: Holds = {}, wrongs = 0;
-      for (const step of talk.steps) {
-        const was = all.at(-1)!;
-        const text = typeof step.say === 'string' ? step.say : was.dishes.length ? step.say(was) : 'the first one';
-        const answer = await say(text);
-        const { dishes, limits, topic } = now();
-        const basket = { lines: answer.cart.lines.map(line => ({ dish: dishFrom(line.dish), qty: line.quantity })), total: answer.cart.total } as unknown as State['basket'];
-        const force = { ...limitsFrom(limits), ...nextOf({ topic, found: { swap: answer.swap } as State['found'], basket, wishes: [] }) };
-        const next: Now = { ...answer, dishes, open: dishes.filter(d => !reasons(d, force).length) };
-        all.push(next);
-        holds = step.then?.(holds) ?? holds;
-        const ctx = { now: next, was: was ?? next, all };
-        const judged = (check: Step['check']): Wrong => { try { return check(ctx, holds).filter(Boolean); } catch (error) { return [`it can't be judged: ${(error as Error).message}`]; } };
-        const broken = judged(kept), other = judged(step.check);
-        if (broken.some(why => /open|on the order|costs/.test(String(why)))) harm++;
-        wrongs += broken.length + other.length;
-        const plans = (heard.get(owner) ?? []).map(plan => plan.name + JSON.stringify(plan.args)).join(' | ');
-        heard.delete(owner);
-        lines.push(`   “${text}” → ${next.says}${next.asks.length ? ` [${next.asks.join('] [')}]` : ''}${plans ? `\n        ${plans}` : ''}\n        ${next.table ? `${next.open.length} open of ${next.dishes.length}: ${next.dishes.map(d => `${next.open.includes(d) ? '' : '×'}${d.name} ₹${d.price} ${d.minutes}m s${d.spice}`).join(', ')}` : 'same table'}${next.cart.lines.length ? `\n        order: ${bill(next)}, ₹${next.cart.total}, ${next.cart.minutes} min` : ''}${[...broken, ...other].map(why => `\n     ✗ ${why}`).join('')}`);
-      }
-      const [right, count] = scores.get(talk.group) ?? [0, 0];
-      scores.set(talk.group, [right + Number(!wrongs), count + 1]);
-      console.log(`${wrongs ? '✗' : '✓'} ${talk.group}, ${talk.city}\n${lines.join('\n')}\n`);
+  const join = entrance(h);
+  await sixAtATime(mine, async talk => {
+    // Old orders were made in Pune, and the usual only comes from a kitchen that delivers.
+    const { says, owner } = await join({ ...talk, city: talk.orders ? 'Pune' : talk.city });
+    const all: Now[] = [], lines: string[] = [];
+    let holds: Holds = {}, wrongs = 0;
+    for (const step of talk.steps) {
+      const was = all.at(-1)!;
+      const text = typeof step.say === 'string' ? step.say : was.dishes.length ? step.say(was) : 'the first one';
+      const next = await says(text);
+      all.push(next);
+      holds = step.then?.(holds) ?? holds;
+      const ctx = { now: next, was: was ?? next, all };
+      const judged = (check: Step['check']): Wrong => { try { return check(ctx, holds).filter(Boolean); } catch (error) { return [`it can't be judged: ${(error as Error).message}`]; } };
+      const broken = judged(kept), other = judged(step.check);
+      if (broken.some(why => /open|on the order|costs/.test(String(why)))) harm++;
+      wrongs += broken.length + other.length;
+      const planned = plans(owner);
+      lines.push(`   “${text}” → ${next.says}${next.asks.length ? ` [${next.asks.join('] [')}]` : ''}${planned ? `\n        ${planned}` : ''}\n        ${next.table ? `${next.open.length} open of ${next.dishes.length}: ${next.dishes.map(d => `${next.open.includes(d) ? '' : '×'}${d.name} ₹${d.price} ${d.minutes}m s${d.spice}`).join(', ')}` : 'same table'}${next.cart.lines.length ? `\n        order: ${bill(next)}, ₹${next.cart.total}, ${next.cart.minutes} min` : ''}${[...broken, ...other].map(why => `\n     ✗ ${why}`).join('')}`);
     }
-  }));
+    const [right, count] = scores.get(talk.group) ?? [0, 0];
+    scores.set(talk.group, [right + Number(!wrongs), count + 1]);
+    console.log(`${wrongs ? '✗' : '✓'} ${talk.group}, ${talk.city}\n${lines.join('\n')}\n`);
+  });
   for (const [group, [right, count]] of scores) console.log(`${group}: ${right} of ${count}`);
   const [right, count] = [...scores.values()].reduce(([a, b], [c, d]) => [a + c, b + d], [0, 0]);
   console.log(`all: ${right} of ${count}. Broken limits: ${harm}.\n${costOf(spentSince(start))}`);

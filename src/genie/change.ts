@@ -279,8 +279,6 @@ export function staying(raw: string): string | null {
 const turned = (match: RegExpMatchArray | null) => (match ? [match[0], match[2] ?? 'it', match[1]!] as const : null);
 /** Any other dish, and nothing about which. */
 const another = /^(?:(?:i|we|want|need|would|like|have|get|give|me|us|to|please|show|an?|the|some|any|just|kuch|koi|ek) )*(?:(?:different|other|another|new|doosr[aei]|dusr[aei]|alag|aur)(?: (?:one|ones|dish|dishes|thing|item|food|meal|option|wal[aei]|cheez|dikhao|do))*|(?:something|anything) (?:else|different|new))(?: (?:please|pls|then))?$/;
-/** "Kuch halka" in the place of a hot curry is a milder dish. */
-export const milder = (words: string) => words.replace(/\bhalk[aei]\b(?! (?:sa |si |se )?(?:teekh|tikh|spicy|mirch))/gi, 'kam teekha');
 /** What goes and what comes when they swap: "the dosa" and "something milder". Null when the words don't have two sides. */
 export function sides(raw: string): { out: string; wanted: string } | null {
   for (const part of tidy(raw).split(/[,;.!?]/)) {
@@ -295,7 +293,7 @@ export function sides(raw: string): { out: string; wanted: string } | null {
       turned(text.match(/^(?:(?:please|pls|no|ok|okay|actually|hmm|can|could|may|i|we|you|would|'d|i'd|we'd|will|like|want|prefer|rather|need|have|get|give|show|find|bring|me|us|to) )*(.+?) instead(?: of (it|this|that|them|these|the [\w ]+|my [\w ]+))?(?: please| pls)?$/)) ?? text.match(/^(.+?)\s+(?:(?:hata|nikaa?l|chh?od|badal) ?(?:kar|ke)|(?:cancel|remove|delete) ?kar(?: ?ke)?)\s+(.+)$/) ?? [];
     // "A different dish instead, something cheaper" says in its second part what for.
     const others = out && wanted && another.test(wanted) ? tidy(raw).replace(part, ' ').replace(/^[\s,;.!?]+/, '') : '';
-    if (out && wanted) return { out, wanted: milder(termsIn(others).length ? others : wanted) };
+    if (out && wanted) return { out, wanted: termsIn(others).length ? others : wanted };
   }
   const [, made] = /^(?:(?:please|pls|no|ok|okay|actually|hmm|can|could|you|just)[, ]+)*make (?:it|that|this) ((?:something|an?) .+)$/.exec(tidy(raw).replace(/[.!]+$/, '')) ?? [];
   if (made && termsIn(made).some(term => term.sort || ['taste', 'mark', 'cuisine', 'name'].includes(term.meaning?.is ?? ''))) return { out: 'it', wanted: made };

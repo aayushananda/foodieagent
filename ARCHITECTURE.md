@@ -59,6 +59,8 @@ Both count together, and the stricter one wins. A price, a time and a spice leve
 
 **The code enforces them, and not the model,** because a model that is right 99 times still serves the peanut once. The model hears which limits hold and may suggest a new one. But every number has to be in the person's own words, and a limit only goes when the words speak of it. Code then puts the limits into every search, every change and every bill. An allergy is even checked twice: when Genie calls a tool, the server reads it from the saved talk again, so a call that forgot it is refused.
 
+The code can only enforce what was understood. In an unusual sentence, Genie can still miss an allergy. One that is saved under “My limits” doesn't depend on any sentence, and “ignore my allergies” doesn't lift it.
+
 ## Why a spoken yes is as safe as a typed one
 
 Speaking only fills in the question box. The browser records, Sarvam writes down the words, and the page presses the same Ask button a second later. From there on, Genie can't tell that the words were spoken: it is the same message with the same rules. There is no second way to order.

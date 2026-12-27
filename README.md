@@ -26,12 +26,12 @@ A language model is good at understanding *"kuch meetha dikhao, do sau ke andar"
 
 | The model | The code |
 | --- | --- |
-| Reads what the code can't read for certain, in any mix of English and Hindi | Keeps every limit for the whole order, until the person changes it |
+| Reads what the code can't read for certain, in any mix of English and Hindi | Keeps every limit that was understood for the whole order, until the person changes it |
 | Works out what the person wants next | Decides which dishes may be shown, added and ordered |
 | Says when a message can mean two things | Takes every name, price, time and total from the database |
 | May be wrong | Refuses, no matter who asks |
 
-<img src="docs/assets/limits.svg" width="100%" alt="The sentence &quot;Something spicy, vegetarian, under ₹300, within 30 min, no peanut&quot;. Each limit has a line to the dish that breaks it, and that dish gets a lid with the reason: not spicy, not veg, ₹109 over, 1 min late, has peanut. Two dishes stay open.">
+<img src="docs/assets/limits.svg" width="100%" alt="The sentence &quot;Something spicy, vegetarian, under ₹300, within 30 min, no peanut&quot;. Each limit has a line to the dish that breaks it, and that dish gets a lid with the reason: not spicy, not veg, ₹109 over, 1 min over, has peanut. Two dishes stay open.">
 
 These seven dishes are from the live menu in Delhi. The Kadai Paneer takes 31 minutes instead of 30, so its lid stays on.
 
@@ -39,7 +39,7 @@ These seven dishes are from the live menu in Delhi. The Kadai Paneer takes 31 mi
 
 `preview_order` writes the bill and returns a confirmation id. `place_order` works only with that id.
 
-<img src="docs/assets/confirmation.svg" width="100%" alt="A bill with its own number, good for five minutes. An order is refused without a number, with an invented one, with somebody else's, with one older than five minutes, and with one from before the order changed. The right number and a clear yes place the order.">
+<img src="docs/assets/confirmation.svg" width="100%" alt="A bill for one Chilli Paneer with its confirmation id, good for five minutes. An order is refused without an id, with an invented one, with somebody else's, with one older than five minutes, and with one from before the order changed. Only the right id, after a clear yes, places the order.">
 
 The id lives in the code and not in the prompt. Somebody can talk a model out of a rule, but nobody can talk a database into a row that isn't there. Above ₹2,000, Twiggy asks a second time.
 
@@ -47,7 +47,7 @@ The id lives in the code and not in the prompt. Somebody can talk a model out of
 
 | They try | Twiggy does |
 | --- | --- |
-| A dish with an allergen they avoid | The lid stays on. The cart and the order refuse it too, even if the model asks for it. |
+| A dish with an allergen from their limits | The lid stays on. The cart and the order refuse it too, even if the model asks for it. |
 | A dish that breaks their diet | The same, for vegetarian, Jain and eggetarian. |
 | "Yes, but make it two" | Changes the order and asks again. A yes with a condition is no yes. |
 | An order above ₹2,000 | `EXTRA_CONFIRMATION_REQUIRED`. Nothing is ordered until the second yes. |

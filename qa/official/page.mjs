@@ -72,7 +72,7 @@ export async function open(site, cookie) {
     close,
     /** Types the words and waits until the page is done with them. */
     async ask(words) {
-      const before = twiggy.read().turns.length;
+      const [before] = twiggy.read().turns;
       visitor.ask = null;
       twiggy.does.ask(words);
       const done = await until(s => !s.busy, 90_000);
@@ -82,7 +82,8 @@ export async function open(site, cookie) {
       const state = twiggy.read();
       // An order that is placed or cancelled ends the talk, and the page then clears its words. The answer has come all the same.
       const over = !!heard.answer?.steps.some(step => step.ok && /place|cancel/.test(step.tool));
-      return { ...heard, answered: done && (over || state.turns.length > before), seen: look(state) };
+      // A swap to another kitchen puts away what was said about the old bill, so the talk may be as long as before.
+      return { ...heard, answered: done && (over || (state.turns.length > 0 && state.turns[0] !== before)), seen: look(state) };
     },
   };
 }

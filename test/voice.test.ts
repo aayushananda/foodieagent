@@ -36,6 +36,8 @@ test("Genie's Hindi words get Hindi letters, and English words, names and number
     { text: 'Rasmalai order में add हो गया। आपका order 126 रुपये का है, 49 मिनट लगेंगे।', sure: true });
   assert.equal(inHindi('Phir bhi order karna ho toh “any spice is fine” bolein.').text, 'फिर भी order करना हो तो “any spice is fine” बोलें।');
   assert.equal(inHindi('Chahiye toh “add karo” bolein.').text, 'चाहिए तो “add करो” बोलें।');
+  // Genie writes a dish in small letters when it isn't there, and that needs no model either.
+  assert.deepEqual(inHindi('Aapke order mein dosa nahi hai. Usmein Paneer Butter Masala (Combo) hai.'), { text: 'आपके order में dosa नहीं है। उसमें Paneer Butter Masala (Combo) है।', sure: true });
   assert.equal(inHindi('Yeh bilkul zabardast hai.').sure, false);
   // The table may never touch a name.
   const { restaurants, dishes } = Object.fromEntries(['restaurants', 'dishes'].map(file => [file, JSON.parse(readFileSync(`data/twiggy_genie_v1/${file}.json`, 'utf8'))])) as Record<string, { name: string }[]>;
@@ -172,6 +174,27 @@ test('a yes with a condition never orders, and a yes counts only for a total tha
   assert.equal(await orders(), before);
   await speak('Haan theek hai, order kar do.');
   assert.equal(await orders(), before + 1);
+});
+
+test('what the real Sarvam heard in a test by voice on 27 December 2026', async t => {
+  // The sums that somebody said, as Sarvam wrote them.
+  for (const [heard, sent] of [['Kuch meetha dikhao sau ke andar.', 'Kuch meetha dikhao 100 ke andar.'], ['Do sau ke andar kuch dikhao.', '200 ke andar kuch dikhao.'], ['Dhai sau ke andar kuch achha sa dikhao.', '250 ke andar kuch achha sa dikhao.'],
+    ['Mujhe Jain khana chahiye teen sau ke andar.', 'Mujhe Jain khana chahiye 300 ke andar.'], ['Meri limit badhakar teen sau kar do aur dikhao chawal wali cheezein.', 'Meri limit badhakar 300 kar do aur dikhao chawal wali cheezein.']] as const) assert.equal(digits(heard), sent);
+  for (const same of ['Fruit custard ko do kar do.', 'Sabse sasta wala add kar do.', 'Nahi, abhi order mat karna.', 'Suno, kuch aisa dikhao jismein chawal ho.', 'Aisa karo meetha rehne do, mujhe Jain khana dikhao.']) assert.equal(digits(same), same);
+  // An order that is put off twice, and then placed.
+  const { speak, orders } = await aloud(t, keys, { city: 'Bengaluru' });
+  await speak('Kuch meetha dikhao.');
+  assert.match((await speak('Pehla wala add karo.')).voice!, /Order कर दूँ\?$/);
+  for (const words of ['Nahi, abhi order mat karna.', 'Order kar do.', 'Ruk jao, order mat karna, cancel karo.', 'Order kar do.']) {
+    const { answer } = await speak(words);
+    assert.deepEqual([await orders(), answer.cart.lines.length], [0, 1], words);
+  }
+  await speak('Haan.');
+  assert.equal(await orders(), 1);
+  // Nothing is cancelled without a yes either.
+  const { answer, voice } = await speak('Order cancel kar do.');
+  assert.match(voice!, /cancel करूँ\?$/);
+  assert.equal(answer.orders[0]!.status, 'PLACED');
 });
 
 test('only spoken questions are answered aloud, and in the language of the answer', async t => {

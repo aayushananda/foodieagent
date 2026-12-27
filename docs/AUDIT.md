@@ -1,6 +1,6 @@
 # Audit
 
-This is the log of the audit that began on 24 December 2026. It lists every bug that was found, what the customer saw, and how it was fixed. It is also the place to look to carry on after a break.
+This is the log of the audit that began on 24 December 2026. It lists the bugs that were found until 26 December, what the customer saw, and how each was fixed. It is also the place to look to carry on after a break.
 
 - **Level 1:** a wrong or unsafe order, a wrong price, a broken limit or allergy, or someone else's data.
 - **Level 2:** a wrong, missing or confusing answer.
@@ -18,7 +18,7 @@ This is the log of the audit that began on 24 December 2026. It lists every bug 
 | B. The tools, the way the judges use them | Done. Fifteen tasks in [tasks.test.ts](../test/tasks.test.ts), and 118 ways to ask for a dish in [phrases.test.ts](../test/phrases.test.ts) |
 | C. The screens, as a customer | Done. Sixteen journeys at all four sizes, and every picture looked at |
 | E. What is remembered | Done. Sixteen steps at all four sizes: nothing gets into the account without a yes |
-| F. Every sentence | Done. Every sentence in the code, every answer to the 339 requests with and without the model, and about 290 wishes and questions that no menu can answer |
+| F. Every sentence that Genie says | Done. Every sentence in the code, every answer to the 339 requests with and without the model, and about 290 wishes and questions that no menu can answer |
 
 "Before" is the version of 24 December, before the audit (`2fd37a7`).
 
@@ -83,7 +83,7 @@ Without the model, 105 of the 327 are still answered, because buttons, exact com
 - **Saw:** six closed dishes that aren't sweet, and "Matching meals list an excluded allergen (dairy, peanut). A different option that fits your limits is Jeera Rice".
 - **Should see:** closed sweets with "Has dairy" on the lid, the reason in one sentence, and "Change what I avoid".
 - **Cause:** a dish that isn't sweet counted as a smaller miss than a sweet with dairy. The server filled empty places on the table with anything that was near.
-- **Fix:** the table only ever holds what they asked for. One piece of code ([why.ts](../src/why.ts)) finds the reason and the smallest change that helps. The search, the table, Genie and the browser all use it.
+- **Fix:** the table only holds dishes that match the search. One piece of code ([why.ts](../src/why.ts)) finds the reason and the smallest change that helps. The search, the table, Genie and the browser all use it.
 
 ### 2. "Show me biryani" showed chole bhature (level 2)
 - **Did:** asked for biryani in a city where nobody sells it.
@@ -104,7 +104,7 @@ Without the model, 105 of the 327 are still answered, because buttons, exact com
 - **Saw:** the dish on the bill.
 - **Should see:** the answer, and a bill that hasn't changed.
 - **Cause:** the words "the first one" were enough to choose a dish.
-- **Fix:** a question is recognized before anything else, and never changes the bill.
+- **Fix:** a question like this is recognized before anything else, and changes nothing on the bill.
 
 ### 5. Short answers weren't understood (level 2)
 - **Did:** said "add it" after asking about one dish, "the fifth one", "eggs are fine", "from any kitchen", "any price is fine", "my budget is 300", "start over" or "I like the first one".
@@ -186,7 +186,7 @@ Without the model, 105 of the 327 are still answered, because buttons, exact com
 - **Did:** wrote "nuts make me sick", "alergic to penuts" or "mujhe doodh se dikkat hai".
 - **Saw:** dishes with nuts or milk.
 - **Should see:** those dishes closed.
-- **Fix:** code reads allergies by itself, with typing mistakes and in Hinglish. It never depends on the model.
+- **Fix:** code reads sentences like these by itself, with typing mistakes and in Hinglish, and doesn't need the model for them.
 
 ### 19. A kitchen's name was read as a wish (level 2)
 - **Did:** asked for "Sweet Kitchen 39", "Biryani Express 31" or "Which of these come from Chaat Point 23?".
@@ -360,7 +360,7 @@ Without the model, 105 of the 327 are still answered, because buttons, exact com
 - **Saw:** "Gulab Jamun has dairy on its label." Nothing about the spice.
 - **Should see:** both answers.
 - **Cause:** a question could only have one subject. The rest was dropped without a word.
-- **Fix:** a question now holds everything they asked, and every part gets its sentence ([look.ts](../src/genie/look.ts)). This also works for "which of these are veg and have no dairy?" and "does my order have nuts, and when does it come?"
+- **Fix:** a question can now have several parts, and each part gets its sentence ([look.ts](../src/genie/look.ts)). This also works for "which of these are veg and have no dairy?" and "does my order have nuts, and when does it come?"
 
 ### 47. "Yes, Fruit Custard is vegetarian" (level 1)
 - **Did:** asked "is it vegan?" about a dish with dairy.
@@ -514,7 +514,7 @@ The dishes were right in all of these, so the tests of the 327 requests had pass
 - **Saw:** "Chole Bhature (Combo) costs ₹409.", the last search again, or "No menu in Pune mentions “refund”."
 - **Should see:** the truth, in one or two sentences. Nobody pays anything, because Twiggy is a demo. The total is only the price of the dishes. The address is in their details. An order can't be planned for later.
 - **Cause:** Genie only knew questions about food. Everything else went to the model, which has no facts about Twiggy.
-- **Fix:** seventeen questions about Twiggy itself have fixed answers in both languages, and each is true of the code ([service.ts](../src/genie/service.ts)). They cost no request to the model. A wish for food is never taken for one of them.
+- **Fix:** seventeen questions about Twiggy itself have fixed answers in both languages, and each is true of the code ([service.ts](../src/genie/service.ts)). They cost no request to the model.
 
 ### 69. "Dal makhani with jeera rice" was looked for as one dish (level 2)
 - **Did:** asked for two dishes with "with" between them.
@@ -626,7 +626,7 @@ The dishes were right in all of these, so the tests of the 327 requests had pass
 - **Saw:** the right answer, and then "You also said “dinner”. I haven't done that yet."
 - **Should see:** the answer.
 - **Cause:** the model puts words aside that it isn't sure about: the whole question, a part of it that it has already dealt with, or a word that asks for nothing.
-- **Fix:** what was put aside is only said when it is a thing of its own that the answer doesn't have ([meant.ts](../src/genie/meant.ts), `wholeOf` and `settledAlready`). A second request is still never dropped.
+- **Fix:** what was put aside is only said when it is a thing of its own that the answer doesn't have ([meant.ts](../src/genie/meant.ts), `wholeOf` and `settledAlready`). A second request is still named.
 
 ### 85. "And what about dosa?" after paneer looked for a dosa that is paneer (level 2)
 - **Did:** asked for paneer, and then "and what about dosa?".
@@ -997,7 +997,7 @@ The dishes were right in all of these, so the tests of the 327 requests had pass
 - **Saw:** "Your order from Chaat Point 23 was ₹151: Gulab Jamun."
 - **Should see:** "It should arrive around 7:59 pm."
 - **Cause:** "how long" was known, and "how long for" wasn't.
-- **Fix:** every way to ask for the time of an order goes to its time ([look.ts](../src/genie/look.ts), `aboutOrders`).
+- **Fix:** "how long for" and the other usual ways to ask for the time of an order go to its time ([look.ts](../src/genie/look.ts), `aboutOrders`).
 
 ### 138. "What does Masala Kitchen 17 have on its menu?" got a question back (level 2)
 - **Did:** asked that.

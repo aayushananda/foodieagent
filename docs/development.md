@@ -4,7 +4,7 @@ This was the README until 26 December 2026. The [new one](../README.md) is a sho
 
 Twiggy runs a local food-ordering simulation over the India AI Open organizer v1 catalog. One TypeScript service powers the web interface, the REST API and eight Streamable HTTP tools. The external MCP client and the offline Genie demo work without model credentials. All purchases and deliveries are simulated.
 
-See the [architecture](../ARCHITECTURE.md), its [details](architecture-details.md), the [audit of every answer](AUDIT.md), [tool schemas](schema.json), [SQL migrations](../migrations/), [implementation progress and evidence](progress.md) and the older [local engineering report](local-engineering.md).
+See the [architecture](../ARCHITECTURE.md), its [details](architecture-details.md), the [audit of every answer](AUDIT.md), [tool schemas](schema.json) and [SQL migrations](../migrations/).
 
 ## Start from a fresh checkout
 
@@ -46,7 +46,7 @@ When `PORT` is set, Express binds to `0.0.0.0` on that port. `RENDER_EXTERNAL_UR
 
 ## Order with Genie
 
-The main service at [127.0.0.1:3100](http://127.0.0.1:3100) serves the production build and uses the real clock. Looking around, kitchen menus, the bill, ordering and tracking are buttons, and a button never calls a model. Without a model Genie still answers exact commands, dish names and every question about a label. For anything else it says that it can't chat right now, and guesses nothing. Direct MCP and REST remain available.
+The main service at [127.0.0.1:3100](http://127.0.0.1:3100) serves the production build and uses the real clock. Looking around, kitchen menus, the bill, ordering and tracking are buttons, and a button never calls a model. Without a model Genie still answers exact commands, dish names and clear questions about a label. For anything else it says that it can't chat right now, and guesses nothing. Direct MCP and REST remain available.
 
 For an offline walkthrough, open a second terminal and run `npm run demo`. Open [127.0.0.1:3101](http://127.0.0.1:3101) and create an account using made-up details. This process uses a clearly labeled **test provider**, with the [offline planner](../scripts/offline-planner.ts) in the model's place, the official catalog in `twiggy_test`, real time and the same controller and HTTP MCP transport. Use separate browser profiles for the two ports because loopback cookies share a host. `GENIE_MODE=rules npm run demo` shows Genie without a model, as when its requests for the day are used up.
 
@@ -74,11 +74,11 @@ For reproducible offline checks at any hour, use `node --test test/acceptance.te
 
 ### Optional provider pilot
 
-No environment variables are needed for offline commands. Read the [Run 1 report](run1-report.md) and [frozen measurements](run1-baseline.md). Use `bash scripts/run1-frozen.sh offline` to reproduce the measured baseline. Run `node scripts/qualify.ts offline` for the current implementation. Each uses disposable database schemas and the same injected clock and cases.
+No environment variables are needed for offline commands.
 
 The [server loader](../src/genie/config.ts) reads `LLM_PROVIDER`, `GROQ_MODEL` or `GEMINI_MODEL`, and the matching key from the environment first, then the ignored root `.env` for missing settings. Use `LLM_PROVIDER=groq npm start` for openai/gpt-oss-120b or `LLM_PROVIDER=gemini npm start` for gemini-3.8-flash. Credentials are `GROQ_API_KEY` and `GEMINI_API_KEY`. The selection and matching key are sufficient. Never put credentials in browser variables. Plain `npm start` with no selected provider keeps inference off.
 
-The [live qualification report](live-qualification.md) records usage and limitations. The model reads every message that the code can't read for certain by itself. `GENIE_MODE=rules` switches it off without taking the key away. The [defaults](../src/genie/settings.json) are 20 attempts a day for Gemini and 100 for Groq, which also has limits per minute and for tokens. `GROQ_RPD`, `GROQ_RPM`, `GROQ_TPM` and `GROQ_TPD` change those. Set `GENIE_DAILY_LIMIT` to a nonnegative integer for the daily attempt cap per model. For Groq it can only lower the cap. Failures and retries count. The count resets at midnight UTC and provider cooldowns still apply. The private ledger survives restarts on the same filesystem. Replacing an ephemeral filesystem resets its counts, and separate instances do not share a ledger. No automatic provider switching. `bash scripts/run1-frozen.sh` defaults to the offline adapter. Explicit live routes run only outstanding cases. A single named follow-up on an incomplete case is supported.
+The model reads every message that the code can't read for certain by itself. `GENIE_MODE=rules` switches it off without taking the key away. The [defaults](../src/genie/settings.json) are 20 attempts a day for Gemini and 100 for Groq, which also has limits per minute and for tokens. `GROQ_RPD`, `GROQ_RPM`, `GROQ_TPM` and `GROQ_TPD` change those. Set `GENIE_DAILY_LIMIT` to a nonnegative integer for the daily attempt cap per model. For Groq it can only lower the cap. Failures and retries count. The count resets at midnight UTC and provider cooldowns still apply. The private ledger survives restarts on the same filesystem. Replacing an ephemeral filesystem resets its counts, and separate instances do not share a ledger. No automatic provider switching.
 
 ## Get a test token
 

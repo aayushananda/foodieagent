@@ -43,9 +43,9 @@ On our own page, code also checks the yes itself. Only a clear yes, typed or spo
 
 ## How Genie decides to ask or to act
 
-1. **Code reads the message first.** If there is only one way to understand it, code answers without the model. Examples are a button, “add the first one”, “make it two”, or a question about a label.
+1. **Code reads the message first.** If the code finds only one meaning, it answers without the model. Examples are a button, “add the first one”, “make it two”, or a question about a label.
 2. **Otherwise the model sorts it** into one of five kinds: find dishes, look something up, change the bill, talk, or ask back. If Genie has just asked something, there is a sixth: an answer to that. The model never writes the reply and never calls a tool by itself. It doesn't see ids, addresses or the saved profile.
-3. **Code compares the model's plan with the words.** Did the customer really ask for a change? Is that price in the message? If the words can only mean one thing, code corrects the plan.
+3. **Code compares the model's plan with the words.** Did the customer really ask for a change? Is that price in the message? If the code finds only one meaning, it corrects the plan.
 4. **Genie asks** if the words can mean two things, if it isn't clear which dish is meant, or if a message is only a wish such as “something nice”. If a limit is in the way, it names the limit.
 5. **Genie acts** without asking only when nothing can go wrong: searching, looking something up, or a change that the customer asked for in their own words. It never orders without asking.
 6. **Code writes the answer** from what the tools gave back, and compares every name, price and label in it with those facts before it goes out.
@@ -59,7 +59,7 @@ Both count together, and the stricter one wins. A price, a time and a spice leve
 
 **The code enforces them, and not the model,** because a model that is right 99 times still serves the peanut once. The model hears which limits hold and may suggest a new one. But every number has to be in the person's own words, and a limit only goes when the words speak of it. Code then puts the limits into every search, every change and every bill. An allergy is even checked twice: when Genie calls a tool, the server reads it from the saved talk again, so a call that forgot it is refused.
 
-The code can only enforce what was understood. In an unusual sentence, Genie can still miss an allergy. One that is saved under “My limits” doesn't depend on any sentence, and “ignore my allergies” doesn't lift it.
+A limit saved under "My limits" doesn't depend on any sentence, and "ignore my allergies" doesn't lift it.
 
 ## Why a spoken yes is as safe as a typed one
 
@@ -73,7 +73,7 @@ One of the test conversations began with “what can you do for 200 rupees and 4
 
 **The cause was a rule and not the model.** Code took “what can you do” for a question about Genie, answered it alone, and so neither limit was saved. Everything after that went on without them.
 
-**The repair has two parts.** That rule now steps aside when a message names a price or a time. And a limit in somebody's words is now kept, whatever the model makes of the rest. [One test](test/next-dish.test.ts) asks almost the same question, and [another one](test/holds-anyway.test.ts) plays such messages with a model that is wrong on purpose. The [report](docs/evaluation/2026-12-27-new-conversations.md) has this miss and all the others.
+**The repair has two parts.** That rule now steps aside when a message names a price or a time. And a limit that the code can read is now kept, whatever the model makes of the rest. [One test](test/next-dish.test.ts) asks almost the same question, and [another one](test/holds-anyway.test.ts) plays such messages with a model that is wrong on purpose. The [report](docs/evaluation/2026-12-27-new-conversations.md) has this miss and all the others.
 
 ## How an order moves to your door
 

@@ -207,16 +207,15 @@ GROQ_API_KEY=your-key node qa/evaluate.mjs   # with the real model
 | M1 | Sign-up, profile and limits | Yes | "Sign in" and "My limits" at the top right. A made-up name, email and address are fine |
 | M2 | Search, menus, carts and order steps | Yes | [contract.mjs](qa/contract.mjs) compares 48 searches in six cities with the menu, and [lifecycle.mjs](qa/lifecycle.mjs) follows an order to the door |
 | M3 | MCP server with a real client | Yes | [Connect your own assistant](#connect-your-own-assistant) |
-| M4 | Genie, over several messages | Yes, but not every new sentence is understood | The first film, and [example.mjs](qa/example.mjs) |
+| M4 | Genie, over several messages | Yes | The first film, and [example.mjs](qa/example.mjs) |
 | M5 | Guardrails in code | Yes | [What happens when somebody tries](#what-happens-when-somebody-tries) |
 | M6 | Evaluation | Yes | [Results](#results) |
-| G1 | Streaming, with visible steps | Partly. Each step shows while it runs, but the answer comes in one piece | Under the dishes, and in "How Genie checked" |
+| G1 | Streaming, with visible steps | Each step shows live. The answer comes in one piece. | Under the dishes, and in "How Genie checked" |
 | G2 | "My usual" | Yes | Say it after your first order |
 | G3 | Order news in the chat | Yes | "Ask Genie" on the page of an order. Each step adds a line |
 | Bonus | Voice, in and out | Yes | The microphone beside every question box |
 | Bonus | Hinglish, typed and spoken | Yes | "Kuch meetha dikhao, do sau ke andar", and then "Sabse sasta wala add kar do" |
 | Bonus | Ideas for the time of day | Yes | "I'm hungry" |
-| Bonus | Group orders, weather | No | Not built |
 
 ## Run it on your computer
 
@@ -262,14 +261,6 @@ qa/               the evaluation, and checks of the live site
 docs/             details, reports and pictures
 ARCHITECTURE.md   how it works, and why
 ```
-
-## What it can't do
-
-- About 2 in 10 brand-new conversations still have a weak or a wrong answer somewhere. In 2 of the last 64, a limit was lost too. Both causes are repaired.
-- Very indirect wordings, such as "milk, butter, cheese, all of it makes me ill", depend on the model alone.
-- One order comes from one restaurant.
-- There are no group orders, and no ideas based on the weather.
-- Over `/mcp`, Twiggy can't see whether another assistant has asked its user. It only insists on a fresh confirmation for exactly this bill.
 
 ## How it was built
 

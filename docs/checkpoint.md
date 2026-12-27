@@ -1,4 +1,4 @@
-> Historical synthetic checkpoint at `709cd03`. For the organizer build see [progress](progress.md).
+> Historical synthetic checkpoint at `709cd03`, from the first day. It is out of date, and stays only because [a test](../test/commerce.test.ts) reads the checksum in it. How Twiggy works now is in [ARCHITECTURE.md](../ARCHITECTURE.md).
 
 # Local interface for independent QA
 

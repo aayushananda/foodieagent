@@ -18,17 +18,17 @@ const verbs: Record<Exclude<Change['what'], 'review' | 'order' | 'allow'>, RegEx
   add: /\b(?:add|put|take|(?:i'?d|we'?d|i would|we would) (?:like|love)|(?:i'?ll|we'?ll|i will|we will|let me|let us) try|(?:going|gonna go|hook (?:me|us) up) with|throw in|need|dena|choose|pick|include|want|select|get|give|(?:i'?ll|we'?ll|i will|we will|let (?:me|us)|can i|could i|may i|could we|can we|to) have|(?<!\b(?:my|your|the|this|that|last|previous|mera|mere|meri|an|any|new|old) )order(?! (?:from|at|by|history|status|mein|ka|ki|ke)\b)|go (?:with|for)|jod\w*|daal\w*|dalo|dal do|lena|lelo|le lo|lunga|lungi|loonga|loongi|de do|dedo|chahiye|mangwa\w*|manga\w*)\b/,
   set: /\b(?:make|change|set|increase|decrease|reduce|double|triple|twice|update|quantity|portions?|plates?|kar do|kardo|karo|kar dena|badal\w*|bana do|need|want|chahiye)\b/,
   more: new RegExp(`\\b(?:same again|more|another|extra|additional|add|plus|increase|badha\\w*|zyada)\\b|(?:^|\\s)\\+ ?\\d|\\b(?:${few}|thod[aei]) (?:plates? |portions? )?aur\\b|\\baur (?:(?:${few})\\b(?! ?(?:stars?|km|min\\w*|level|se|ya|or)\\b|\\.)|(?:chahiye|add|de|dena|dedo|dijiye|lena|lelo|daal\\w*|dal do|jod\\w*|manga\\w*|mangwa\\w*|bhej\\w*)\\b)`),
-  less: /\b(?:less|fewer|reduce|decrease|remove|minus|drop|take (?:\w+ ){0,4}(?:out|off|away)|kam|ghata\w*|hata\w*)\b/,
-  remove: /\b(?:remove|delete|drop|empty|clear|cancel|scrap|lose|ditch|kick (?:\w+ ){0,3}out|get rid of|take (?:\w+ ){0,4}(?:out|off|away)|(?:don'?t|do not|no longer) (?:want|need)(?!(?: (?:you|u|anyone|anybody|them|genie))? to\b)|(?<!\b(?:hata|nikaa?l|kar)n[aei] )nahi(?:n)? chahiye|hata\w*|nikaa?l\w*)\b/,
-  swap: /\b(?:swap|switch|change|replace|instead|exchange|(?<!\b(?:mann?|mood|dil|plan) )badal\w*|jagah|(?:(?:hata|nikaa?l) ?(?:kar|ke)|(?:cancel|remove|delete) ?kar ?ke)(?= \S+ \S+))\b/,
-  empty: /\b(?:empty|clear|remove|delete|cancel|start over|take (?:\w+ ){0,4}(?:out|off|away)|khaa?li|hata\w*|nikaa?l\w*|(?:don'?t|do not) (?:want|need) any\w*|kuch(?: bhi)? nahi(?:n)? chahiye)\b/,
+  less: /\b(?:less|fewer|reduce|decrease|remove|minus|drop|take (?:\w+ ){0,4}(?:out|off|away|back)|kam|ghata\w*|hata\w*)\b/,
+  remove: /\b(?:remove|delete|drop|empty|clear|cancel|scrap|lose|ditch|kick (?:\w+ ){0,3}out|get rid of|take (?:\w+ ){0,4}(?:out|off|away|back)|(?:don'?t|do not|no longer) (?:want|need)(?!(?: (?:you|u|anyone|anybody|them|genie))? to\b)|(?<!\b(?:hata|nikaa?l|kar)n[aei] )nahi(?:n)? chahiye|hata\w*|nikaa?l\w*)\b/,
+  swap: /\b(?:swap|switch|change|trade|replace|instead|exchange|in (?:its|their|that|the) place(?= of|$| please| pls)|in place of|(?<!\b(?:mann?|mood|dil|plan) )badal\w*|badle|jagah|(?:(?:hata|nikaa?l) ?(?:kar|ke)|(?:cancel|remove|delete) ?kar ?ke)(?= \S+ \S+))\b/,
+  empty: /\b(?:empty|clear|remove|delete|cancel|start over|take (?:\w+ ){0,4}(?:out|off|away|back)|khaa?li|hata\w*|nikaa?l\w*|(?:don'?t|do not) (?:want|need) any\w*|kuch(?: bhi)? nahi(?:n)? chahiye)\b/,
   cancel: /\b(?:cancel|stop|radd|rok\w*|call (?:\w+ ){0,3}off|call off|abort|withdraw)\b/,
 };
 const whole = /\b(?:any of (?:it|them|this|that|these|those)|all|everything|cart|basket|order|bill|whole|sab\w*|poora|pura|khaa?li|empty)\b/;
 /** Somebody who asks, hesitates or sets a condition hasn't told Genie to do anything. */
 const unsure = /[?？]|\b(?:if|unless|stop|wait|no|not|don'?t|do not|(?:should|must|need)n'?t|never|nahi|nahin|mat|agar|kya|maybe|shayad|price|cost|how much|allergies|restrictions?|limits?|approve|confirm|cancel)\b/;
 /** "I only want the North Indian ones" picks from the table. It takes one of these to put something on the order. */
-const surely = /\b(?:add|put|(?<!\b(?:my|your|the|this|that|last|previous|mera|mere|meri|an|any|new|old) )order(?! (?:from|at|by|history|status|mein|ka|ki|ke)\b)|jod\w*|daal\w*|dalo|dal do|mangwa\w*|manga\w*)\b/;
+export const surely = /\b(?:add|put|(?<!\b(?:my|your|the|this|that|last|previous|mera|mere|meri|an|any|new|old) )order(?! (?:from|at|by|history|status|mein|ka|ki|ke)\b)|jod\w*|daal\w*|dalo|dal do|mangwa\w*|manga\w*)\b/;
 const polite = /^(?:(?:hey|hi|hello|ok(?:ay)?|please|genie)[, ]+)*(?:(?:can|could|would|will) you|can i (?:get|have|order))\s+(?:please |also |just |kindly )*(.+?)\s*\??$/;
 const picks = /^(?:(?:ok(?:ay)?|yes|haan)[, ]+)?(?:the )?(?:first|second|third|fourth|fifth|sixth|last|\d(?:st|nd|rd|th))(?: one| dish| option)?$/;
 
@@ -60,7 +60,7 @@ const described = new RegExp([
   '\\b(?:any|no|once|show|show me|tell me|see|know|find) ?more\\b',
 ].join('|'), 'g');
 /** "Want", "get", "give" and "take" may ask for a dish, or say what the dishes should be like: "the same but sooner", "I want it under 200". */
-const elsewhere = /\b(?:order(?:ing)?|eat|have it|get it) (?:from|at)\b|\bto be\b|\bnone\b|\b(?:want|like|need|love) (?:it|them|these|those) (?:to be )?(?:big|large|small|hot|mild|spicy|sweet|veg\w*|vegan|jain|fast|quick\w*|cheap\w*|soon\w*|warm|cold|fresh|t[ei]+kh\w*|light)\b|\b(?:you|u|they)(?:'ve| have)?(?: got| have| sell| serve)$|\b(?:want|like|need|love) (?:(?:it|them|this|that|these|those) )?to (?!order\b|add\b|have\b|eat\b|get\b|take\b|try\b|go (?:with|for)\b|buy\b)\w+|\b(?:get|got|getting) rid of\b|\btake (?:me|us) (?:to|back)\b|\btake (?:\w+ ){0,4}(?:out|off|away)\b|\b(?:price|details?|info\w*|label|ingredients?|menu|reviews?|photos?|pictures?|address|number|hours|names?) (?:of|for|from|about)\b|\b(?:more|other|another|different|some|any) (?:options?|choices?|dishes|suggestions?|ideas?|results?|recommendations?|places?|kitchens?|restaurants?)\b|\bsame\b[^.;!?]*\b(?:but|with|without|from|in|only|just|par|lekin|bas)\b/;
+const elsewhere = /\b(?:order(?:ing)?|eat|have it|get it) (?:from|at)\b|\bto be\b|\bnone\b|\b(?:want|like|need|love) (?:it|them|these|those) (?:to be )?(?:big|large|small|hot|mild|spicy|sweet|veg\w*|vegan|jain|fast|quick\w*|cheap\w*|soon\w*|warm|cold|fresh|t[ei]+kh\w*|light)\b|\b(?:you|u|they)(?:'ve| have)?(?: got| have| sell| serve)$|\b(?:want|like|need|love) (?:(?:it|them|this|that|these|those) )?to (?!order\b|add\b|have\b|eat\b|get\b|take\b|try\b|go (?:with|for)\b|buy\b)\w+|\b(?:get|got|getting) rid of\b|\btake (?:me|us) (?:to|back)\b|\btake (?:\w+ ){0,4}(?:out|off|away|back)\b|\b(?:price|details?|info\w*|label|ingredients?|menu|reviews?|photos?|pictures?|address|number|hours|names?) (?:of|for|from|about)\b|\b(?:more|other|another|different|some|any) (?:options?|choices?|dishes|suggestions?|ideas?|results?|recommendations?|places?|kitchens?|restaurants?)\b|\bsame\b[^.;!?]*\b(?:but|with|without|from|in|only|just|par|lekin|bas)\b/;
 /** "Something with dairy", "a mild dish" and "a large portion" can be many dishes, and a question takes none. */
 const many = /\b(?:something|anything|nothing|kuch|koi|what|whats|which|whatever|whichever|kya|kaun\w*)\b|\b(?:a|an|some|any|your|either) (?:[\w-]+ ){0,4}?(?:dish(?:es)?|meals?|food|things?|portions?(?! of\b)|plates?(?! of\b)|ones?|place|kitchens?|restaurants?)\b|^(?:how|where|who|when|why|is|are|does|do|did|has|any|tell|show|remind|check|compare|let me see)\b|\btake (?:your time|as long|it easy)\b/;
 /** Words for many dishes point at one only with "the", "that one" or "wala": "the veg one". */
@@ -73,7 +73,7 @@ const butThen = /\b(?:but|par|lekin|magar)\b(?! (?:not|never|no) (?:the |that |t
 const takesOne = (text: string) => !amountsIn(text).length && hourIn(text) === null && !elsewhere.test(text) && !many.test(text.replace(/\b(?:and |but )?nothing (?:else|more)\b/g, ' ')) && !vague(text) && !butThen.test(text.replace(/^\W*(?:but|par|lekin|magar)\b/, '')) &&
   text.split(/\s*[,.;!]+\s*|\s+(?:so|then|toh?)\s+/).some(part => verbs.add.test(part) && !termsIn(part).some(({ sort, said }) => sort && !/^(?:sabse|the most|most|least|best|top)\b|(?:est|best)\b/.test(said)));
 /** "Drop it from my order" speaks of an order, and adds nothing. "Take the first one off and add the second" does both. */
-const takesOff = /^(?!.*\b(?:add|put|instead|replace|swap)\b).*\b(?:remove|delete|drop|take (?:\w+ ){0,4}(?:out|off|away)|hata\w*|nikaa?l\w*)\b/;
+const takesOff = /^(?!.*\b(?:add|put|instead|replace|swap)\b).*\b(?:remove|delete|drop|take (?:\w+ ){0,4}(?:out|off|away|back)|hata\w*|nikaa?l\w*)\b/;
 /** "Put the best rated ones at the top" puts nothing on an order. */
 const arranges = /\b(?:put|move|bring|keep|show|list|get)\b[^,.;]*\b(?:at|on|to|in) (?:the )?(?:very )?(?:top|front|start|beginning|bottom|end|order of)\b|\b(?:put|move|bring|keep|show|list)\b[^,.;]*(?<!\bthe) first$|\b(?:\w+est|(?:best|top|highest|lowest) rated|sabse \w+) (?:ones? )?(?:first|pehle|upar)\b|\border(?:ed)? (?:(?:them|these|those|it|the list|the dishes|dishes|all) )?by\b|\bside by side\b|\bnext to each other\b/;
 /** "Take the spicy ones off the list" is about the dishes on the table. */
@@ -180,9 +180,10 @@ const kinds = ['swap', 'remove', 'less', 'more', 'set', 'add', 'empty'] as const
 export function secondPart(parts: string[], what: Change['what'], here: (words: string) => boolean): string | undefined {
   if (parts.length < 2 || !['add', 'set', 'more', 'less', 'remove'].includes(what)) return undefined;
   const asksOwn = (part: string) => kinds.find(kind => asksFor(part, kind));
-  const [first, ...said] = parts as [string, ...string[]];
   // "Please" and "thanks" ask for nothing.
   const names = (part: string) => termsIn(part).length > 0 || placesIn(tidy(part), 6).length > 0;
+  // Neither does "I'm so hungry", in front of what they want.
+  const [first = '', ...said] = parts.slice(Math.max(0, parts.findIndex(part => names(part) || asksOwn(part))));
   // "I would like it, so put it in" says the same thing twice.
   const again = (part: string) => asksOwn(part) === what && !names(part) && !countsIn(part).length;
   // "Add the manchurian, two plates" says how many.
@@ -219,6 +220,8 @@ export function countsIn(raw: string): number[] {
     .replace(/\b\d+\.\d+/g, ' ')
     .replace(/\b(?:under|below|less than|cheaper than|up ?to|at most|within|over|above|max(?:imum)?(?: of)?|budget(?: of| is)?)\s*(?:₹|rs\.?|inr)?\s*[\d,.]+|\b[\d,.]+\s*(?:ke andar|se kam|se neeche|tak)\b/g, ' ').replace(/(?:₹|\brs\.?|\binr)\s*[\d,.]+|\b[\d,.]+\s*(?:rs|rupees?|rupaye|min\w*|km|stars?)\b/g, ' ').replace(/(?:\b(?:option|choice|number|no\.?|item|dish|line)\s*#?\s*|#)\d+/g, ' ')
     // "One of these two" speaks of dishes, and of no two portions.
+    // "Number two" is a place.
+    .replace(/\b(?:number|option|choice|item|dish) (?:one|two|three|four|five|six)\b(?! (?:portions?|plates?|servings?|of))/g, ' ')
     .replace(/\b(?:these|those|the|of|in|inn|un|yeh?|woh?) (?:two|three|four|five|six|do|teen|chaa?r|[2-6])\b(?! (?:portions?|plates?|servings?))|\b(?:inn?|unn?) dono\b/g, ' ')
     // "Kar do", "pehla wala do" and "do you have" are no two, and neither is "give me the second one" a one.
     .replace(/(?<=\S )do(?=(?: (?:please|pls|na|yaar|bhai|ji|abhi))*\s*(?:$|[,.;!?]))/g, ' ')
@@ -272,12 +275,43 @@ export function staying(raw: string): string | null {
   return null;
 }
 
+/** What comes stands before what goes. */
+const turned = (match: RegExpMatchArray | null) => (match ? [match[0], match[2] ?? 'it', match[1]!] as const : null);
+/** Any other dish, and nothing about which. */
+const another = /^(?:(?:i|we|want|need|would|like|have|get|give|me|us|to|please|show|an?|the|some|any|just|kuch|koi|ek) )*(?:(?:different|other|another|new|doosr[aei]|dusr[aei]|alag|aur)(?: (?:one|ones|dish|dishes|thing|item|food|meal|option|wal[aei]|cheez|dikhao|do))*|(?:something|anything) (?:else|different|new))(?: (?:please|pls|then))?$/;
+/** "Kuch halka" in the place of a hot curry is a milder dish. */
+export const milder = (words: string) => words.replace(/\bhalk[aei]\b(?! (?:sa |si |se )?(?:teekh|tikh|spicy|mirch))/gi, 'kam teekha');
 /** What goes and what comes when they swap: "the dosa" and "something milder". Null when the words don't have two sides. */
 export function sides(raw: string): { out: string; wanted: string } | null {
-  const text = tidy(raw).split(/[,;.!?]/).find(part => verbs.swap.test(part) || /\S (?:cancel|remove|delete) ?kar ?ke \S/.test(part))?.trim() ?? '';
-  const [, out, wanted] = text.match(/\b(?:swap|replace|exchange|switch|change)\s+(?:out )?(?!(?:for|with|to)\b)(.+?)\s+(?:for|with|to)\s+(.+)$/) ?? text.match(/^(.+?)\s+(?:ki|ke) (?:jagah|badle)\s+(.+)$/) ?? text.match(/^(.+?)\s+(?:(?:hata|nikaa?l|chh?od) ?(?:kar|ke)|(?:cancel|remove|delete) ?kar(?: ?ke)?)\s+(.+)$/) ?? [];
-  return out && wanted ? { out, wanted } : null;
+  for (const part of tidy(raw).split(/[,;.!?]/)) {
+    const text = part.trim();
+    if (!verbs.swap.test(text) && !/\S (?:cancel|remove|delete) ?kar ?ke \S/.test(text)) continue;
+    const [, out, wanted] = text.match(/\b(?:swap|replace|exchange|switch|change|trade)\s+(?:out )?(?!(?:for|with|to|by)\b)(.+?)\s+(?:for|with|to|by)\s+(.+)$/) ?? text.match(/^(is|us|in|un)(?:ki|ke) (?:jagah|badle)\s+(.+)$/) ?? text.match(/^(.+?)\s+(?:ki|ke) (?:jagah|badle)\s+(.+)$/) ??
+      // "Switch to a less spicy dish", and "make it something milder"
+      turned(text.match(/\b(?:switch|change|swap) (?:for|to) ((?:an? |some)\w*.*)$/)) ??
+      // "Show me something cheaper to replace it", "something quicker in its place"
+      turned(text.match(/^(.+?) (?:to (?:replace|swap)|in (?:the )?place of) (it|this|that|them|these|(?:the|my) [\w ]+?)(?: with)?(?: please| pls)?$/)) ?? turned(text.match(/^(.+?) in (?:its|their|that|this)(?: one'?s)? place(?: please| pls)?$/)) ?? text.match(/^(?:(?:please|pls|no|ok|okay|actually|hmm) )*instead of (it|this|that|them|these|the [\w ]+?|my [\w ]+?) (?:(?:please|pls|can|could|may|i|we|you|would|'d|will|like|want|prefer|rather|need|have|get|give|show|find|bring|me|us|to)\s+)*(.+)$/) ??
+      // "I'd rather have something mild instead", "something cheaper instead of it"
+      turned(text.match(/^(?:(?:please|pls|no|ok|okay|actually|hmm|can|could|may|i|we|you|would|'d|i'd|we'd|will|like|want|prefer|rather|need|have|get|give|show|find|bring|me|us|to) )*(.+?) instead(?: of (it|this|that|them|these|the [\w ]+|my [\w ]+))?(?: please| pls)?$/)) ?? text.match(/^(.+?)\s+(?:(?:hata|nikaa?l|chh?od|badal) ?(?:kar|ke)|(?:cancel|remove|delete) ?kar(?: ?ke)?)\s+(.+)$/) ?? [];
+    // "A different dish instead, something cheaper" says in its second part what for.
+    const others = out && wanted && another.test(wanted) ? tidy(raw).replace(part, ' ').replace(/^[\s,;.!?]+/, '') : '';
+    if (out && wanted) return { out, wanted: milder(termsIn(others).length ? others : wanted) };
+  }
+  const [, made] = /^(?:(?:please|pls|no|ok|okay|actually|hmm|can|could|you|just)[, ]+)*make (?:it|that|this) ((?:something|an?) .+)$/.exec(tidy(raw).replace(/[.!]+$/, '')) ?? [];
+  if (made && termsIn(made).some(term => term.sort || ['taste', 'mark', 'cuisine', 'name'].includes(term.meaning?.is ?? ''))) return { out: 'it', wanted: made };
+  // "Swap it. I'd like something milder" and "ise badal do, thoda aur teekha" say it in two sentences. So does "remove it, I'd rather have a dosa".
+  const parts = tidy(raw).split(/\s*[,;.!]\s*/).filter(Boolean);
+  const rather = parts.some(part => /\b(?:rather|prefer|instead)\b/.test(part));
+  const [it, ...others] = parts.filter(part => onlySwaps.test(part) || (rather && onlyTakesOff.test(part)));
+  const left = parts.filter(part => part !== it).join(', ');
+  return it && !others.length && termsIn(left).some(term => term.wants !== false) ? { out: onlyTakesOff.exec(it)?.slice(1).find(Boolean) ?? 'it', wanted: left } : null;
 }
+/** Whether they ask for a swap that has both of its sides. "Swap it for something not spicy" has a no in it, and still does. */
+export const asksToSwap = (raw: string) => termsIn(sides(raw)?.wanted ?? '').length > 0 && !/\b(?:don'?t|do not|never|mat|nahi)\b[^,.;]*\b(?:swap|replace|change|exchange|switch|trade|badal\w*)\b|\bbadal\w* (?:mat|nahi)\b/.test(tidy(raw));
+/** "Remove it", "take the salad off". */
+const onlyTakesOff = /^(?:(?:please|pls|ok|okay|actually|no|hmm|so|and|then|just) )*(?:(?:remove|delete|drop|cancel|scrap|skip|forget|lose) (it|this|that|them|(?:the|my) [\w ]+)|take (it|this|that|(?:the|my) [\w ]+) (?:off|out|away)|(is[ek]o?|usko|use|yeh?) (?:hata|nikaa?l|chh?od)\w*(?: (?:do|dijiye|karo|kar do|dena))?)(?: (?:please|pls|then|now))?$/;
+/** "Swap it", and nothing about what for. */
+const onlySwaps = /^(?:(?:please|pls|ok|okay|actually|no|hmm|so|and|then|just) )*(?:(?:swap|replace|change|exchange|switch) (?:it|this|that|them)(?: out)?|(?:is[ek]o?|usko|use|yeh?|isse) (?:badal|badl|change|swap|replace)\w*(?: (?:do|dijiye|karo|kar do|dena))?)(?: (?:please|pls|then|now))?$/;
 
 const size = '(?:regular|large|combo|special|bad[aei]|chh?ot[aei]|big|bigger|small|smaller)';
 const inSize = new RegExp(`\\b(?:in|as)(?: an?| the)? ${size}\\b|\\b${size}(?: size| portion| plate)? (?:mein|me|main)\\b|\\b(?:make|get|have|want|give me|kar do) (?:it|that|this|them)(?: an?| the)? ${size}\\b`);

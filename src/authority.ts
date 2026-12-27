@@ -6,6 +6,11 @@ import { Problem } from './errors.ts';
 
 export const digest = (token: string) => createHash('sha256').update(token).digest();
 export type Bound = { cart_id: string; revision: number; profile_revision: number };
+export type Together = {
+  kitchen: string; total: number; dishes: string[];
+  /** The most that the whole order may cost, or `under` what. */
+  price: number; under?: boolean;
+};
 export type Guard = {
   eggOnly?: boolean; exclusions?: string[]; catalog?: boolean;
   rankByDish?: boolean;
@@ -15,6 +20,8 @@ export type Guard = {
   besides?: string[];
   /** They ask what goes with these. What people have with a dish comes first, and none of these comes again. */
   goesWith?: string[];
+  /** The food on the order. A dish from the same kitchen comes next to it, and then all of it together has to keep to the price. */
+  order?: Together;
   /** Say in Hinglish why nothing fits. */
   hi?: boolean;
   bound?: Bound; constraints?: Constraints; recover?: boolean;

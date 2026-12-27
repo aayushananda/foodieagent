@@ -62,6 +62,17 @@ export const anyKitchen = /\b(?:any|all|other|every|another|different|kisi bhi|k
  */
 const ways: [RegExp, string][] = ([
   ['never ?mind', ','],
+  ['(?:from|off|on) the streets?|street[- ]?style|road ?side(?: food)?', 'street food'],
+  // "A little hotter", and not "and hot"
+  ['(?:that|which(?:ever)?|jo) (?:gets? here|comes?|arrives?|reaches(?: me| us)?|is here|gets? to (?:me|us)) (?:the )?(?:first|soonest|earliest|fastest|quickest)', 'quickest'],
+  // "Something that arrives earlier" is quicker, and "halka teekha" is mild.
+  ['(?:(?:that|which|to) )?(?:arrives?|comes?|reach(?:es)?|gets?|be|is)(?: (?:here|there|me|us|to me|to us|delivered))*(?: (?:a bit|much|even))? (?:earlier|sooner|faster|quicker)|(?:takes?|with) (?:a bit |much )?less (?:time|waiting|wait)|(?:pehle|jaldi) (?:aane|pahunchne) wal[aei]', 'quicker'],
+  ['halk[aei] (?:sa |si |se )?(?:t[ei]+kh[aei]|spicy|mirch)', 'mild'],
+  ['(?:thoda|thodi|zara|isse|usse) (?:sa |si )?(?:aur |zyada |jyada )+(?:t[ei]+kh[aei]|spicy|chatpat[aei])', 'spicier'],
+  // "Something not as hot" is milder than this one
+  ["(?:not|isn'?t|aren'?t) (?:quite |nearly |half )?as (?:spicy|hot|t[ei]+kh[aei])(?: as (?:this|that|it|these|those)(?: one)?)?", 'less spicy'],
+  ["(?:not|isn'?t|aren'?t) (?:quite |nearly |half )?as (?:expensive|costly|pricey|dear|mehng[aei])(?: as (?:this|that|it|these|those)(?: one)?)?", 'cheaper'],
+  ["(?:not|isn'?t|aren'?t) (?:quite |nearly |half )?as (?:slow|late)(?: as (?:this|that|it|these|those)(?: one)?)?", 'quicker'],
   // "Not spicy at all" and "bilkul teekha nahi" leave no room for a mild one
   [`(?:not|non|isn'?t|aren'?t|never) (?:at all |even (?:a (?:bit|little) )?|the (?:least|slightest)(?: bit)? )(?:spicy|hot)|(?:completely |totally |absolutely )(?:not |non[ -]?|un)spicy|(?:not |non[ -]?|un)spicy (?:at all|whatsoever|in the (?:least|slightest))`, 'no spice'],
   [`(?:bilkul|zara|thoda|ek ?dum) (?:sa |bhi )*(?:t[ei]+kh[aei]|spicy) (?:nahi|nahin|nai|na)|(?:t[ei]+kh[aei]|spicy) (?:bilkul|zara|thoda) (?:sa |bhi )*(?:nahi|nahin|nai|na)`, 'no spice'],
@@ -302,7 +313,7 @@ export function priceIn(raw: string): { inr: number; strict: boolean } | null {
     of(text.match(/(?:₹|\brs\.?\s*)?\b(\d[\d,]*)\s*(?:rupees?|rupaye|rs)?\s*(?:at (?:the )?most|max(?:imum)?|tops|or (?:less|below|under|lower))\b/)) ??
     of(text.match(/(?:₹|\brs\.?\s*)?(\d[\d,]*)\s*(?:rupees?|rupaye|rs)?\s*(?:ke andar|tak|ke (?:aas ?paas|kareeb|karib))\b/)) ??
     // Without a word such as "rupees", a small number is more likely a count or a time.
-    (loose && loose.inr >= 50 ? loose : null) ?? of(text.match(/(?:₹|\brs\.?)\s*(\d[\d,]*(?:\.\d{1,2})?)/)) ?? of(text.match(/\b(\d[\d,]*)\s*(?:rupees?|rupaye|bucks|\/-)/)) ??
+    (loose && loose.inr >= 50 ? loose : null) ?? of(text.match(/(?:₹|\brs\.?)\s*(\d[\d,]*(?:\.\d{1,2})?)/)) ?? of(text.match(/\b(\d[\d,]*)\s*(?:rupees?|rupaye|bucks|rs\b|\/-)/)) ??
     of(text.match(/\b(\d{2,}) (?:mein|me)\b/));
 }
 /** Words that ask for more than an amount instead of less. */

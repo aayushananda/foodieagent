@@ -99,7 +99,8 @@ export function notPossible(given: string | undefined, theirs: string, hi: boole
   // Next to something else, the first sentence is enough.
   if (isTopic(topic)) return alone ? answerTo(topic, hi, theirs) : answerTo(topic, hi, theirs).split(/(?<=\.) /)[0]!;
   const plain = few(given?.replace(/^(?:i |twiggy |main )?(?:can'?t|cannot|can not)\s+/i, '').replace(/^(?:main|to)\s+/i, '').replace(/\s+(?:nahi(?:n)?\s+)?(?:kar(?:na|o|ke|)\s+)?(?:sakt[aei]|paa?unga)?\s*(?:hoon|hun|hu)?$/i, ''), theirs);
-  if (!plain || content(plain).every(word => does.has(word))) return null;
+  // "No dish without dairy" is what a model has found, and nothing that they have asked for.
+  if (!plain || /^(?:no|not|nothing|none)\b/i.test(plain) || content(plain).every(word => does.has(word))) return null;
   const words = small(plain);
   // "Tell the cook to use a clean pan" is a message to the cook. Genie doesn't cook.
   const [, asked] = /\b(?:tell|ask|inform|request|remind|get|have)\b (?:\w+ ){1,3}to (.+)$/i.exec(theirs.toLowerCase()) ?? [];

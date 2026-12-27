@@ -142,7 +142,7 @@ export function TwiggyTable({ app: live, back = true }: Props) {
     answered.current = { turn: turn?.id, onTable, onBill, sure: live.sure };
     if (was.turn === turn?.id) return;
     if (turn?.asks && (scene !== 'results' || (onTable && !oneLine(turn.asks, phone)))) show('genie');
-    else if (panel === 'genie' && ((scene === 'results' && was.onTable !== onTable) || (scene === 'bill' && was.onBill !== onBill) || (live.sure && was.sure !== live.sure))) close();
+    else if (panel === 'genie' && (!turn || (scene === 'results' && was.onTable !== onTable) || (scene === 'bill' && was.onBill !== onBill) || (live.sure && was.sure !== live.sure))) close();
   }, [turn?.id]);
 
   // ---- signing in, only when it is needed. What they wanted happens right after.
@@ -235,7 +235,7 @@ export function TwiggyTable({ app: live, back = true }: Props) {
 
   // ---- which dish stands where
   const edit = useLimitsEdit(app, stage.u, openLimits);
-  const inForce = { ...together(panel === 'limits' ? draft : app.mine, scene === 'opening' ? { ...NONE, ...guess } : app.limits), portions: app.wish.quantity };
+  const inForce = { ...together(panel === 'limits' ? draft : app.mine, scene === 'opening' ? { ...NONE, ...guess } : app.limits), ...app.next };
   const { looking } = app.genie;
   const wanted: Wanted[] = [];
   if (scene === 'opening')

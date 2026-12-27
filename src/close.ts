@@ -27,6 +27,8 @@ export const everyFood = [...foods, ...kinds];
 export const inName = (word: string) => isFood(word) || kinds.has(word);
 const vague = new Set(['veg', 'masala', 'special', 'regular', 'large', 'combo', 'coastal', 'spicy', 'mild', 'dish', 'food', 'indian', 'south', 'north', 'street', 'fried']);
 
+/** Gulab jamun, kulfi, cake. */
+export const isSweet = (words: string) => plainWords(words).split(' ').some(word => families[6]!.has(word));
 const drinks = new Set('tea coffee chai lassi juice water coke cola pepsi milkshake milkshakes shake shakes beer wine soda'.split(' '));
 /** Something to drink. No kitchen here has any, and no dish is like it. */
 export function isDrink(said: string): boolean {

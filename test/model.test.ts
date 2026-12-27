@@ -55,7 +55,9 @@ test('the model is the normal way, and it reads what the customer sees, without 
   assert.equal(serverConfig({ LLM_PROVIDER: 'groq' }, {}).provider, disabled);
   // None of these is an approval or a command by itself.
   const none = { affirmative: false, clear: false };
-  for (const text of ['Yes?', 'Make it two with chutney', 'yes absolutely', 'yes but quickly', 'order something']) assert.equal(certainly(text, {}, none), null, text);
+  for (const text of ['Yes?', 'Make it two with chutney', 'yes absolutely', 'yes but quickly']) assert.equal(certainly(text, {}, none), null, text);
+  // This one says nothing about what they'd like, so Genie asks. That orders nothing either.
+  assert.deepEqual(certainly('order something', {}, none), { by: 'hungry' });
 
   const { say, basket, requests, token, owner, effects } = await setup(t);
   await basket();

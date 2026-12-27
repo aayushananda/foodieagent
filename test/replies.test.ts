@@ -1,60 +1,14 @@
-import { test, type TestContext } from 'node:test';
+import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { consents } from '../src/genie/actions.ts';
 import { withoutPrice } from '../src/genie/exact.ts';
-import type { Proposal, Provider } from '../src/genie/provider.ts';
-import { WebClient } from '../scripts/web-client.ts';
-import { follow, open, page, talk } from './table-helpers.ts';
+import type { Proposal } from '../src/genie/provider.ts';
+import { answer, change, find, look, play, say, yes, type Said, type Step } from './play.ts';
+import { talk } from './table-helpers.ts';
 
 // The message after a question of Genie's can be the answer to it. On 26 December 2026 the live site asked "Which dish do you mean?" after
 // "looks good, order it", asked the same question twice, forgot the second dish, and refused what cost more than they had typed.
 
-type Say = Awaited<ReturnType<typeof talk>>['say'];
-type Said = Awaited<ReturnType<Say>> & { names: string[]; asked: { wants?: string; asked?: string }[] };
-/** What they say, what the model makes of it, and what has to come of it. Without a plan, code has to know it alone. */
-type Step = [text: string, plan: Proposal | Proposal[] | null, says?: string | RegExp, more?: (answer: Said) => void];
-const find = (args: object): Proposal => ({ name: 'find', args: { ...args } });
-const look = (args: object): Proposal => ({ name: 'look', args: { ...args } });
-const change = (args: object): Proposal => ({ name: 'change', args: { ...args } });
-const say = (args: object): Proposal => ({ name: 'talk', args: { ...args } });
-const answer = (args: object): Proposal => ({ name: 'answer', args: { ...args } });
-const yes = answer({ is: 'yes' });
-
-/** One server is enough for a whole test. Every conversation has an account of its own there. */
-const servers = new WeakMap<TestContext, Promise<{ port: number; answers: (provider: Provider) => void }>>();
-function serverOf(t: TestContext) {
-  let server = servers.get(t);
-  if (!server) {
-    let now: Provider | undefined;
-    const provider: Provider = { label: 'Offline', get off() { return now?.off; }, propose: (request, owner) => now!.propose(request, owner) };
-    servers.set(t, server = open(t, { provider }).then(({ port }) => ({ port, answers: next => { now = next; } })));
-  }
-  return server;
-}
-async function play(t: TestContext, steps: Step[], { budget = 21_474_836.47, off = false } = {}) {
-  let plans: Proposal[] = [];
-  let asked: Said['asked'] = [];
-  const { port, answers } = await serverOf(t);
-  answers({ label: 'Offline', off, async propose({ intent }) {
-    const plan = plans.shift();
-    assert.ok(plan, 'nobody has to ask the model here');
-    asked.push(JSON.parse(intent));
-    return plan;
-  } });
-  const web = new WebClient(port);
-  await web.signup({ diet: 'nonveg', allergens: [], budget, address: '12 Sample Street', city: 'Pune' });
-  const app = page(web);
-  await app.start();
-  const { say: ask, now } = follow(app);
-  for (const [text, plan, says, more] of steps) {
-    plans = plan === null ? [] : [plan].flat();
-    asked = [];
-    const said = await ask(text);
-    if (typeof says === 'string') assert.equal(said.says, says, text);
-    else if (says) assert.match(said.says, says, text);
-    more?.({ ...said, names: now().dishes.map(dish => dish.name), asked });
-  }
-}
 const start: Step[] = [['north indian', null], ['add the first one', null, /Say yes to place it\.$/]];
 const two: Step[] = [['chicken kathi roll', null], ['add the first one', null], ['pav bhaji', null], ['add the first one', null, /Say yes to place it\.$/]];
 const bill = (...lines: string[]) => ({ bill, orders }: Said) => { assert.deepEqual(bill, lines); assert.equal(orders.length, 0, 'nothing may be ordered'); };
@@ -126,13 +80,13 @@ test('the cheapest, a price, a size, a kitchen or a place picks one of the dishe
     await play(t, [dabeli, [text, null, /^Dabeli \(Special\) is on your order\./, bill(dish)]]);
   }
   // Two have the same name, so their kitchens or their prices tell them apart.
-  await play(t, [['add a gulab jamun', change({ do: 'add' }), /\?$/], ['the combo', null, 'Which one do you mean: Gulab Jamun (Combo) from Chaat Point 23 or Gulab Jamun (Combo) from Coastal Point 47?', bill()],
+  await play(t, [['add a gulab jamun', change({ do: 'add' }), /\?$/], ['the combo', null, 'Which one do you mean: Gulab Jamun (Combo) for ₹151 in 39 minutes or Gulab Jamun (Combo) for ₹100 in 51 minutes?', bill()],
     ['the cheaper one', null, /^Gulab Jamun \(Combo\) is on your order\. Your order is ₹100 /]]);
   await play(t, [['add a masala dosa', change({ do: 'add' }), /\?$/], ['the large one', null, /^Masala Dosa \(Large\) is on your order\./, bill('1 Masala Dosa (Large)')]]);
   await play(t, [['ek gulab jamun add karo', change({ do: 'add' })], ['sabse sasta wala', null, /^Gulab Jamun \(Combo\) order mein/, bill('1 Gulab Jamun (Combo)')]]);
   await play(t, [['add a chicken kathi roll', change({ do: 'add' })], ['the one from Green Cafe', null, undefined, said => assert.equal(said.cart.lines[0]!.dish.kitchen, 'Green Cafe 77')]]);
   // Two cost the same, so Genie asks between those two, and not between all of them.
-  await play(t, [dabeli, ['the cheapest one', null, 'Which one do you mean: Dabeli (Large) or Dabeli?', bill()], ['the first one', null, undefined, bill('1 Dabeli (Large)')]]);
+  await play(t, [dabeli, ['the cheapest one', null, 'Which one do you mean: Dabeli (Large) for ₹115 in 30 minutes or Dabeli for ₹115 in 40 minutes?', bill()], ['the first one', null, undefined, bill('1 Dabeli (Large)')]]);
   // The model may put it in other words. It is an answer, and neither a question nor another search.
   await play(t, [dabeli, ['the one that gets here first', look({ at: ['table'], sort: 'least minutes' }), undefined, bill('1 Dabeli (Special)')]]);
   await play(t, [dabeli, ['jo sabse pehle aaye wahi', answer({ is: 'dish', dish: 'S1' }), undefined, bill('1 Dabeli (Special)')]]);
@@ -152,19 +106,19 @@ test('every part of a request is done, also when Genie had to ask something in b
       assert.match(said.says, /\?$/);
       assert.ok(said.names.every(name => /^Pav Bhaji/.test(name)));
     }],
-    ['the large one', null, 'Which one do you mean: Pav Bhaji (Large) for ₹143 or Pav Bhaji (Large) for ₹114?', bill('1 Dabeli (Special)')],
+    ['the large one', null, 'Which one do you mean: Pav Bhaji (Large) for ₹143 in 22 minutes or Pav Bhaji (Large) for ₹114 in 37 minutes?', bill('1 Dabeli (Special)')],
     ['the ₹114 one', null, /Your order is ₹257 /, bill('1 Dabeli (Special)', '1 Pav Bhaji (Large)')],
   ]);
   // A question about the first part doesn't make Genie forget the second one either.
   await play(t, [
     ['add one dabeli and one pav bhaji', change({ do: 'add', count: 1, rest: 'one pav bhaji' })],
-    ['the cheapest one', null, /^Which one do you mean: Dabeli \(Large\) or Dabeli\?.*one pav bhaji/],
+    ['the cheapest one', null, /^Which one do you mean: Dabeli \(Large\) for ₹115 in 30 minutes or Dabeli for ₹115 in 40 minutes\?.*one pav bhaji/],
     ['the first one', null, /^Dabeli \(Large\) is on your order\./, said => assert.ok(said.names.every(name => /^Pav Bhaji/.test(name)))],
   ]);
 });
 
 const spicy: Step = ['something spicy under ₹300', find({ with: ['spicy'], limits: ['price<300'], new: true })];
-const rolls: Step = ['get me 3 of the chicken kathi rolls', change({ do: 'add', dish: 'S3', count: 3 }), "That would make ₹408, which is ₹109 over your limit, so I haven't changed your order. Shall I add it anyway?", said => {
+const rolls: Step = ['get me 3 of the chicken kathi rolls', change({ do: 'add', dish: 'S3', count: 3 }), "That would make ₹408, which is ₹108 over your limit, so I haven't changed your order. Shall I add it anyway?", said => {
   bill()(said);
   assert.deepEqual(buttons(said.asks), ['Add anyway', 'Show cheaper ones']);
   // Nothing has changed, so the slip stays open with the same dishes.
@@ -187,18 +141,18 @@ test('whatever costs more than they typed is refused with two buttons, and eithe
 
 test('several dishes are added together or not at all', async t => {
   await play(t, [['dishes from Green Cafe 77 under 200', find({ with: ['Green Cafe 77'], limits: ['price<200'], new: true })],
-    ['the first two please', change({ do: 'add', dish: 'S1,S2' }), /^That would make ₹286, which is ₹87 over your limit/, said => { bill()(said); assert.deepEqual(buttons(said.asks), ['Add anyway', 'Show cheaper ones']); }],
+    ['the first two please', change({ do: 'add', dish: 'S1,S2' }), /^That would make ₹286, which is ₹86 over your limit/, said => { bill()(said); assert.deepEqual(buttons(said.asks), ['Add anyway', 'Show cheaper ones']); }],
     ['add anyway', null, undefined, said => { assert.equal(said.cart.lines.length, 2); assert.equal(said.limits.price, null); }]]);
   // The model has heard both, so nothing of it is left for later.
   await play(t, [['dishes from Green Cafe 77 under 200', find({ with: ['Green Cafe 77'], limits: ['price<200'], new: true })],
-    ['I want the first and the third', change({ do: 'add', dish: 'S1,S3' }), "That would make ₹286, which is ₹87 over your limit, so I haven't changed your order. Shall I add it anyway?", bill()],
+    ['I want the first and the third', change({ do: 'add', dish: 'S1,S3' }), "That would make ₹286, which is ₹86 over your limit, so I haven't changed your order. Shall I add it anyway?", bill()],
     ['yes do that', null, /Your order is ₹286 /, said => { assert.equal(said.cart.lines.length, 2); assert.deepEqual([said.lead, said.limits.price], ['bill', null]); }]]);
 });
 
 test('the same request again is a yes to a price that Genie has just told them', async t => {
   await play(t, [spicy, rolls, ["that's okay with me", change({ do: 'add', dish: 'S3', count: 3 }), undefined, said => { bill('3 Chicken Kathi Roll')(said); assert.equal(said.limits.price, null); }]]);
   await play(t, [spicy, rolls, ['would 3 of the rolls be too much?', change({ do: 'add', dish: 'S3', count: 3 }), undefined, said => { bill()(said); assert.equal(said.limits.price, 299); }]]);
-  await play(t, [spicy, rolls, ['then 2 of the first one', change({ do: 'add', dish: 'S1', count: 2 }), /^That would make ₹572, which is ₹273 over your limit/, bill()]]);
+  await play(t, [spicy, rolls, ['then 2 of the first one', change({ do: 'add', dish: 'S1', count: 2 }), /^That would make ₹572, which is ₹272 over your limit/, bill()]]);
 });
 
 test('a message that lifts the price does that first, and then the rest', async t => {
@@ -233,7 +187,7 @@ test('no sentence lifts a cap that is saved in My limits, and Genie says where i
 });
 
 test('more than one of a dish is still that dish', async t => {
-  await play(t, [spicy, ['can I get two butter chickens', change({ do: 'add', dish: 'S1', count: 2 }), /^That would make ₹572, which is ₹273 over your limit/, bill()], ['yes', null, undefined, bill('2 Butter Chicken (Special)')]]);
+  await play(t, [spicy, ['can I get two butter chickens', change({ do: 'add', dish: 'S1', count: 2 }), /^That would make ₹572, which is ₹272 over your limit/, bill()], ['yes', null, undefined, bill('2 Butter Chicken (Special)')]]);
   // "Pehle ek naan" is no "first one".
   await play(t, [...start, ['haan, par pehle ek naan bhi daal do', change({ do: 'add', dish: 'naan' }), /naan nahi hai/, bill('1 Butter Chicken (Special)')]]);
 });

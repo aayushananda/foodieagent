@@ -68,6 +68,9 @@ test('a closed lid says why, one reason after the other', async t => {
   await say('butter chicken under 200');
   assert.match((await say('why is the second one closed?')).says, /^You can't have Butter Chicken(?: \(\w+\))? now, because it has dairy, which you avoid, and it costs ₹\d+ more than your limit\.$/);
   await say('jeera rice');
+  // The price still counts for whatever they look for next.
+  assert.match((await say('why is the first one closed?')).says, /^You can't have Jeera Rice now, because it costs ₹\d+ more than your limit\.$/);
+  await say('no budget');
   const { says, bill } = await say('why is the first one closed?');
   assert.deepEqual([says, bill], ['Nothing is in the way of Jeera Rice. Shall I add it to your order?', []]);
   assert.deepEqual((await say('yes')).bill, ['1 Jeera Rice']);

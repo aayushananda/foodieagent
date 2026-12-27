@@ -73,9 +73,9 @@ test('a price for one more dish is no limit for the whole order', async t => {
   plan = { name: 'find', args: { with: ['sweet'], limits: ['price<160'] } };
   const looking = await say('something sweet under 160');
   assert.deepEqual([looking.limits.price, looking.topic.ranges?.total_inr, looking.table!.dishes.every(dish => dish.price < 160)], [null, { under: 160 }, true]);
-  // The same number once more is a price for the next dish too.
+  // A price that they say with food on the order is for the next dish, also when it would have been enough for what is there.
   const again = await talk(t);
-  await again.say('butter chicken under 300');
+  await again.say('butter chicken');
   await again.say('add the first one');
   await again.say('jeera rice from Masala Kitchen 17 under 300');
   assert.equal((await again.say('add the first one')).cart.total, 572);

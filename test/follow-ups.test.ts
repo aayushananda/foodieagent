@@ -33,6 +33,10 @@ const spice = (more: Search) => (s: Search) => ({ ...without('spice_level')(s), 
 const range = (more: Search['ranges']) => (s: Search): Search => ({ ...s, ranges: { ...s.ranges, ...more } });
 const leaves = (word: string) => (s: Search): Search => ({ ...s, without: [...s.without ?? [], word] });
 
+/** What they have asked for about the whole order. "Between 150 and 300" is up to 300 for all of it, and the 150 was about that dish. */
+const holds = ({ exclude_allergens, under_inr, max_price_inr, max_eta_minutes, veg_only, jain_only, min_spice, max_spice, ranges: { total_inr = {}, eta_minutes } = {} }: Search): Search =>
+  ({ exclude_allergens, under_inr, max_price_inr, max_eta_minutes, veg_only, jain_only, min_spice, max_spice, ranges: { total_inr: { at_most: total_inr.at_most, under: total_inr.under }, eta_minutes } });
+
 /** What they say, the search it makes of the last one, and the limit that a model lifts for it. */
 type FollowUp = [say: string, change: (s: Search) => Search, lifts?: string];
 const followUps: FollowUp[] = [
@@ -47,8 +51,8 @@ const followUps: FollowUp[] = [
   ['rated above 4', s => range({ dish_rating: { over: 4 } })(without('dish_rating')(s))], ['with a rating of 4 or more', s => ({ ...without('dish_rating')(s), min_dish_rating: 4 })], ['within 5 km', range({ distance_km: { at_most: 5 } })], ['open at midnight', s => ({ ...s, open_at: '00:00' })],
   ['combo only', adds({ with: ['combo'] })], ['with paneer', adds({ with: ['paneer'] })], ['only from Dosa Express', adds({ with: ['Dosa Express'] })], ['not from Dosa Express', leaves('Dosa Express')], ['without noodles', leaves('noodles')],
   ['cheaper and without nuts', s => by('total_inr')(and(s, { exclude_allergens: ['peanut', 'tree_nut'] }))], ['under 300 and spicy', s => spice({ min_spice: 3 })(price({ under_inr: 300 })(s))], ['quick and under 300', s => by('eta_minutes')(price({ under_inr: 300 })(s))], ['cheaper but still spicy', s => by('total_inr')(spice({ min_spice: 3 })(s))],
-  // A new wish starts from nothing, except for what they leave out.
-  ['show me idli instead', ({ exclude_allergens }) => ({ with: ['idli'], exclude_allergens })], ['actually, noodles', ({ exclude_allergens }) => ({ with: ['noodles'], exclude_allergens })], ['what about dal?', ({ exclude_allergens }) => ({ with: ['dal'], exclude_allergens })], ['ab kuch chinese dikhao', ({ exclude_allergens }) => ({ cuisine: 'Chinese', exclude_allergens })],
+  // A new wish leaves the old words behind. What they pay, how long they wait, how they eat, how spicy they like it and what they leave out stays.
+  ['show me idli instead', s => ({ ...holds(s), with: ['idli'] })], ['actually, noodles', s => ({ ...holds(s), with: ['noodles'] })], ['what about dal?', s => ({ ...holds(s), with: ['dal'] })], ['ab kuch chinese dikhao', s => ({ ...holds(s), cuisine: 'Chinese' })],
 ];
 
 /** Asks one half of the follow-ups, each after one of the searches, and says which answers differ from the exact search. `heard` is what the model gives back. */

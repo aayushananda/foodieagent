@@ -1,10 +1,12 @@
 import type { Diet, Dish, Limits, Line } from '../types.ts';
+import { inside } from '../../../../src/wants.ts';
 import { against, asSaid, tidy, type Case, type Kind } from '../../../../src/why.ts';
+import { heat } from '../../../../src/wording.ts';
 import { capital, dietWord, list, minutes, rupees, shortName, upTo } from './words.ts';
 
 export const NONE: Limits = { price: null, minutes: null, taste: null, diet: 'any', avoid: [] };
 export const STRICT: Record<Diet, number> = { any: 0, eggetarian: 1, vegetarian: 2, jain: 3 };
-const lower = (a: number | null, b: number | null) => (a == null ? b : b == null ? a : Math.min(a, b));
+export const lower = (a: number | null = null, b: number | null = null) => (a == null ? b : b == null ? a : Math.min(a, b));
 
 /** Standing limits and this ask together. The stricter one always wins. */
 export const together = (mine: Limits, ask: Limits): Limits => ({
@@ -54,16 +56,18 @@ export function reasons(d: Dish, l: Limits): Reason[] {
   if (l.diet === 'jain' && (!d.jain || d.mark !== 'veg')) add('diet', 'Not Jain', "It isn't marked Jain");
   if (l.diet === 'vegetarian' && (d.mark !== 'veg' || d.allergens.includes('egg'))) add('diet', 'Not veg', "It isn't vegetarian");
   if (l.diet === 'eggetarian' && d.mark === 'nonveg') add('diet', 'Meat or fish', 'It has meat or fish');
-  const cost = costOf(d, l);
-  if (l.price != null && cost > l.price) {
-    const { price } = asSaid(l.price);
-    const over = cost - price;
-    if (over) add('price', `${rupees(over)} over`, `It's ${rupees(over)} over your limit of ${rupees(price)}`, tidy('price', cost));
-    else add('price', `Exactly ${rupees(price)}`, `It costs exactly ${rupees(price)}, and you want to pay less`, tidy('price', cost));
+  const whole = wholeOf(d, l);
+  const one = forOne(l);
+  const [cost, most] = whole ? [whole, l.price!] : [costOf(d, l), one.price];
+  if (most != null && cost > most) {
+    const { price } = asSaid(most);
+    const by = cost - price && rupees(cost - price) + ' over';
+    add('price', by || `Exactly ${rupees(price)}`, (whole ? 'With it, your order is ' : "It's ") + (by ? `${by} your limit of ${rupees(price)}` : `exactly ${rupees(price)}, and you want to pay less`), tidy('price', cost));
   }
-  if (l.minutes != null && d.minutes > l.minutes)
-    add('minutes', `${d.minutes - l.minutes} min over`, `It takes ${minutes(d.minutes)}, and your limit is ${l.minutes}`, tidy('minutes', d.minutes));
-  if (l.taste && !d.taste.includes(l.taste)) add('taste', `Not ${l.taste}`, `It isn't ${l.taste}`);
+  if (one.minutes != null && d.minutes > one.minutes)
+    add('minutes', `${d.minutes - one.minutes} min over`, `It takes ${minutes(d.minutes)}, and your limit is ${one.minutes}`, tidy('minutes', d.minutes));
+  const word = l.taste && !d.taste.includes(l.taste) ? l.taste : 'spice' in d && !inside(Number(d.spice), l.spice) && heat(l.spice);
+  if (word) add('taste', `Not ${word}`, `It isn't ${word}`);
   return all;
 }
 /**
@@ -74,6 +78,17 @@ export const whyNot = (d: Dish, l: Limits): Reason | null => reasons(d, l)[0] ??
 
 /** What they would pay for as many as they want. */
 const costOf = (d: Dish, l: Limits) => d.price * (l.portions ?? 1);
+/** What is on the bill already, when this dish would go next to it. */
+const nextTo = (d: Dish, { bill }: Limits) => (bill?.lines[0]?.dish.kitchen === d.kitchen && !bill.lines.some((x) => x.dish.id === d.id) ? bill.total : 0);
+/** What the order would come to with it, when that is more than they want to pay for all of it. */
+export function wholeOf(d: Dish, l: Limits) {
+  const rest = nextTo(d, l);
+  return rest && l.price != null && rest + costOf(d, l) > l.price ? rest + costOf(d, l) : 0;
+}
+/** What is left of the price after this dish. */
+export const roomAfter = (d: Dish, l: Limits) => lower(l.price && l.price - nextTo(d, l) - d.price, l.one?.price && l.one.price - d.price) ?? 0;
+/** The limits for one dish by itself, and `all` for the whole order. */
+export const forOne = (l: Limits) => ({ ...l, price: lower(l.price, l.one?.price), minutes: lower(l.minutes, l.one?.minutes), all: { price: l.price ?? 0 } });
 
 /** Painted on the lid: a big word and a small one, for a second reason. */
 export function lidOf(all: Reason[]): [string, string] {
@@ -84,13 +99,13 @@ export function lidOf(all: Reason[]): [string, string] {
 /** The same dish for the module that finds the words. Taste is no limit, so it isn't there. */
 export const caseOf = (d: Dish, l: Limits): Case => ({
   name: d.name, price: costOf(d, l), minutes: d.minutes, has: d.allergens.filter((a) => l.avoid.includes(a)), ...(d.allergens.includes(BLANK) && { unlisted: true }),
-  breaks: reasons(d, { ...l, taste: null }).map((r) => r.kind as Kind),
+  breaks: reasons(d, { ...l, taste: null, spice: undefined }).map((r) => r.kind as Kind), whole: wholeOf(d, l) || undefined,
 });
 /** Everything that is wrong with one dish, as a sentence for its own page. */
 export function verdict(d: Dish, l: Limits): string {
-  const [first, ...more] = reasons(d, { ...l, taste: null });
+  const [first, ...more] = reasons(d, l);
   if (!first) return '';
-  return more.length ? `It ${against(caseOf(d, l), l)}.` : `${first.text}.`;
+  return more.length ? `It ${against(caseOf(d, l), forOne(l))}.` : `${first.text}.`;
 }
 
 /**

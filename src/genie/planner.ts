@@ -5,6 +5,7 @@ import { listedAllergens } from '../policy.ts';
 import type { Principal } from '../profile.ts';
 import { present } from '../wants.ts';
 import { short } from '../why.ts';
+import { holding } from './intent.ts';
 import { inShort, planOf, replyTool, tools, type Plan, type Reply } from './plan.ts';
 import { groqPayload, type ModelRequest, type Provider } from './provider.ts';
 import type { Choice, Kept, Requirement, Result } from './store.ts';
@@ -119,8 +120,8 @@ const [fixedTokens, replyTokens] = [tokensOf(tools), tokensOf(withReply)];
 const ending = (says: string) => (says.length > 200 ? '…' + says.slice(-200) : says);
 export function makeRequest(f: Facts, error?: string): ModelRequest {
   const { exclude_allergens = [], ...asked } = f.search;
-  const kept = present({ without: exclude_allergens.map(label => label.replaceAll('_', ' ')), always: f.kept?.jain_only ? 'jain' : f.kept?.veg_only ? 'veg' : f.kept?.eggs ? 'egg' : undefined,
-    limits: [...(f.kept?.max_price_inr !== undefined ? ['price<=' + f.kept.max_price_inr] : []), ...(f.kept?.max_eta_minutes !== undefined ? ['minutes<=' + f.kept.max_eta_minutes] : [])] });
+  const holds = inShort(holding({ ...f.kept, veg_only: undefined, jain_only: undefined }));
+  const kept = present({ with: holds.with, without: exclude_allergens.map(label => label.replaceAll('_', ' ')), always: f.kept?.jain_only ? 'jain' : f.kept?.veg_only ? 'veg' : f.kept?.eggs ? 'egg' : undefined, limits: holds.limits });
   const last = inShort(asked, f.parts);
   if (f.kitchen) last.with = [...last.with ?? [], f.kitchen];
   const talk = f.dialogue ?? [];

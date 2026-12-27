@@ -1,3 +1,4 @@
+import { inOurWords } from '../src/genie/hindi.ts';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { ask, wrong, type Asked } from '../scripts/ask-all.ts';
@@ -19,8 +20,10 @@ const all = [...requests, ...others];
 const plans = new Map<string, Plan>([...all.map(({ say, plan }) => [say, plan] as const), ...tables]);
 const joke = 'tell me a joke';
 tables.set(joke, { name: 'talk', args: { about: 'other' } } as unknown as Plan);
-const planner = (known: Map<string, Plan>): Provider => ({ label: 'Offline', async propose(request) {
-  const plan = known.get(JSON.parse(request.intent).message);
+/** The model reads "do sau" as 200, so that is what its message says. */
+const read = (known: Map<string, Plan>) => new Map([...known].map(([say, plan]) => [inOurWords(say), plan]));
+const planner = (known: Map<string, Plan>, plans = read(known)): Provider => ({ label: 'Offline', async propose(request) {
+  const plan = plans.get(JSON.parse(request.intent).message);
   if (!plan) throw new Error('Nobody answers.');
   return structuredClone(plan) as { name: string; args: Record<string, unknown> };
 } });
@@ -31,7 +34,8 @@ export const gone = planner(tables);
 /** A model that says again what it has said before: its first call, and its second one when the first was no use. */
 export const again = (calls: Map<string, Plan[]>): Provider => ({ label: 'Offline', async propose(request) {
   const { message } = JSON.parse(request.intent) as { message: string };
-  const plan = calls.has(message) ? calls.get(message)!.shift() : tables.get(message);
+  const own = calls.get(message) ?? [...calls].find(([say]) => inOurWords(say) === message)?.[1];
+  const plan = own ? own.shift() : tables.get(message);
   if (!plan) throw new Error('Nobody answers.');
   return structuredClone(plan) as { name: string; args: Record<string, unknown> };
 } });

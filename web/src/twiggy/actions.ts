@@ -426,7 +426,7 @@ export function createTwiggy() {
     }
   }
 
-  const everything = (): Search => ({ limits: anew(state.limits), topic: {}, kitchen: null });
+  const everything = (): Search => ({ limits: anew(state), topic: {}, kitchen: null });
   async function find({ limits, topic, kitchen }: Search): Promise<Laid | null> {
     await loading;
     await saving;

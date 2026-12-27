@@ -79,10 +79,11 @@ test('every limit still holds, and a kitchen with nothing else says so', async t
   assert.ok(fits.length > 0);
   // What breaks a limit lies under a closed lid at the very end.
   assert.deepEqual(shown.slice(0, fits.length), fits);
+  // When nothing does, Genie says what is in the way, and the closest dishes are there with their lids closed.
   const poor = await atDish(t, [], { price: 40 });
   const none = await poor.ask('What goes with it?', chicken);
-  assert.equal(none.says, `${kitchen} has nothing else that fits your limits.`);
-  assert.equal(none.table, null);
+  assert.match(none.says, new RegExp(`^The cheapest dish at ${kitchen} costs ₹\\d+, and your limit is ₹40\\.$`));
+  assert.ok(none.shown.length > 0 && none.shown.every(d => d.price > 40 && kindOf(d.name) !== 'Butter Chicken'));
 });
 
 test('with the bill, it is about everything on the order', async t => {

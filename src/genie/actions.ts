@@ -23,7 +23,7 @@ export function actionPolicy(raw: string, previous: State, says = raw) {
 
   const pending = previous.pending;
   // Only an unqualified affirmation or one naming the pending action can approve it.
-  const yes = /^(?:yes|yes please|haan|han|ji haan|haan ji)$/.test(text);
+  const yes = /^(?:yes|yes please|(?:(?:haan|han|ji haan|haan ji),? )?kar do|haan|han|ji haan|haan ji)$/.test(text);
   const place = /^(?:yes,? (?:please )?place (?:it|that order|the order)|haan,? (?:order )?(?:place |confirm )?kar do)$/.test(text);
   const reconfirm = text === 'confirm' && pending?.kind === 'extra';
   const cancel = /^(?:yes,? cancel (?:it|the order)|(?:haan|han),? (?:order )?cancel (?:kar do|kardo|karo))$/.test(text);

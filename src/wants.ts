@@ -37,56 +37,60 @@ export type Meaning = { said: string } & (
 const table = <T>(rows: [T, string][]) => new Map(rows.flatMap(([value, words]) => words.split(',').map(word => [word.trim(), value] as const)));
 /** The labels, and words that say exactly the same. */
 const labels = table<string[]>([
-  [['dairy'], 'dairy,milk,milky,lactose,milk product,milk products,dairy product,dairy products,doodh,dudh'], [['egg'], 'egg'], [['gluten'], 'gluten'],
-  [['peanut'], 'peanut,peanuts,groundnut,groundnuts,moongphali,moongfali,mungfali,singdana'], [['shellfish'], 'shellfish,shell fish'], [['soy'], 'soy,soya,soybean,soybeans,soya bean'],
-  [['tree_nut'], 'tree nut,tree nuts,dry fruit,dry fruits'], [['peanut', 'tree_nut'], 'nut,nuts,nutty'],
+  [['dairy'], 'dairy,milk,lactose'], [['egg'], 'egg'], [['gluten'], 'gluten'], [['peanut'], 'peanut,peanuts'], [['shellfish'], 'shellfish'], [['soy'], 'soy'],
+  [['tree_nut'], 'tree nut,tree nuts'], [['peanut', 'tree_nut'], 'nut,nuts'],
 ]);
 /** Food that a label only knows as part of one of these. To leave it out, the whole group has to go. */
 const parts = table<string[]>([
-  [['dairy'], 'cheese,cheesy,cream,creamy,butter,buttery,ghee,curd,dahi,yoghurt,yogurt,malai,khoya,mawa,mozzarella,buttermilk,chaas,lassi'],
-  [['gluten'], 'wheat,maida,atta,flour,gehu,gehun'], [['soy'], 'tofu,soy sauce'], [['shellfish'], 'prawn,crab,lobster'],
-  [['tree_nut'], 'almond,almonds,cashew,cashews,cashew nut,cashew nuts,walnut,walnuts,pistachio,pistachios,hazelnut,hazelnuts,badam,kaju,akhrot,pista'],
+  [['dairy'], 'cheese,cream,butter,buttery,ghee,curd,yogurt,malai,khoya,mozzarella,buttermilk,lassi'],
+  [['gluten'], 'wheat,maida,flour'], [['soy'], 'tofu,soy sauce'], [['shellfish'], 'prawn,crab,lobster'],
+  [['tree_nut'], 'almond,almonds,cashew,cashews,walnut,walnuts,pistachio,pistachios,hazelnut,hazelnuts'],
 ]);
 const cuisines = table<string[]>([
-  [['South Indian'], 'south indian,southindian,madrasi'], [['North Indian'], 'north indian,northindian,punjabi,mughlai'], [['Chinese'], 'chinese,indo chinese,chinese food'],
-  [['Street Food'], 'street food,streetfood,snack,snacks'], [['Healthy'], 'healthy,healthier,health food,healthy food'], [['Seafood'], 'seafood,sea food'],
-  [['Desserts'], 'dessert,desserts,desert,deserts,sweet,sweets,sweet dish,sweet dishes,meetha,meethi,mitha,mithai,pudding'],
-  [['South Indian', 'North Indian', 'Biryani', 'Street Food'], 'indian,indian food,desi'],
+  [['South Indian'], 'south indian'], [['North Indian'], 'north indian'], [['Chinese'], 'chinese'], [['Street Food'], 'street food'], [['Healthy'], 'healthy'], [['Seafood'], 'seafood'],
+  [['Desserts'], 'dessert,sweet'], [['South Indian', 'North Indian', 'Biryani', 'Street Food'], 'indian'],
 ]);
-const marks = table<Extract<Meaning, { is: 'mark' }>['mark']>([
-  ['veg', 'veg,vegetarian,veggie,pure veg,shakahari'], ['nonveg', 'nonveg,non veg,non vegetarian,nonvegetarian'], ['meat', 'meat,meaty,maas,mans'],
-  ['jain', 'jain'], ['eggetarian', 'eggetarian,eggitarian'], ['vegan', 'vegan'],
-]);
-const tastes = table<Range>([
-  [{ at_least: spicy }, 'spicy,spice,hot,teekha,teekhi,teekhe,tikha,tikhi,tikhe,masaledar,chatpata,chatpati,mirch,mirchi'], [{ at_least: spicy + 1 }, 'very spicy,extra spicy,fiery'],
-  [{ under: spicy }, 'mild,not spicy,less spicy,light spice,kam teekha,kam teekhi,kam teekhe,kam mirch'], [{ at_most: 0 }, 'no spice,unspicy,bland'],
-]);
-const sizes = table([['Large', 'large,big,bada,badi,bade'], ['Combo', 'combo,combos'], ['Special', 'special'], ['Regular', 'regular,normal,small']]);
+const marks = new Set<string>(['veg', 'nonveg', 'meat', 'jain', 'eggetarian', 'vegan'] satisfies Extract<Meaning, { is: 'mark' }>['mark'][]);
+const tastes = table<Range>([[{ at_least: spicy }, 'spicy'], [{ at_least: spicy + 1 }, 'very spicy'], [{ under: spicy }, 'mild'], [{ at_most: 0 }, 'no spice']]);
+const sizes = new Set(['large', 'combo', 'special', 'regular']);
+/** Other words for the same, most of them Hindi. */
+const same = new Map(Object.entries({
+  'south indian': 'southindian,madrasi,south india', 'north indian': 'northindian,punjabi,mughlai,north india', chinese: 'indo chinese,chinese food', 'street food': 'streetfood,snack,snacks', healthy: 'healthier,health food,healthy food', seafood: 'sea food',
+  dessert: 'desserts,desert,deserts,pudding', sweet: 'sweets,sweet dish,sweet dishes,meetha,meethi,mitha,mithai', indian: 'indian food,desi',
+  veg: 'vegetarian,veggie,pure veg,shakahari', nonveg: 'non veg,non vegetarian,nonvegetarian', meat: 'meaty,maas,mans', eggetarian: 'eggitarian',
+  spicy: 'spice,hot,teekha,teekhi,teekhe,tikha,tikhi,tikhe,masaledar,chatpata,chatpati,mirch,mirchi', 'very spicy': 'extra spicy,fiery',
+  mild: 'not spicy,less spicy,light spice,kam teekha,kam teekhi,kam teekhe,kam mirch', 'no spice': 'unspicy,bland',
+  large: 'big,bada,badi,bade', combo: 'combos', regular: 'normal,small',
+  dairy: 'milk product,milk products,dairy product,dairy products', milk: 'doodh,dudh,milky', 'tree nut': 'dry fruit', 'tree nuts': 'dry fruits', nuts: 'nutty', cheese: 'cheesy', cream: 'creamy', peanut: 'groundnut,moongphali,moongfali,mungfali,singdana', peanuts: 'groundnuts', shellfish: 'shell fish', soy: 'soya,soybean,soybeans,soya bean',
+  curd: 'dahi', yogurt: 'yoghurt', khoya: 'mawa', buttermilk: 'chaas', wheat: 'atta,gehu,gehun', almonds: 'badam', cashews: 'cashew nut,cashew nuts,kaju', walnuts: 'akhrot', pistachios: 'pista', rice: 'chawal',
+  carbs: 'carb,carbohydrate,carbohydrates', fibre: 'fiber', calories: 'calorie,kcal',
+}).flatMap(([word, others]) => others.split(',').map(other => [other, word])));
+/** One word for everything that means the same. */
+export const oneWord = (said: string) => same.get(said) ?? said;
 /** Words for several kinds of dishes, and other names for one. What everybody knows, and no name says. */
 const known = table<string[]>([
-  [['rice', 'biryani'], 'rice,chawal'], [['pav', 'paratha', 'bhature', 'roll', 'dabeli'], 'bread'], [['chaat', 'bhel puri', 'pani puri', 'dabeli'], 'chaat'],
+  [['rice', 'biryani'], 'rice'], [['pav', 'paratha', 'bhature', 'roll', 'dabeli'], 'bread'], [['chaat', 'bhel puri', 'pani puri', 'dabeli'], 'chaat'],
   [['curry', 'crab masala', 'butter masala', 'butter chicken', 'kadai paneer', 'rogan josh', 'dal makhani'], 'curry,gravy'],
   [['aloo'], 'potato,potatoes'], [['chole'], 'chickpea,chickpeas,chana'], [['dal'], 'lentil,lentils'], [['paneer'], 'cottage cheese'], [['khichdi'], 'millet,millets'],
   [['mutton', 'rogan josh'], 'mutton,lamb,goat'],
 ]);
 
 /** What a word means when it is in one of these tables. Null for everything else, such as the name of a dish. */
-export function listed(word: string): Meaning | null {
-  const said = plainWords(word);
-  const one = labels.get(said);
+export function listed(phrase: string): Meaning | null {
+  const said = plainWords(phrase);
+  const word = oneWord(said);
+  const one = labels.get(word);
   if (one) return { said, is: 'allergen', labels: one };
-  const cuisine = cuisines.get(said);
+  const cuisine = cuisines.get(word);
   if (cuisine) return { said, is: 'cuisine', cuisines: cuisine };
-  const mark = marks.get(said);
-  if (mark) return { said, is: 'mark', mark };
-  const range = tastes.get(said);
+  if (marks.has(word)) return { said, is: 'mark', mark: word as 'veg' };
+  const range = tastes.get(word);
   if (range) return { said, is: 'taste', range };
-  const size = sizes.get(said);
-  if (size) return { said, is: 'size', size };
-  const group = parts.get(said);
+  if (sizes.has(word)) return { said, is: 'size', size: word };
+  const group = parts.get(word);
   if (group) return { said, is: 'allergen', labels: group, part: true };
-  if (amounts.has(said) || manner.has(said)) return { said, is: 'unsaid' };
-  const names = known.get(said);
+  if (amounts.has(word) || manner.has(said)) return { said, is: 'unsaid' };
+  const names = known.get(word);
   return names ? { said, is: 'name', names } : null;
 }
 export const meaningOf = (word: string): Meaning => listed(word) ?? { said: plainWords(word), is: 'name', names: [plainWords(word)] };
@@ -135,7 +139,7 @@ export function has(d: Facts, m: Meaning, without = false): boolean {
         case 'vegan': return d.veg_type === 'veg' && !labelled(d).some(label => ['dairy', 'egg', UNLISTED].includes(label));
       }
     case 'taste': return inside(d.spice_level, m.range);
-    case 'size': return sizeOf(d.dish_name) === m.size.toLowerCase();
+    case 'size': return sizeOf(d.dish_name) === m.size;
     case 'name': return m.names.some(name => goesBy(d.dish_name, name)) || sameKitchen(d.restaurant_name, m.said);
     case 'unsaid': return false;
   }
@@ -210,7 +214,8 @@ export function settled(input: SearchInput): SearchInput {
 }
 
 /** "No meat" is how they eat, like "no dairy". It rules a dish out, and says nothing about what they asked for. */
-export const noMeat = ({ without }: Pick<SearchInput, 'without'>) => !!without?.some(word => plainWords(word) === 'meat');
+const isMeat = (word: string) => oneWord(plainWords(word)) === 'meat';
+export const noMeat = ({ without }: Pick<SearchInput, 'without'>) => !!without?.some(isMeat);
 /** What still holds when somebody takes another dish than the one they asked for. */
 export const limitsOf = ({ exclude_allergens, veg_only, jain_only, under_inr, max_price_inr, max_eta_minutes, open_at, without }: SearchInput): SearchInput =>
   ({ exclude_allergens, veg_only, jain_only, under_inr, max_price_inr, max_eta_minutes, open_at, ...(noMeat({ without }) && { without: ['meat'] }) });
@@ -218,23 +223,23 @@ export const limitsOf = ({ exclude_allergens, veg_only, jain_only, under_inr, ma
 export function wanted(search: Pick<SearchInput, 'cuisine' | 'with' | 'with_any' | 'without' | 'ranges'>): (d: Facts) => boolean {
   const { cuisine, with: all = [], with_any: any = [], without: none = [], ranges = {} } = search;
   // A dish comes from one kitchen, so two kitchens mean either of them.
-  const [every, places, either, never] = [all.filter(word => !isKitchen(word)), all.filter(isKitchen), any, none.filter(word => plainWords(word) !== 'meat')].map(words => words.map(meaningOf)) as [Meaning[], Meaning[], Meaning[], Meaning[]];
+  const [every, places, either, never] = [all.filter(word => !isKitchen(word)), all.filter(isKitchen), any, none.filter(word => !isMeat(word))].map(words => words.map(meaningOf)) as [Meaning[], Meaning[], Meaning[], Meaning[]];
   const spans = Object.entries(ranges) as [Field, Range][];
   return d => (!cuisine || normalize(d.cuisine) === normalize(cuisine)) && every.every(m => has(d, m)) && [places, either].every(some => !some.length || some.some(m => has(d, m))) &&
     !never.some(m => has(d, m, true)) && spans.every(([field, range]) => inside(d[field], range));
 }
 
 const amounts = table([
-  ['how much', 'protein,carb,carbs,carbohydrate,carbohydrates,fat,fats,fibre,fiber,sugar,salt,sodium,oil,iron,calcium,cholesterol,nutrition,caffeine,alcohol,energy'],
-  ['how many', 'calorie,calories,kcal,vitamin,vitamins,nutrient,nutrients,pieces'],
+  ['how much', 'protein,carbs,fat,fats,fibre,sugar,salt,sodium,oil,iron,calcium,cholesterol,nutrition,caffeine,alcohol,energy'],
+  ['how many', 'calories,vitamin,vitamins,nutrient,nutrients,pieces'],
 ]);
 /** What a dish can be like, and no menu says. */
 const manner = new Set(('fried,deep fried,oily,crispy,crunchy,dry,light,heavy,filling,fresh,organic,halal,kosher,homemade,local,cold,soft,sticky,baked,steamed,roasted,tandoori,fatty,diet,keto,low carb,low calorie,' +
   'high protein,gluten friendly,kid friendly,popular,trending,authentic,traditional').split(','));
 export const isManner = (word: string) => manner.has(plainWords(word));
 /** "How much" for protein and "how many" for calories. */
-export const countOf = (said: string) => amounts.get(said);
-export const wholeOf = (said: string) => parts.get(said)?.[0];
+export const countOf = (said: string) => amounts.get(oneWord(said));
+export const wholeOf = (said: string) => parts.get(oneWord(said))?.[0];
 
 const lowFirst = new Set<Field>(['total_inr', 'eta_minutes', 'distance_km', 'prep_minutes', 'price_band']);
 export type Sort = { by: Field; down: boolean };
@@ -265,7 +270,7 @@ export function onScreen(search: SearchInput, eggs = false): { limits: Limits; t
     with: all, with_any, open_at, sort_by, sort_order } = settled(search);
   const hot = spice_level?.at_least === spicy && Object.keys(spice_level).length === 1;
   const sweet = cuisine === sweets && !hot;
-  const meat = without.filter(word => plainWords(word) === 'meat');
+  const meat = without.filter(isMeat);
   const caps = [max_price_inr, under_inr === undefined ? undefined : Math.max(0, Math.ceil(under_inr) - 1)].filter(n => n !== undefined);
   return {
     limits: {

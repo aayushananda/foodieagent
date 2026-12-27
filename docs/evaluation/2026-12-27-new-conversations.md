@@ -75,7 +75,7 @@ About 15 answers kept the limit and were still weak. They are not repaired:
 
 ## Run them yourself
 
-After the setup in the [README](../../README.md#run-it-on-your-computer), this runs the 40 answers with the stand-in, without a key:
+After the setup in the [README](../../README.md#run-it-on-your-computer), this runs the 40 answers with the stand-in, without a key. On the live version it prints 28 and not 26, because the repairs since then help the stand-in too:
 
 ```sh
 node --import ./qa/stand-in.mjs scripts/answers.ts more

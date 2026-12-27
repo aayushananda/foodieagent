@@ -1870,6 +1870,12 @@ export class Controller {
       if (guess && 'rest' in plan && plan.rest && !wholeOf(text, plan.rest) && !wholeOf(raw, plan.rest) && theirOwn(plan.rest)) {
         rest = plan.rest;
         mainly = apartFrom(text, rest);
+        // "Add the large jeera rice to my order" names one dish, once. A model that puts it aside as well means the same one, and it would be added twice.
+        const dishes = (words: string) => termsIn(words).flatMap(({ meaning }) => (meaning?.is === 'name' ? [meaning.names.join()] : [])).join('+');
+        if (plan.do === 'change' && plan.what === 'add' && onlyNames(rest) && dishes(mend(rest)) === dishes(text) && !placesIn(tidy(text), 6).length && !it.test(tidy(text))) {
+          rest = undefined;
+          mainly = text;
+        }
       }
       // A model that means two dishes may put the label of the second one aside.
       const label = plan.do === 'change' && /^(?:(?:and|also|add|remove|take|off|plus|aur)\s+)*([SB]\d+(?:\s*(?:,|and|&)\s*[SB]\d+)*)$/i.exec((rest ?? (guess ? plan.rest : undefined)) ?? '')?.[1];

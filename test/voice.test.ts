@@ -1,31 +1,20 @@
-import { test, type TestContext } from 'node:test';
+import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { once } from 'node:events';
 import { readFileSync } from 'node:fs';
 import type { AddressInfo } from 'node:net';
 import express from 'express';
 import type { Pool } from 'pg';
-import { standIn, tone } from '../scripts/voice-stand-in.ts';
+import { tone } from '../scripts/voice-stand-in.ts';
 import { WebClient } from '../scripts/web-client.ts';
 import type { Answer } from '../src/table/ask.ts';
 import { inHindi, sameButLetters } from '../src/voice/letters.ts';
 import { digits } from '../src/voice/numbers.ts';
 import { voiceRoutes } from '../src/voice/routes.ts';
 import { spoken } from '../src/voice/sentence.ts';
-import { Away, services } from '../src/voice/services.ts';
+import { Away } from '../src/voice/services.ts';
 import { ear } from '../web/src/table/voice/listen.ts';
-import { follow, open, page } from './table-helpers.ts';
-
-// Nothing in here ever reaches Sarvam or Groq. The stand-in throws when anybody calls another address.
-const keys = { SARVAM_API_KEY: 'sarvam-key-for-tests', GROQ_API_KEY: 'groq-key-for-tests' };
-const recording = new Blob([new Uint8Array(3000)], { type: 'audio/webm' });
-function cloud(env: NodeJS.ProcessEnv = keys, wait = 60) {
-  let time = Date.parse('2026-12-27T08:00:00+05:30');
-  const all = standIn(() => time);
-  const booked: number[] = [];
-  const voice = services(env, { send: all.send, now: () => time, wait, book: (_route, _limits, estimate = 0) => { booked.push(estimate); return () => {}; } });
-  return { ...all, all, voice, booked, later: (ms: number) => void (time += ms), now: () => time };
-}
+import { aloud, cloud, keys, recording } from './voice-helpers.ts';
 
 test('number words become digits, and "do" stays "give" where it means that', () => {
   const said: Record<string, string> = {
@@ -55,11 +44,9 @@ test("Genie's Hindi words get Hindi letters, and English words, names and number
 
 test('letters by the model only count when nothing else has changed', () => {
   const [before, right] = ['Rasmalai (Large) 126 rupaye ka hai, mat bhoolna.', 'Rasmalai (Large) 126 रुपये का है, मत भूलना।'];
-  assert.ok(sameButLetters(before, right, 'hindi'));
+  assert.ok(sameButLetters(before, right));
   for (const wrong of ['Rasmalai (Large) 162 रुपये का है, मत भूलना।', 'रसमलाई (Large) 126 रुपये का है, मत भूलना।', 'Rasmalai (Large) 126 रुपये का है, भूलना।', before, '',
-    'Rasmalai (Large) 126 रुपये का है, मत भूलना। और भी बहुत सारी dishes हैं जो आपको पसंद आएँगी, देखिए।']) assert.equal(sameButLetters(before, wrong, 'hindi'), false, wrong);
-  assert.ok(sameButLetters('हाँ, लेकिन अभी ऑर्डर मत करो', 'Haan, lekin abhi order mat karo', 'english'));
-  assert.equal(sameButLetters('हाँ, लेकिन अभी ऑर्डर मत करो', 'Haan, abhi order karo', 'english'), false);
+    'Rasmalai (Large) 126 रुपये का है, मत भूलना। और भी बहुत सारी dishes हैं जो आपको पसंद आएँगी, देखिए।']) assert.equal(sameButLetters(before, wrong), false, wrong);
 });
 
 test('Sarvam gets the recording, the names and its own key, and nobody else is asked', async () => {
@@ -117,46 +104,30 @@ test('without a key the other one does the work, and without both nobody does', 
   assert.deepEqual(groq.calls.map(call => call.to), ['whisper']);
   const none = cloud({});
   await assert.rejects(none.voice.hear(recording, []), Away);
-  assert.equal(await none.voice.letters('Yeh zabardast hai.', 'hindi'), null);
+  assert.equal(await none.voice.letters('Yeh zabardast hai.'), null);
   assert.equal(none.calls.length, 0);
 });
 
 test('what Whisper invents when it is quiet is thrown away, and Hindi letters become English ones', async () => {
-  const { all, voice, words, booked } = cloud({ GROQ_API_KEY: keys.GROQ_API_KEY });
-  words.push('Thank you.', 'हाँ, लेकिन अभी ऑर्डर मत करो', 'हाँ, लेकिन अभी ऑर्डर मत करो');
+  const { all, voice, words, calls } = cloud({ GROQ_API_KEY: keys.GROQ_API_KEY });
+  words.push('Thank you.', 'हाँ, लेकिन अभी ऑर्डर मत करो।', 'कुछ मीठा दिखाओ, दो सौ के अंदर');
   all.silent = 0.9;
   assert.equal(await voice.hear(recording, []), '');
   all.silent = 0.05;
-  all.letters = () => 'Haan, lekin abhi order mat karo';
-  assert.equal(await voice.hear(recording, []), 'Haan, lekin abhi order mat karo');
-  // A model that loses the "mat" isn't believed. Then the words stay as they were.
-  all.letters = () => 'Haan, abhi order karo';
-  assert.equal(await voice.hear(recording, []), 'हाँ, लेकिन अभी ऑर्डर मत करो');
+  assert.equal(await voice.hear(recording, []), 'haan, lekin abhi order mat karo.');
+  assert.equal(digits(await voice.hear(recording, [])), 'kuch meetha dikhao, 200 ke andar');
+  // Code does that, and no model.
+  assert.deepEqual([...new Set(calls.map(call => call.to))], ['whisper']);
+});
+test("a sentence that the table doesn't know goes to Genie's model, and is only believed when nothing else has changed", async () => {
+  const { all, voice, booked } = cloud();
+  all.letters = () => 'यह ज़बरदस्त है, 2 लीजिए।';
+  assert.equal(await voice.letters('Yeh zabardast hai, 2 lijiye.'), 'यह ज़बरदस्त है, 2 लीजिए।');
+  all.letters = () => 'यह ज़बरदस्त है, 3 लीजिए।';
+  assert.equal(await voice.letters('Yeh zabardast hai, 2 lijiye.'), null);
   // Each of these counts towards the limits of Genie's model.
   assert.equal(booked.length, 2);
 });
-
-// ---- the whole way, with Genie and the database behind it
-async function aloud(t: TestContext, env = keys, profile: object = {}) {
-  const sky = cloud(env);
-  const h = await open(t, { voice: sky.voice, profile: { city: 'Pune', ...profile } });
-  const chat = follow(h.app);
-  const headers = { 'X-Twiggy-Web': '1', Origin: h.web.origin, Cookie: h.web.cookie };
-  const post = (path: string, type: string, body: BodyInit, more: object = {}) =>
-    fetch(h.web.origin + '/api/table/voice/' + path, { method: 'POST', headers: { ...headers, 'Content-Type': type, ...more }, body });
-  const hear = (dishes: string[] = []) => post('hear?dishes=' + dishes.join(), 'audio/webm;codecs=opus', recording);
-  const say = (seen: number, dishes: string[] = []) => post('say', 'application/json', JSON.stringify({ seen, dishes }));
-  const orders = async () => (await h.db.query('SELECT count(*)::int AS n FROM orders o JOIN principals p ON p.id=o.owner WHERE p.address=$1 AND o.owner<>$2', ['12 Sample Street', h.owner])).rows[0].n as number;
-  /** Somebody says something, the page sends the words like typed ones, and Genie's answer comes back as sound. */
-  async function speak(words: string) {
-    sky.words.push(words);
-    const { text } = await (await hear(chat.now().dishes.map(d => d.id))).json() as { text: string };
-    const answer = await chat.say(text);
-    const res = await say(answer.talk.version, chat.now().dishes.map(d => d.id));
-    return { text, answer, res, voice: sky.of('sarvam says').at(-1)?.fields.text as string | undefined };
-  }
-  return { ...h, sky, chat, post, hear, say, speak, orders };
-}
 
 test('the whole story: ask, add, and a yes that orders exactly what Genie has shown', async t => {
   const { speak, orders, sky, say, chat } = await aloud(t);
@@ -215,7 +186,7 @@ test('only spoken questions are answered aloud, and in the language of the answe
 });
 
 test('without Sarvam the page gets the words for the voice of the browser', async t => {
-  const { speak } = await aloud(t, { GROQ_API_KEY: keys.GROQ_API_KEY } as typeof keys);
+  const { speak } = await aloud(t, { GROQ_API_KEY: keys.GROQ_API_KEY });
   const { res } = await speak('Kuch meetha dikhao, do sau ke andar.');
   const { text, hindi } = await res.json() as { text: string; hindi: string };
   assert.match(text, /^\d+ dishes mili hain\. Pehli teen: .+ rupaye\. Kaunsa chahiye\?$/);
@@ -264,7 +235,7 @@ test('ten recordings a minute and forty a day for one person, and 150 a day for 
 
 test('the spoken answer is short, says every number of the app, and never leaves out a question', () => {
   const dish = (id: string, name: string, price: number, more: object = {}) => ({ id, name, price, minutes: 30, kitchen: 'Tadka Cafe 73', ...more });
-  const answer = (says: string, more: object = {}) => ({ says, sets: [], lead: null, table: null, cart: { total: 0, minutes: null, lines: [] }, limits: { price: null, minutes: null }, person: { budget: 1e6 }, ...more }) as unknown as Answer;
+  const answer = (says: string, more: object = {}) => ({ says, asks: [], sets: [], lead: null, table: null, cart: { total: 0, minutes: null, lines: [] }, limits: { price: null, minutes: null }, person: { budget: 1e6 }, ...more }) as unknown as Answer;
   const table = { dishes: [dish('1', 'Dal Tadka (Regular)', 180), dish('2', 'Jeera Rice (Large)', 1150.5), dish('3', 'Dal Tadka', 90, { kitchen: 'Dosa Co 25' }), dish('4', 'Kadai Paneer', 260)], fit: 4, topic: {}, why: null, closed: false, kitchen: null };
   const say = (says: string, more: object = {}, screen: string[] = []) => spoken(answer(says, more), screen).text;
   const fits = "Here's what fits. Which one would you like?";
@@ -275,6 +246,7 @@ test('the spoken answer is short, says every number of the app, and never leaves
   assert.match(say(fits + " I'll leave out peanuts in this chat. Shall I save that in My limits too?", { lead: 'results', table }), /rupees\. I'll leave out peanuts in this chat\. Shall I save that in My limits too\?$/);
   assert.equal(say('Har set ek hi kitchen se hai. Kaunsa chahiye?', { lead: 'results', sets: [{ name: '2 × Vada Pav + 1 × Dabeli (Large)', kitchen: 'K', total: 442 }, { name: '2 × Vada Pav + 1 × Dabeli', kitchen: 'K', total: 476 }] }),
     '2 sets mile hain. Pehla: 2 Vada Pav aur Dabeli Large, 442 rupaye. Doosra: 2 Vada Pav aur Dabeli, 476 rupaye. Kaunsa chahiye?');
+  assert.equal(say('Kaunsi: Fruit Custard (₹100, 43 minute) ya Dabeli (Large) (₹1,120, 56 minute)?'), 'Kaunsi: Fruit Custard, 100 rupaye, 43 minute, ya Dabeli Large, 1,120 rupaye, 56 minute?');
   // A changed bill always comes with its total.
   assert.equal(say('Ab 2 Dabeli hain.', { lead: 'bill', cart: { total: 300, minutes: 20, lines: [{}] } }), 'Ab 2 Dabeli hain. Total 300 rupaye hai, 20 minute lagenge.');
   const long = say(Array(12).fill('It has dairy and gluten on its label.').join(' '));

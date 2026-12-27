@@ -13,7 +13,7 @@ const above = /^(?:Here's what fits|Each set comes from|That's everything|The \w
  * What Genie says aloud, in English letters. It's the written answer, and a listener can't see the table, so it also says how many
  * dishes fit and names the first three. Every name, price and time comes from the answer itself, which the server has worked out.
  */
-export function spoken({ says, table, sets, lead, cart, limits, person }: Answer, screen: string[]): { text: string; hindi: boolean } {
+export function spoken({ says, asks, dear, table, sets, lead, cart, limits, person }: Answer, screen: string[]): { text: string; hindi: boolean } {
   const hindi = language(says) === 'hinglish';
   const pick = (english: string, hinglish: string) => (hindi ? hinglish : english);
   const money = (n: number) => '₹' + n.toLocaleString('en-IN');
@@ -52,6 +52,20 @@ export function spoken({ says, table, sets, lead, cart, limits, person }: Answer
   }
   if (lead === 'bill' && cart.lines.length && !says.includes(money(cart.total)))
     lines.push(pick(`Your order is ${money(cart.total)} and takes about ${cart.minutes} minutes.`, `Total ${money(cart.total)} hai, ${cart.minutes} minute lagenge.`));
+  // "Shall I add it anyway?" has a second button beside it, and the price of the dish itself is only on the screen.
+  const [, other] = asks;
+  if (other === 'Show cheaper ones' || other === 'Show what fits') {
+    const [en, hi] = other === 'Show cheaper ones' ? ['show cheaper ones', 'saste wale'] : ['show what fits', 'jo limit mein hai, woh'];
+    lines = lines.map(line => line.replace(/ anyway\?$/, ` anyway, or ${en}?`).replace(/^(Phir bhi [\w ]+)\?$/, `$1, ya ${hi} dikhaun?`));
+    const at = lines.findIndex(line => /^(?:That would make|Total) /.test(line));
+    if (dear && at >= 0) {
+      const costs = says.includes(short(dear.name)) ? pick('It costs', 'Iska daam') : plain(dear.name) + pick(' costs', ' ka daam');
+      // With nothing else on the order, the total is the price of the dish.
+      const alone = pick(`That would make ${money(dear.price)},`, `Total ${money(dear.price)} hoga,`);
+      if (lines[at]!.startsWith(alone) && !/, and take /.test(lines[at]!)) lines[at] = pick(`${costs} ${money(dear.price)},`, `${costs} ${money(dear.price)} hai,`) + lines[at]!.slice(alone.length);
+      else lines.splice(at, 0, pick(`${costs} ${money(dear.price)}.`, `${costs} ${money(dear.price)} hai.`));
+    }
+  }
   // Only where Genie waits for this yes. Whatever they answer goes through the same check as a typed one.
   lines = lines.map(line => (line === 'Say yes to place it.' ? 'Shall I order it?' : line === 'Order karne ke liye haan bolein.' ? 'Order kar dun?' : line));
 
@@ -60,5 +74,7 @@ export function spoken({ says, table, sets, lead, cart, limits, person }: Answer
     if (text && text.length + line.length >= most) { text += pick(' The rest is on the screen.', ' Baaki screen par hai.'); break; }
     text += (text && ' ') + line;
   }
+  // "(₹100, 43 minute)" is easier to follow without the brackets.
+  text = text.replace(/ \(([^)]*\d[^)]*)\)/g, ', $1,').replace(/,(?=[.?!,])|[()]/g, '');
   return { text: text.replace(/₹(\d+(?:,\d+)*(?:\.\d+)?)/g, pick('$1 rupees', '$1 rupaye')), hindi };
 }

@@ -8,6 +8,8 @@
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { createApp } from '../src/app.ts';
+import { Commerce } from '../src/commerce.ts';
+import type { Cart } from '../src/contract.ts';
 import { applicationPool, checkReady } from '../src/db.ts';
 import { loadServerConfig } from '../src/genie/config.ts';
 import { services, settings } from '../src/voice/services.ts';
@@ -22,7 +24,11 @@ export const sentences = [
   'Dhai sau ke andar kuch halka sa.', 'Mera order kahan hai?', 'Three seconds of silence.',
 ];
 
-type Heard = { at: string; by: 'sarvam' | 'whisper'; sentence: number | null; text: string; genie?: string; orders?: number; words?: number; voice?: number };
+/** One message: what was heard, what went to Genie, and what came of it. `words` and `voice` are seconds since they stopped speaking. */
+type Heard = {
+  at: string; by: 'sarvam' | 'whisper' | 'typed'; sentence: number | null; heard?: string; sent?: string;
+  genie?: string; bill?: string; orders?: number; aloud?: string; words?: number; voice?: number;
+};
 const kept: { rupees: number; heard: Heard[] } = existsSync(FILE) ? JSON.parse(readFileSync(FILE, 'utf8')) : { rupees: 0, heard: [] };
 const keep = () => { mkdirSync('.local/voice', { recursive: true }); writeFileSync(FILE, JSON.stringify(kept, null, 2)); };
 const wordsOf = (text: string) => [...new Set(text.toLowerCase().match(/\p{L}+/gu))];
@@ -51,8 +57,9 @@ const voice = services(backup ? { ...env, SARVAM_API_KEY: undefined } : env, { a
   if (res.ok && /\/(?:speech-to-text|transcriptions)$/.test(to)) {
     const said = await res.clone().json();
     const text = String(said.transcript ?? said.text ?? '').trim();
-    kept.heard.push({ at: new Date().toISOString(), by: sarvam ? 'sarvam' : 'whisper', sentence: closest(text), text });
+    kept.heard.push({ at: new Date().toISOString(), by: sarvam ? 'sarvam' : 'whisper', sentence: closest(text), heard: text });
   }
+  if (to.endsWith('/text-to-speech')) kept.heard.at(-1)!.aloud = JSON.parse(String(init!.body)).text;
   keep();
   return res;
 } });
@@ -61,25 +68,38 @@ const db = applicationPool(undefined);
 await checkReady(db);
 const ahead = evening() - Date.now();
 const { app, close } = createApp(db, async () => new Date(Date.now() + ahead), loadServerConfig('groq').provider, undefined, voice);
+const commerce = new Commerce(db, async () => new Date(Date.now() + ahead));
+/** What Genie said last, and what is on the bill now. */
+async function result() {
+  const { rows: [row] } = await db.query<{ owner: string; genie: string; orders: number }>(`
+    SELECT c.owner, c.state->>'message' AS genie, (SELECT count(*)::int FROM orders o WHERE o.owner=c.owner) AS orders
+    FROM conversations c ORDER BY c.updated_at DESC LIMIT 1`);
+  const { lines, total_inr } = await commerce.execute('view_cart', row!.owner, {}) as Cart;
+  const bill = lines.length ? `${lines.map(line => `${line.quantity} ${line.dish_name}`).join(', ')}: ₹${total_inr}` : 'empty';
+  return { genie: row!.genie, bill, orders: row!.orders };
+}
 let began = 0;
 const server = createServer((req, res) => {
   const now = Date.now();
   const path = req.url!.split('?')[0]!;
   // The page asks for the words 0.7 seconds after somebody has stopped speaking.
   if (path.endsWith('/voice/hear')) began = now - 700;
-  res.once('finish', () => {
-    const last = kept.heard.at(-1);
-    if (!last) return;
+  res.once('finish', async () => {
+    if (!/\/(?:voice\/hear|voice\/say|table\/ask)$/.test(path) || res.statusCode !== 200) return;
     const seconds = Number(((Date.now() - began) / 1000).toFixed(1));
-    if (path.endsWith('/voice/hear')) {
+    let last = kept.heard.at(-1);
+    if (path.endsWith('/hear') && last) {
       last.words = seconds;
-      console.log(`\n${last.sentence ? 'Sentence ' + last.sentence : 'Something else'}, heard by ${last.by} after ${seconds} s: ${last.text || '(nothing)'}`);
-    } else if (path.endsWith('/voice/say') && res.statusCode === 200) {
+      console.log(`\n${last.sentence ? 'Sentence ' + last.sentence : 'Something else'}, heard by ${last.by} after ${seconds} s: ${last.heard || '(nothing)'}`);
+    } else if (path.endsWith('/say') && last) {
       last.voice = seconds;
-      console.log(`The voice could start after ${seconds} s. Sarvam has cost ₹${kept.rupees.toFixed(2)} of ₹${MOST} so far.`);
-    } else if (path.endsWith('/table/ask')) {
-      void db.query(`SELECT c.state->>'message' AS genie, (SELECT count(*)::int FROM orders o WHERE o.owner=c.owner) AS orders FROM conversations c ORDER BY c.updated_at DESC LIMIT 1`)
-        .then(({ rows: [row] }) => { Object.assign(last, row); keep(); console.log(`Genie: ${row.genie}\nOrders placed by this person: ${row.orders}`); });
+      console.log(`Aloud after ${seconds} s. Sarvam has cost ₹${kept.rupees.toFixed(2)} of ₹${MOST} so far.`);
+    } else if (path.endsWith('/ask')) {
+      // Only the first message after somebody has spoken is theirs. The others were typed.
+      if (!last?.heard || last.sent) kept.heard.push(last = { at: new Date().toISOString(), by: 'typed', sentence: null });
+      // Express has read the request by now.
+      Object.assign(last, { sent: (req as unknown as { body: { text: string } }).body.text }, await result());
+      console.log(`${last.by === 'typed' ? '\nTyped' : 'Sent to Genie'}: ${last.sent}\nGenie: ${last.genie}\nBill: ${last.bill}. Orders so far: ${last.orders}`);
     }
     keep();
   });

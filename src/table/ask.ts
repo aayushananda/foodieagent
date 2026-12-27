@@ -301,10 +301,14 @@ export class Table {
         // What they asked for in this chat can make way, and the cap in My limits can't.
         : pending?.kind === 'cheaper' ? [...(pending.anyway ? [pending.anyway.length ? 'Add anyway' : 'Keep it anyway'] : []), pending.over?.some(limit => limit !== 'price') ? 'Show what fits' : 'Show cheaper ones']
         : pending?.kind === 'widen' && pending.spice ? ['Any spice is fine'] : [];
+      // "Shall I add it anyway?" is about this dish. Whoever can't see it has to hear what it costs by itself.
+      const [one] = pending?.kind === 'cheaper' && pending.anyway?.length === 1 ? pending.anyway : [];
+      const line = one?.line && !one.dish ? (await readBasket(db, owner)).lines.find(({ line_id }) => line_id === one.line)?.dish_id : undefined;
+      const dear = one?.dish && !one.dish.items ? { name: one.dish.dish_name, price: one.dish.price_inr } : now.cart.lines.find(({ dish }) => dish.id === line)?.dish;
       const order = pending?.kind === 'cancel' ? pending.order
         : (now.orders.find(order => !known.includes(order.id)) ?? (named.length === 1 ? named[0] : live[0]))?.id;
       return {
-        ...now, talk: talk(state, version), says: words, asks, swap: swap || null, sets: sets(state), steps, failure, lead,
+        ...now, talk: talk(state, version), says: words, asks, ...(dear && { dear: { name: dear.name, price: dear.price } }), swap: swap || null, sets: sets(state), steps, failure, lead,
         order: lead === 'tracking' ? order ?? null : null, limits, topic: asked.topic, kitchen: asked.kitchen,
         // Genie wants to know whether to cancel this order. Its page then asks the same, with its own two buttons.
         sure: lead === 'tracking' && pending?.kind === 'cancel',

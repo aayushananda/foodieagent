@@ -21,11 +21,27 @@ const silence = () => {
   return URL.createObjectURL(new Blob([Uint8Array.from(bytes, (c) => c.charCodeAt(0))], { type: 'audio/wav' }));
 };
 
+type Twiggy = ReturnType<typeof createTwiggy>;
+/**
+ * Waits for the answers to spoken questions. Gives back what to call when a question is sent. An answer always brings a new version of the
+ * talk. The slip doesn't tell, because it's empty after an order and on a new bill. News about an order brings no version, so it stays silent.
+ */
+export function answers({ read, subscribe }: Pick<Twiggy, 'read' | 'subscribe'>, came: () => void) {
+  let before: number | null = null;
+  subscribe(() => {
+    const { seen, busy } = read();
+    if (busy || before === null || seen === before) return;
+    before = null;
+    came();
+  });
+  return (spoken: boolean) => void (before = spoken ? read().seen : null);
+}
+
 /**
  * Speaking to Genie. This file comes after the page and only adds to it: a button beside each question box. The words go into the box
  * and are sent with the same Ask button as typed ones, so everything behind it is the same too.
  */
-export function voice(twiggy: ReturnType<typeof createTwiggy>) {
+export function voice(twiggy: Twiggy) {
   if (!canRecord()) return;
   const root = document.querySelector('.tw')!;
   const player = new Audio();
@@ -42,9 +58,8 @@ export function voice(twiggy: ReturnType<typeof createTwiggy>) {
   let run = 0;
   /** The words are in the box, and are sent once this is over. */
   let sending: ReturnType<typeof setTimeout> | undefined;
-  /** The next answer is to a question that was spoken. */
+  /** The words that are sent next were spoken. */
   let spoken = false;
-  let newest = twiggy.read().turns[0]?.id;
   /** The examples in the boxes, which come back after "Listening…". */
   const hints: Record<string, string> = {};
 
@@ -199,13 +214,11 @@ export function voice(twiggy: ReturnType<typeof createTwiggy>) {
   speech?.getVoices();
 
   twiggy.subscribe(() => {
-    const { turns, busy } = twiggy.read();
+    const { busy } = twiggy.read();
     if (busy) hush();
     for (const button of root.querySelectorAll('.tw-mic')) button.setAttribute('aria-disabled', String(!!busy));
-    if (turns[0]?.id === newest) return;
-    newest = turns[0]?.id;
-    if (!spoken) return;
-    spoken = false;
+  });
+  const sent = answers(twiggy, () => {
     void answer();
     // On the bill, Genie asks whether to order. The slip has the microphone for the answer, so it opens by itself.
     setTimeout(() => {
@@ -213,6 +226,11 @@ export function voice(twiggy: ReturnType<typeof createTwiggy>) {
       const links = [...root.querySelectorAll<HTMLElement>('.tw-sheet.now .tw-ln')];
       if (scene === 'bill' && !placed) links.find((link) => link.textContent === 'Ask Genie')?.click();
     }, 1500);
+  });
+  // This comes before the page's own handler, which asks Genie.
+  root.addEventListener('submit', () => {
+    sent(spoken);
+    spoken = false;
   });
   // Nobody is recorded, and nothing is sent, while they look at something else.
   document.addEventListener('visibilitychange', () => {

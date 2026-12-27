@@ -62,7 +62,7 @@ export function voiceRoutes(app: Express, auth: RequestHandler, json: RequestHan
     if (!answer || answer.talk.version !== seen) return void res.sendStatus(204);
     const { text, hindi } = spoken(answer, dishes);
     const known = hindi ? inHindi(text) : null;
-    const letters = known && (known.sure ? known.text : await services.letters(text, 'hindi'));
+    const letters = known && (known.sure ? known.text : await services.letters(text));
     const sound = await services.say(letters ?? text, !!letters);
     if (sound) res.type('audio/mpeg').send(sound);
     else res.json({ text, hindi: known?.text ?? null });

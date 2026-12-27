@@ -53,12 +53,12 @@ async function visit(name: string, size: Size, more: { wav?: string; allowed?: b
 }
 async function open(size: Size, { wav = speech, allowed = true, env = { SARVAM_API_KEY: 'not-a-key', GROQ_API_KEY: 'not-a-key' }, before }: Parameters<typeof visit>[2]) {
   const cloud = standIn();
-  const { browser, url, close } = await start('model', {
+  const { browser, url, close, skip } = await start('model', {
     voice: services(env, { send: cloud.send, book: () => () => {} }),
     args: ['--use-fake-device-for-media-stream', `--use-file-for-fake-audio-capture=${wav}%noloop`, ...(allowed ? ['--use-fake-ui-for-media-stream'] : ['--deny-permission-prompts'])],
   });
   const page: Page = await (await browser.newContext({ viewport: sizes[size], isMobile: size === 'phone', hasTouch: size === 'phone' })).newPage();
-  page.setDefaultTimeout(15_000);
+  page.setDefaultTimeout(9000);
   const trouble: string[] = [];
   page.on('console', m => void (['error', 'warning'].includes(m.type()) && trouble.push(m.text())));
   page.on('pageerror', e => trouble.push(e.message));
@@ -76,7 +76,7 @@ async function open(size: Size, { wav = speech, allowed = true, env = { SARVAM_A
   const mic = page.locator('.tw-mic:visible');
   const note = page.locator('.tw-note.on');
   return {
-    page, cloud, trouble, mic, note, close,
+    page, cloud, trouble, mic, note, close, skip,
     heard: () => page.evaluate(() => (window as unknown as { heard: string[] }).heard),
     button: (name: string | RegExp) => page.getByRole('button', { name, exact: typeof name === 'string' }),
     scene: () => page.locator('.tw-sheet.now').getAttribute('aria-label'),
@@ -85,6 +85,12 @@ async function open(size: Size, { wav = speech, allowed = true, env = { SARVAM_A
       cloud.words.push(words);
       await mic.last().click();
       await page.waitForFunction(text => [...document.querySelectorAll<HTMLInputElement>('#tw-q1, #tw-q2, #tw-q4')].some(box => box.value === text), shown);
+    },
+    /** Waits until Genie says this aloud. */
+    async says(what: RegExp) {
+      const last = () => (cloud.of('sarvam says').at(-1)?.fields.text ?? '') as string;
+      for (let i = 0; i < 90 && !what.test(last()); i++) await rest(100);
+      assert.match(last(), what);
     },
     /** The orders that this person has, as the server sees them. */
     orders: () => page.evaluate(async () => (await (await fetch('/api/table/orders', { headers: { 'X-Twiggy-Web': '1' } })).json()).length as number),
@@ -109,7 +115,7 @@ async function enter({ mic, button, signIn }: Visit) {
 
 await Promise.all([
   ...(['laptop', 'phone'] as const).map(size => visit(size, size, {}, async v => {
-    const { page, cloud, mic, note, button, speak, heard, orders } = v;
+    const { page, cloud, mic, note, button, speak, heard, orders, skip, says } = v;
     const shot = async (name: string) => { await rest(700); await page.screenshot({ path: `${pictures}/${size}-${name}.png` }); };
     const go = page.locator('.tw-ask .tw-go');
     const alone = (await go.boundingBox())!;
@@ -137,7 +143,7 @@ await Promise.all([
     await page.waitForFunction(() => document.querySelectorAll('.tw-nm:not(.off)').length === 6);
     await button('Stop').waitFor();
     await shot('4-dishes');
-    assert.match(cloud.of('sarvam says')[0]!.fields.text, /^102 dishes मिली हैं। पहली तीन: .+ रुपये। कौनसा चाहिए\?$/);
+    await says(/^102 dishes मिली हैं। पहली तीन: .+ रुपये। कौनसा चाहिए\?$/);
     assert.match((await heard()).at(-1)!, /^plays 6/);
     await button('Stop').click();
     assert.equal((await heard()).at(-1), 'stops');
@@ -145,7 +151,7 @@ await Promise.all([
 
     // Two dishes cost the same, so Genie asks which one. Then the bill opens, and the slip with it.
     await speak('Sabse sasta wala add kar do.');
-    await page.getByText('Kaunsi: Fruit Custard ya Peanut Chikki?').first().waitFor();
+    await page.getByText('Kaunsi: Fruit Custard (₹100, 43 minute) ya Peanut Chikki (₹100, 56 minute)?').first().waitFor();
     await button('Stop').waitFor();
     // Starting the microphone stops Genie's voice.
     await speak('Fruit Custard.');
@@ -153,7 +159,7 @@ await Promise.all([
     const slip = page.locator('[data-panel="genie"]');
     await slip.locator('.tw-mic').waitFor();
     await shot('5-bill');
-    assert.match(cloud.of('sarvam says').at(-1)!.fields.text, /आपका order 100 रुपये का है, \d+ मिनट लगेंगे। Order कर दूँ\?$/);
+    await says(/आपका order 100 रुपये का है, \d+ मिनट लगेंगे। Order कर दूँ\?$/);
 
     // A yes with a condition is no yes.
     await speak('Haan, lekin abhi order mat karo.');
@@ -169,8 +175,24 @@ await Promise.all([
     await page.locator('.tw-sheet.now').getByText('Order placed').waitFor();
     assert.equal(await orders(), 1);
     await button('Stop').waitFor();
-    assert.match(cloud.of('sarvam says').at(-1)!.fields.text, /^Order हो गया। Total 100 रुपये है, \d+ मिनट लगेंगे।$/);
+    await says(/^Order हो गया। Total 100 रुपये है, \d+ मिनट लगेंगे।$/);
     await shot('7-placed');
+
+    // The slip is empty after the order. The kitchen's news comes into it by itself, and nobody reads that aloud.
+    await button('Ask Genie').click();
+    await slip.locator('.tw-mic').waitFor();
+    await rest(900);
+    assert.deepEqual([await slip.locator('.tw-ans .new').count(), await slip.locator('#tw-q4').inputValue()], [0, '']);
+    const said = cloud.of('sarvam says').length;
+    skip(70);
+    await slip.getByText('Desi Cafe 55 has your order.').waitFor();
+    await rest(1500);
+    assert.equal(cloud.of('sarvam says').length, said);
+    await speak('Mera order kahan hai?');
+    await slip.locator('.tw-ans .new').waitFor();
+    await page.waitForFunction(() => document.querySelector('.tw-note.on')?.textContent?.includes('Genie is speaking.'));
+    await says(/Desi Cafe 55 .*Fruit Custard/);
+    await shot('8-news');
     assert.ok(cloud.of('sarvam hears').every(call => call.audio!.type === 'audio/webm' && call.audio!.size > 1000 && call.audio!.size < 40_000));
   })),
 
@@ -203,6 +225,49 @@ await Promise.all([
     await note.getByText('Voice has reached its limit for today. You can type instead.').waitFor();
     v.trouble.length = 0; // Chrome reports the 429 itself
   }),
+  ...(['laptop', 'phone'] as const).map(size => visit('choices ' + size, size, { before: KNOWN }, async v => {
+    const { page, button, speak, orders, says } = v;
+    const slip = page.locator('[data-panel="genie"]');
+    await enter(v);
+    // Three buttons on the page, and three choices in the ear.
+    await speak('Order me some dinner.');
+    await button('Something mild').first().waitFor();
+    await button('Stop').waitFor();
+    await says(/^It's dinner time\. Something spicy, something mild, or something North Indian\?$/);
+    await rest(700);
+    await page.screenshot({ path: `${pictures}/${size}-9-choices.png` });
+    await speak('Something spicy.');
+    await page.waitForFunction(() => document.querySelectorAll('.tw-nm:not(.off)').length === 6);
+    // A dish over the price, with both choices.
+    await speak('Paneer butter masala under four hundred.', 'Paneer butter masala under 400.');
+    await page.getByRole('heading', { name: /paneer butter masala/i }).waitFor();
+    await button('Stop').waitFor();
+    await speak('Add the first one.');
+    await slip.locator('.tw-mic').waitFor();
+    await rest(1000);
+    await speak('Make it two.', 'Make it 2.');
+    await slip.getByText('Shall I add it anyway?').waitFor();
+    await rest(1200);
+    await says(/^Paneer Butter Masala costs (\d+) rupees\. That would make \d+ rupees, which is \d+ rupees over your limit, so I haven't changed your order\. Shall I add it anyway, or show cheaper ones\?$/);
+    await page.screenshot({ path: `${pictures}/${size}-10-over.png` });
+    await speak('Add anyway.');
+    await button(/^Place order, ₹456/).waitFor();
+    await rest(2200);
+    await says(/Shall I order it\?$/);
+    await speak('Yes.');
+    await page.locator('.tw-sheet.now').getByText('Order placed').waitFor();
+    assert.equal(await orders(), 1);
+    // The usual, from the opening.
+    await page.locator('.tw-logo').click();
+    await page.locator('#tw-q1').waitFor();
+    await rest(900);
+    await speak('My usual.');
+    await slip.locator('.tw-mic').waitFor();
+    await says(/^Your usual is 2 Paneer Butter Masala from .+\. .*Your order is \d+ rupees and takes about \d+ minutes\. Shall I order it\?$/);
+    await rest(700);
+    await page.screenshot({ path: `${pictures}/${size}-11-usual.png` });
+    assert.equal(await orders(), 1);
+  })),
   visit('silence', 'laptop', { wav: silence, before: KNOWN }, async v => {
     await enter(v);
     await v.mic.click();

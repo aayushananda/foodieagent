@@ -1,8 +1,9 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { parseEnv } from 'node:util';
 import { limitsFor, models, reserve } from '../genie/allowance.ts';
+import { inOurLetters } from '../genie/hindi.ts';
 import { estimateTokens } from '../genie/provider.ts';
-import { devanagari, sameButLetters } from './letters.ts';
+import { sameButLetters } from './letters.ts';
 
 // The two companies that turn speech into text and text into speech. Everything about who is asked, and when, is in this file.
 
@@ -15,10 +16,7 @@ const [patience, pause] = [4000, 600_000];
 const speaker = 'shubh_enhi_companion';
 /** Whisper goes on in the letters and the spelling of this text. */
 const example = 'Kuch meetha dikhao, 200 ke andar. Haan, order kar do. Vada pav, dabeli, pav bhaji, gulab jamun.';
-const rewrite = {
-  hindi: 'Write every Hindi word of this text in Hindi letters. English words, names, numbers and marks stay exactly as they are.',
-  english: 'Write every Hindi word of this text in English letters, the way people type Hinglish, and every English word in its English spelling. Numbers stay as they are.',
-};
+const rewrite = 'Write every Hindi word of this text in Hindi letters. English words, names, numbers and marks stay exactly as they are. Answer with the text only.';
 
 export type Services = ReturnType<typeof services>;
 type Outside = { send?: typeof fetch; now?: () => number; wait?: number; book?: typeof reserve };
@@ -61,13 +59,13 @@ export function services(env: NodeJS.ProcessEnv, { send = fetch, now = Date.now,
     return all;
   };
 
-  /** Genie's model changes the letters and nothing else. Null when it can't, or when a number or a name has changed. */
-  async function letters(text: string, to: keyof typeof rewrite): Promise<string | null> {
+  /** Hindi words in Hindi letters, by Genie's model. Null when it can't, or when a number, a name or a "not" has changed. */
+  async function letters(text: string): Promise<string | null> {
     const limits = env.GENIE_MODE === 'rules' ? undefined : limitsFor('groq', env);
     if (!limits || !env.GROQ_API_KEY) return null;
     const body = {
       model: models.groq, temperature: 0, reasoning_effort: 'low', max_completion_tokens: 1000,
-      messages: [{ role: 'system', content: rewrite[to] + ' Answer with the text only.' }, { role: 'user', content: text }],
+      messages: [{ role: 'system', content: rewrite }, { role: 'user', content: text }],
     };
     try {
       // It counts towards the same limits as Genie's own questions.
@@ -75,7 +73,7 @@ export function services(env: NodeJS.ProcessEnv, { send = fetch, now = Date.now,
       const { status, data } = await groq('chat/completions', body);
       record(status, { input: data?.usage?.prompt_tokens, output: data?.usage?.completion_tokens });
       const written = String(data?.choices?.[0]?.message?.content ?? '').trim();
-      return sameButLetters(text, written, to) ? written : null;
+      return sameButLetters(text, written) ? written : null;
     } catch {
       return null;
     }
@@ -96,8 +94,7 @@ export function services(env: NodeJS.ProcessEnv, { send = fetch, now = Date.now,
       if (!data) throw new Away();
       // When it's quiet, Whisper invents words such as "Thank you". It also says how sure it is that nobody spoke.
       const parts = (data.segments ?? []) as { text: string; no_speech_prob: number }[];
-      const text = parts.filter(part => part.no_speech_prob < 0.5).map(part => part.text).join('').trim();
-      return devanagari.test(text) ? await letters(text, 'english') ?? text : text;
+      return inOurLetters(parts.filter(part => part.no_speech_prob < 0.5).map(part => part.text).join('')).trim();
     },
     /** The sound of a sentence as mp3, or null when the browser has to read it. */
     async say(text: string, hindi: boolean): Promise<Buffer | null> {

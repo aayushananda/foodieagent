@@ -8,7 +8,7 @@ People can speak to Genie in English, Hindi or Hinglish, and Genie answers aloud
 2. **Sarvam writes it down.** Our server passes the recording to Sarvam, whose models are made for Indian languages. It sends the names of dishes along, so that "dabeli" is spelled right. Code turns "do sau" into 200, and leaves the "do" in "add kar do" alone.
 3. **The page presses Ask.** The words appear in the question box and are sent a second later. Whoever touches the box first can change them, and then nothing is sent until they press Ask.
 4. **Genie answers as always.** It can't tell whether a message was typed or spoken.
-5. **The answer is read aloud.** A listener can't see the dishes, so it also says how many fit, and the first three with their prices. These come from the app's data, never from a model.
+5. **The answer is read aloud.** A listener can't see the dishes, so it also says how many fit, and the first three with their prices. These come from the app's data, never from a model. A question with buttons is read with all its choices, and saying one is the same as pressing it.
 
 Sarvam's voice needs Hindi words in Hindi letters, and Genie writes them in English letters. A table of about 400 words covers nearly everything Genie says. For the rest, Genie's model changes the letters, and code checks that every number, name and "nahi" is still there.
 

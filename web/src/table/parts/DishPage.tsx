@@ -1,7 +1,7 @@
 import type { Dish, TwiggyApp } from '../types.ts';
 import { TABLE } from '../data/pictures.ts';
 import type { Layout } from '../lib/layout.ts';
-import { BLANK, fixLabel, together, verdict, whyNot } from '../lib/limits.ts';
+import { BLANK, fixLabel, forOne, roomAfter, together, verdict, whyNot } from '../lib/limits.ts';
 import { list, minutes, px, rupees } from '../lib/words.ts';
 import { DietMark } from './Dabba.tsx';
 
@@ -48,13 +48,11 @@ export function DishPage({ className, app, at, qty, onQty, onLimits, onNext, onG
   if (!d) return <section className={className} aria-label="Dish" />;
   const { dish: t, phone } = at;
   // They chose this one themselves, so it doesn't have to be spicy or sweet any more. Every other limit still counts.
-  const l = { ...together(app.mine, app.limits), taste: null };
+  const l = { ...together(app.mine, app.limits), ...app.next, portions: 1, taste: null, spice: undefined };
   const no = whyNot(d, l);
   const { title, portion } = splitName(d.name);
-  const spare = [
-    l.price != null && l.price > d.price && rupees(l.price - d.price),
-    l.minutes != null && l.minutes > d.minutes && minutes(l.minutes - d.minutes),
-  ].filter((s): s is string => !!s);
+  const [room, soon] = [roomAfter(d, l), forOne(l).minutes];
+  const spare = [room > 0 && rupees(room), soon != null && soon > d.minutes && minutes(soon - d.minutes)].filter((s): s is string => !!s);
   const any = l.price != null || l.minutes != null || l.diet !== 'any' || l.avoid.length > 0;
   const fits = `Fits${phone && spare.length ? '' : ' all your limits'}${spare.length ? `, with ${list(spare)} to spare` : ''}.`;
   const label = labelOf(d);

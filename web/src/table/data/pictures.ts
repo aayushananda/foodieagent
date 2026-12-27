@@ -9,6 +9,7 @@ export type Picture =
   | 'burger'
   | 'curry'
   | 'custard'
+  | 'dabeli'
   | 'dal'
   | 'dosa'
   | 'drink'
@@ -26,7 +27,8 @@ export type Picture =
   | 'roll'
   | 'salad'
   | 'samosa'
-  | 'tikka';
+  | 'tikka'
+  | 'vadapav';
 
 /** Colour of the table on the dish page. */
 export const TABLE: Record<Picture, string> = {
@@ -36,6 +38,7 @@ export const TABLE: Record<Picture, string> = {
   burger: '#7cc7ff',
   curry: '#7cc7ff',
   custard: '#6fe0cb',
+  dabeli: '#ffc02e',
   dal: '#a5bcfe',
   dosa: '#7cc7ff',
   drink: '#fea547',
@@ -54,6 +57,7 @@ export const TABLE: Record<Picture, string> = {
   salad: '#ffc02e',
   samosa: '#a5bcfe',
   tikka: '#6fe0cb',
+  vadapav: '#6fe0cb',
 };
 
 /**
@@ -66,7 +70,9 @@ const RULES: [Picture, RegExp][] = [
   ['icecream', /\b(ice ?creams?|kulfi|falooda|sundae|gelato|sorbet)\b/i],
   ['curry', /\b(pav bhaji|misal|usal)\b/i],
   ['dal', /\bkadhi\b/i],
-  ['burger', /\b(burgers?|sandwich(es)?|vada pav|dabeli|sliders?|hot ?dogs?|subs?|fries)\b/i],
+  ['vadapav', /\b[vw]ada ?pavs?\b/i],
+  ['dabeli', /\bdabelis?\b/i],
+  ['burger', /\b(burgers?|sandwich(es)?|sliders?|hot ?dogs?|subs?|fries)\b/i],
   ['biryani', /\b(biryanis?|biriyani|pulao|pulav|pilaf|tehri)\b/i],
   ['noodles', /\b(noodles?|chow ?mein|hakka|pasta|spaghetti|penne|macaroni|maggi|ramen|thukpa|chopsuey|lasagn[ae])\b/i],
   ['momo', /\b(momos?|dumplings?|dim ?sums?|wontons?|gyoza|modak)\b/i],

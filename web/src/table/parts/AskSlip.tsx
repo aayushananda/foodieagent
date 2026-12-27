@@ -13,8 +13,7 @@ export interface Idea {
 }
 
 /** Only print a question here if Genie answers it well. A box that leads to a wrong answer is worse than no box. */
-export function ideasFor(d: Dish | null): Idea[] {
-  if (!d) return [];
+export function ideasFor(d: Dish): Idea[] {
   const first = d.taste.includes('sweet') ? 'Any egg in it?' : 'Is it spicy?';
   return [
     { tick: first, ask: first },
@@ -45,6 +44,8 @@ interface Props {
   /** What Genie says before anything is asked. */
   hello: string;
   ideas: Idea[];
+  /** How the order on this page is going. Every live update adds a line by itself. */
+  news: string[];
   /** The newest question about this subject and its answer. Never one about another dish. */
   turn: Turn | null;
   busy: string | null;
@@ -64,7 +65,7 @@ interface Props {
  * Tick a box and the pencil writes the question on the line, or write your own. The answer is printed underneath,
  * and the food stays in sight.
  */
-export function AskSlip({ at, subject, about, hello, ideas, turn: last, busy, asks, offers, height, onHeight, onAsk, onClose }: Props) {
+export function AskSlip({ at, subject, about, hello, ideas, news, turn: last, busy, asks, offers, height, onHeight, onAsk, onClose }: Props) {
   const flow = useRef<HTMLFormElement>(null);
   const line = useRef<HTMLTextAreaElement>(null);
   const [of, setOf] = useState(subject);
@@ -175,6 +176,13 @@ export function AskSlip({ at, subject, about, hello, ideas, turn: last, busy, as
               </p>
             ) : (
               <p className="tw-soon">{hello}</p>
+            )}
+            {news[0] && (
+              <ul className="tw-chk">
+                {news.map((n) => (
+                  <li key={n}>{n}</li>
+                ))}
+              </ul>
             )}
           </div>
           {!busy && turn && asks.length + offers.length > 0 && (

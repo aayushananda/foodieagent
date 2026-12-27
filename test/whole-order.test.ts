@@ -122,8 +122,8 @@ test('two orders move by themselves, and a reload in the middle loses nothing', 
   assert.deepEqual([back.scene, back.me!.name.slice(0, 4), back.city], ['opening', 'Asha', 'blr']);
   assert.deepEqual(back.orders.map(o => o.stage), [0, 1]);
   assert.deepEqual([back.bill.number, back.bill.total, back.bill.lines.map(l => l.dish.id)], [bill.number, six[2]!.price, [six[2]!.id]]);
-  // What they typed is only known to the page that sent it, so only Genie's words come back.
-  assert.deepEqual([back.turns[0]!.you, back.turns[0]!.genie.length > 0, turns[0]!.you], ['', true, 'something sweet under 300']);
+  // Those orders are placed, so nothing that was said about them comes back.
+  assert.deepEqual([back.turns, turns[0]!.you], [[], 'something sweet under 300']);
   again.openOrder(back.orders[1]!.id);
   page.clock.now += 2 * 3_600_000;
   const home = await again.until(now => now.orders.length === 1 && now.orders[0]!.stage === 4, 'the door');

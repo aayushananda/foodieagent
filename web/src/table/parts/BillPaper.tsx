@@ -1,6 +1,7 @@
 import type { CSSProperties } from 'react';
 import type { Bill, Limits, Line } from '../types.ts';
 import { img } from '../lib/images.ts';
+import { asSaid } from '../../../../src/why.ts';
 import { BILL, billHeight, ownLine, type Paper } from '../lib/layout.ts';
 import { mustGo } from '../lib/limits.ts';
 import { billDate, paise, px, rupees } from '../lib/words.ts';
@@ -32,6 +33,8 @@ export function BillPaper({ at, city, name, date, bill, open, limits, cap, onQty
   const n = Math.max(1, lines.length);
   const row = n > 3 ? BILL.row : 36;
   const over = open && /open|checking|refused/.test(state) && limits.price != null && total > limits.price;
+  // Under 300 is kept as 299, and people count from the number they have said.
+  const more = total - asSaid(limits.price ?? 0).price;
   const listed = [...new Set(lines.flatMap((l) => l.dish.allergens))];
   const two = ownLine(listed, limits.price != null);
   const height = billHeight(lines.length, two);
@@ -192,7 +195,7 @@ export function BillPaper({ at, city, name, date, bill, open, limits, cap, onQty
               <button type="button" className="tw-go" onClick={() => onRaise(tidy)}>
                 Raise my {capped ? 'cap' : 'budget'} to {rupees(tidy)}
               </button>
-              <p role="status">That's Rs. {rupees(Math.ceil(total - (limits.price ?? 0))).slice(1)} over. Or take something off.</p>
+              <p role="status">{more ? `That's Rs. ${rupees(Math.ceil(more)).slice(1)} over.` : 'You want to pay less.'} Or take something off.</p>
             </>
           ) : state === 'stale' || state === 'refused' ? (
             <>

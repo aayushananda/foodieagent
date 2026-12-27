@@ -114,7 +114,7 @@ function wordAfterIs(word: string, many: boolean, hi: boolean): string {
   switch (m.is) {
     case 'allergen': return hi ? word + ' wali dish' : `with ${word} on the label`;
     case 'mark': return m.mark === 'nonveg' || m.mark === 'meat' ? (hi ? 'non-veg' : 'made with meat' + (m.mark === 'meat' ? '' : ' or fish')) : m.mark === 'jain' ? 'Jain' : m.mark === 'veg' ? 'vegetarian' : m.mark;
-    case 'size': { const size = m.size.toLowerCase() + ' portion'; return hi ? size : many ? size + 's' : 'a ' + size; }
+    case 'size': { const size = m.size + ' portion'; return hi ? size : many ? size + 's' : 'a ' + size; }
     case 'cuisine': {
       const [food] = m.cuisines as [string];
       if (food === 'Desserts') return 'sweet';

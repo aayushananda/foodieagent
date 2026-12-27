@@ -128,7 +128,7 @@ test('only what is in front of them can change, and prices, labels and hours are
   assert.equal(blocked.cart.total, 0);
 });
 
-test('the number they say beats the number a model says, and a new wish starts without the old number', async t => {
+test('the number they say beats the number a model says, and it stays for a new wish as well', async t => {
   const { say } = await setup(t);
   const strict = await say('Find meals below 260', find({ limits: ['price<=800'] }));
   assert.equal(strict.cap, 259.99);
@@ -138,9 +138,9 @@ test('the number they say beats the number a model says, and a new wish starts w
   assert.deepEqual([narrow.cap, narrow.etaLimit], [259.99, 25]);
   const wider = await say('Up to 350 is alright, same time', find({ limits: ['price<350', 'minutes<=25'] }));
   assert.deepEqual([wider.cap, wider.etaLimit, wider.choices.length], [350, 25, 2]);
-  // Nobody has said 250 or 90, so neither of them counts.
+  // Nobody has said 250 or 90, so neither of them counts. What they have said still does.
   const fresh = await say('Suggest a supper for tonight', find({ limits: ['price<=250', 'minutes<=90'] }));
-  assert.deepEqual([fresh.cap, fresh.etaLimit, fresh.choices.length], [500, undefined, 2]);
+  assert.deepEqual([fresh.cap, fresh.etaLimit, fresh.choices.length], [350, 25, 2]);
   assert.equal(fresh.cart.total, 0);
 });
 
@@ -204,7 +204,10 @@ test('a count that nobody said is dropped, and one that they said counts', async
   const { say } = await setup(t);
   const meal = await say('Find lunch under 275 within 25 minutes', find({ count: 3, limits: ['price<275', 'minutes<=25'] }));
   assert.deepEqual(meal.choices.map(c => [c.total, c.quantity]), [[240, 1], [270, 1]]);
-  const two = await say('I need two portions of palak for us', find({ count: 2, with: ['palak'] }));
+  // Two of them cost more than 275, and that is what they want to pay for all of it.
+  const none = await say('I need two portions of palak for us', find({ count: 2, with: ['palak'] }));
+  assert.deepEqual([none.choices, none.message], [[], '2 portions of the only palak that\'s open now cost ₹480, and you want to pay less than ₹275.']);
+  const two = await say('Okay, two portions of palak, any price', find({ count: 2, with: ['palak'], limits: ['any price'] }));
   assert.deepEqual(two.choices.map(c => [c.name, c.quantity, c.total]), [['Palak Bowl', 2, 480]]);
   assert.equal(two.cart.total, 0);
 });

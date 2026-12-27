@@ -207,11 +207,11 @@ test('the table has one taste at a time, so a new one replaces the old one', asy
     (await app.ask(text, { limits: last.limits, topic: last.topic })).answer;
   const hot = (await app.ask('something spicy under 300 without peanut', { fresh: true })).answer;
   const sweet = await then('something sweet', hot);
-  // A price that was said for the last wish is over with it. What they avoid stays.
-  assert.deepEqual([sweet.limits, sweet.topic], [{ ...nothing, taste: 'sweet', avoid: ['peanut'] }, {}]);
+  // What they want to pay is for the whole order, and what they avoid is for good.
+  assert.deepEqual([sweet.limits, sweet.topic], [{ ...nothing, price: 299, taste: 'sweet', avoid: ['peanut'] }, {}]);
   assert.ok(six(sweet.table!).every(d => d.cuisine === 'Desserts' && !d.allergens.includes('peanut')), sweet.says);
   const again = await then('something spicy', sweet);
-  assert.deepEqual([again.limits, again.topic], [{ ...hot.limits, price: null }, {}]);
+  assert.deepEqual([again.limits, again.topic], [hot.limits, {}]);
   assert.ok(six(again.table!).every(d => d.spice >= 3 && d.cuisine !== 'Desserts'), again.says);
   // A price that they set by hand on the bar stays for the next wish.
   const byHand = (await app.ask('something spicy', { limits: { ...sweet.limits, price: 250 }, topic: sweet.topic })).answer;
@@ -219,7 +219,9 @@ test('the table has one taste at a time, so a new one replaces the old one', asy
   // Asked for in one breath, it stays both.
   const both = await then('something sweet and spicy', hot);
   assert.match(both.says, /both sweet and spicy/);
-  assert.deepEqual([both.table!.dishes, both.topic], [[], { cuisine: 'Desserts' }]);
+  // Nobody makes that, so the closest are sweets with their lids closed.
+  assert.ok(both.table!.dishes.length > 0 && both.table!.dishes.every(d => d.cuisine === 'Desserts' && d.spice < 3), both.says);
+  assert.deepEqual([both.limits.taste, both.topic], ['spicy', { cuisine: 'Desserts' }]);
 });
 
 test('an allergy the labels cannot answer blocks every way to order', async t => {

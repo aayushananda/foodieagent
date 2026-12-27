@@ -187,6 +187,8 @@ test('the same words lead to the same answer, whichever of two calls the model s
     ['paneer', find({ with: ['paneer'], new: true })],
     ['bada wala dikhao', look({ at: ['S2'] }), undefined, ({ names }) => assert.ok(names.slice(0, 3).every(name => /Paneer.*\(Large\)/.test(name)))],
     ['large or special, dosnt matter', find({ new: true }), undefined, ({ names }) => assert.ok(names.slice(0, 6).every(name => /\((?:Large|Special)\)/.test(name)))],
+    // What they said about the spice stays until they take it back.
+    ['any spice is fine', null],
     ['north indian', null],
     ['is the 1st one chinees', look({ at: ['S1'], about: ['cuisine'] }), "No, Butter Chicken isn't Chinese food. It is North Indian food."],
     ['1st or 2nd, whch is closer', look({ at: ['S1', 'S2'], unknown: 'which is closer' }), /2\.6 km/],

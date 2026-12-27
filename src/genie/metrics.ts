@@ -23,6 +23,12 @@ const testing = process.execArgv.includes('--test') || !!process.env.NODE_TEST_C
 export const turnLog = testing ? '.local/genie-tests.jsonl' : '.local/genie-turns.jsonl';
 const elapsed = (start: number) => Math.round((performance.now() - start) * 100) / 100;
 
+/** One line for the log when Genie runs into something that nobody has thought of: what it was and where. Never what the customer said, or who they are. */
+export function fault(error: unknown) {
+  if (testing) return;
+  const { name = 'Error', code, stack = '' } = error as { name?: string; code?: string; stack?: string };
+  console.error('Genie could not use an answer:', code ?? name, /src\/[\w./-]+:\d+/.exec(stack)?.[0] ?? '');
+}
 export function note(fields: Partial<Pick<TurnRow,'kind'|'result'|'fallback'>>) {
   const current = turn.getStore();
   if (current) Object.assign(current.row, fields);

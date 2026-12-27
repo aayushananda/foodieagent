@@ -17,9 +17,13 @@ export interface Case {
   /** Nobody filled in its label, so nobody can tell. */
   unlisted?: boolean;
   breaks: Kind[];
+  /** What the order would come to with it, when that is more than they want to pay for all of it. */
+  whole?: number;
 }
 /** The limits, for the words. */
 export interface Within {
+  /** What the whole order may cost. */
+  all?: { price: number; under?: boolean };
   price: number | null;
   /** The price has to be under this one, and not the same. */
   under?: boolean;
@@ -74,9 +78,10 @@ const hard = (all: Kind[]) => Number(all.includes('avoid') || all.includes('diet
  * The nearest dish first. One that breaks a single limit comes before one that breaks two. A higher price or a longer wait
  * comes before an allergy or a diet, because those are the last things anyone should give up.
  */
-export const nearer = (w: Pick<Within, 'price' | 'minutes'>) => (a: Case, b: Case) =>
-  a.breaks.length - b.breaks.length || hard(a.breaks) - hard(b.breaks) ||
-  step(a.price, w.price) + step(a.minutes, w.minutes) - step(b.price, w.price) - step(b.minutes, w.minutes);
+export const nearer = (w: Pick<Within, 'price' | 'minutes' | 'all'>) => {
+  const far = (c: Case) => (c.whole ? step(c.whole, w.all!.price) : step(c.price, w.price)) + step(c.minutes, w.minutes);
+  return (a: Case, b: Case) => a.breaks.length - b.breaks.length || hard(a.breaks) - hard(b.breaks) || far(a) - far(b);
+};
 
 /** The fewest allergens that explain every one of these dishes. One without a label explains nothing. */
 function explaining(all: Case[]) {
@@ -105,6 +110,7 @@ export function why(cases: Case[], w: Within, wish: Wish, where: Where, hi = fal
   const labels = explaining(kept).sort((a, b) => w.avoid.indexOf(a) - w.avoid.indexOf(b));
   const blank = kept.some(c => c.unlisted);
   const value = first[kind === 'minutes' ? 'minutes' : 'price'];
+  if (first.whole) return { because, says: closest(first, w, wish, hi), change: { kind: 'price', to: tidy('price', first.whole) }, labels: [] };
   /** Whether the sentence is true for all dishes that keep to these other limits. */
   const holds = (others: Kind[]) => cases.filter(c => !c.breaks.some(k => others.includes(k))).every(c =>
     kind === 'avoid' ? c.unlisted || c.has.some(label => labels.includes(label)) : kind === 'diet' ? c.breaks.includes('diet') : c[kind] >= value);
@@ -170,8 +176,9 @@ function hinglish({ kind, value, labels, blank, rest, w, wish, where }: Told) {
 }
 
 /** Everything that is wrong with one dish, such as "has dairy and costs ₹40 more than your limit". */
-export function against(c: Case, w: Pick<Within, 'price' | 'under' | 'minutes' | 'diet'>, hi = false): string {
-  const over = c.price - asSaid(w.price ?? 0, w.under).price;
+export function against(c: Case, w: Pick<Within, 'price' | 'under' | 'minutes' | 'diet' | 'all'>, hi = false): string {
+  const cost = c.whole ?? c.price;
+  const over = cost - (c.whole ? asSaid(w.all!.price, w.all!.under) : asSaid(w.price ?? 0, w.under)).price;
   const all = (['avoid', 'diet', 'price', 'minutes'] as const).filter(kind => c.breaks.includes(kind)).map(kind => {
     switch (kind) {
       case 'avoid':
@@ -181,8 +188,8 @@ export function against(c: Case, w: Pick<Within, 'price' | 'under' | 'minutes' |
         if (w.diet === 'eggetarian') return hi ? 'ismein meat ya fish hai' : 'has meat or fish';
         return hi ? `yeh ${w.diet === 'jain' ? 'Jain' : 'vegetarian'} nahi hai` : `isn't ${w.diet === 'jain' ? 'marked Jain' : 'vegetarian'}`;
       case 'price':
-        if (!over) return hi ? 'yeh poore ' + money(c.price) + ' ka hai' : 'costs exactly ' + money(c.price);
-        return hi ? `yeh aapki limit se ${money(over)} zyada hai` : `costs ${money(over)} more than your limit`;
+        if (!over) return hi ? (c.whole ? 'usse order poore ' : 'yeh poore ') + money(cost) + ' ka hai' : (c.whole ? 'brings your order to exactly ' : 'costs exactly ') + money(cost);
+        return hi ? `${c.whole ? 'usse order' : 'yeh'} aapki limit se ${money(over)} zyada hai` : c.whole ? `brings your order ${money(over)} over your limit` : `costs ${money(over)} more than your limit`;
       case 'minutes': {
         const late = c.minutes - w.minutes!;
         return hi ? `ise ${late} minute zyada lagenge` : `takes ${late} minute${late === 1 ? '' : 's'} longer than your limit`;

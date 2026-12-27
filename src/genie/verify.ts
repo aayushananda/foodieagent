@@ -2,9 +2,10 @@ import { allergen } from '../catalog.ts';
 import { isFood } from '../close.ts';
 import type { SearchInput } from '../contract.ts';
 import { goesBy, plainWords } from '../names.ts';
+import { eachDish, phrased } from '../phrases.ts';
 import { listedAllergens } from '../policy.ts';
 import type { Principal } from '../profile.ts';
-import { noMeat, UNLISTED, wanted } from '../wants.ts';
+import { noMeat, settled, UNLISTED, wanted } from '../wants.ts';
 import { cap } from './intent.ts';
 import type { Match } from './store.ts';
 
@@ -14,7 +15,8 @@ import type { Match } from './store.ts';
 
 /** Dishes that don't belong on the table: something else than they asked for, or beyond one of their limits. */
 export function misfits(matches: Match[], search: SearchInput, user: Principal): Match[] {
-  const fits = wanted(search);
+  // Nobody makes one dish that is a dabeli and a pav bhaji. The search brings either of them for that, and so it has to be read the same way here.
+  const fits = wanted(settled(eachDish(phrased(search))));
   const most = cap((user.budget_paise ?? Infinity) / 100, search);
   const avoid = new Set<string>([...user.allergens, ...search.exclude_allergens ?? []]);
   const diet = user.diet === 'jain' || search.jain_only ? 'jain' : user.diet === 'veg' || search.veg_only ? 'veg' : noMeat(search) ? 'eggetarian' : user.diet;

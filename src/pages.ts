@@ -28,7 +28,7 @@ export function pages(dir = 'dist'): RequestHandler[] {
     if (original !== path) res.type(extname(original));
     res.set({
       'Cache-Control': permanent.test(original) ? 'public, max-age=31536000, immutable' : 'no-cache',
-      'Content-Security-Policy': "default-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'; object-src 'none'; style-src 'self' 'unsafe-inline'",
+      'Content-Security-Policy': "default-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'; object-src 'none'; style-src 'self' 'unsafe-inline'; media-src 'self' blob:",
       'Referrer-Policy': 'no-referrer',
       'X-Content-Type-Options': 'nosniff',
     });

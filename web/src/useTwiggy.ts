@@ -18,7 +18,11 @@ const FIELDS: Record<'in' | 'up', Field[]> = {
 /** The real server behind the table. It joins the state and the actions, and gives the screens the one object they read. */
 export function useTwiggy(): TwiggyApp {
   const [twiggy] = useState(createTwiggy);
-  useEffect(() => twiggy.start(), [twiggy]);
+  useEffect(() => {
+    // Voice comes after the page, so nobody waits for it.
+    setTimeout(() => import('./table/voice/voice.ts').then((it) => it.voice(twiggy)), 3000);
+    return twiggy.start();
+  }, [twiggy]);
   const s = useSyncExternalStore(twiggy.subscribe, twiggy.read);
   const { act, more, restart, submit, switchMode, dismiss, ...does } = twiggy.does;
 

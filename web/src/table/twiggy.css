@@ -1966,6 +1966,52 @@
   opacity: 1;
 }
 
+/* ---------- speaking to Genie ---------- */
+
+.tw .tw-mic {
+  position: relative;
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 52px;
+  height: 52px;
+  border: 2.5px solid var(--leaf);
+  border-radius: 50%;
+  color: var(--leaf);
+  animation: tw-mic 0.35s both;
+  transition:
+    background-color 0.16s,
+    color 0.16s;
+}
+@keyframes tw-mic {
+  from {
+    opacity: 0;
+  }
+}
+.tw-mic svg {
+  width: 27px;
+}
+.tw .tw-mic.on {
+  background: var(--leaf);
+  color: #fff;
+}
+.tw .tw-mic[aria-disabled='true'] {
+  opacity: 0.4;
+}
+/* a thin ring that grows with their voice */
+.tw-mic.on::after {
+  content: '';
+  position: absolute;
+  inset: calc(-5px - var(--loud, 0) * 11px);
+  border: 2px solid var(--leaf);
+  border-radius: 50%;
+  pointer-events: none;
+}
+/* so that the example still fits in the box */
+:is(.tw-ask, .tw-bar):has(.tw-mic) {
+  gap: 10px;
+}
+
 /* ---------- a paper note for errors and slow starts ---------- */
 
 .tw-note {
@@ -2235,6 +2281,9 @@
 
 /* the same information, with nothing moving */
 @media (prefers-reduced-motion: reduce) {
+  .tw-mic.on::after {
+    display: none;
+  }
   .tw *,
   .tw *::before,
   .tw *::after {

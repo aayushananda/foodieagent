@@ -22,7 +22,8 @@
     "demo": "node scripts/demo.ts",
     "chat": "node scripts/chat.ts",
     "browser": "node scripts/browser.ts",
-    "speed": "node scripts/speed.ts"
+    "speed": "node scripts/speed.ts",
+    "voice": "npm run db:start && npm run build && node scripts/try-voice.ts"
   },
   "dependencies": {
     "@modelcontextprotocol/client": "2.6.0",

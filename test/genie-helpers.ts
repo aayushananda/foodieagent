@@ -6,11 +6,12 @@ import { createApp } from '../src/app.ts';
 import { localPool } from '../src/db.ts';
 import type { Hooks } from '../src/genie/client.ts';
 import type { Provider } from '../src/genie/provider.ts';
+import type { Services } from '../src/voice/services.ts';
 import { testProvider } from '../scripts/test-provider.ts';
 import { WebClient } from '../scripts/web-client.ts';
 import { authenticate } from '../src/identity.ts';
 
-export async function harness(opts: { provider?: Provider; hooks?: Hooks; synthetic?: boolean; copy?: boolean; budget?: number; instant?: Date; clock?: () => Date } = {}) {
+export async function harness(opts: { provider?: Provider; hooks?: Hooks; synthetic?: boolean; copy?: boolean; budget?: number; instant?: Date; clock?: () => Date; voice?: Services } = {}) {
   const db = localPool('twiggy_test');
   const schema = 'case_' + randomUUID().replaceAll('-', '');
   if (opts.synthetic || opts.copy) {
@@ -47,7 +48,7 @@ export async function harness(opts: { provider?: Provider; hooks?: Hooks; synthe
   // Whatever Genie says has to come from a tool. A sentence that doesn't is a fault, even when the check has caught it.
   const doubts: string[] = [];
   const hooks: Hooks = { onDoubt: (says, wrong) => doubts.push(`${says} (${wrong.join(', ')})`), ...opts.hooks };
-  const { app, close } = createApp(db, async () => opts.clock?.() ?? instant, opts.provider ?? testProvider, hooks);
+  const { app, close } = createApp(db, async () => opts.clock?.() ?? instant, opts.provider ?? testProvider, hooks, opts.voice);
   const server = app.listen(0, '127.0.0.1');
   await once(server, 'listening');
   const address = server.address();

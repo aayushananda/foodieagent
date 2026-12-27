@@ -16,6 +16,8 @@ import { disabled, type Provider } from './genie/provider.ts';
 import { chatRoutes } from './genie/routes.ts';
 import type { Hooks } from './genie/client.ts';
 import { tableRoutes } from './table/routes.ts';
+import { voiceRoutes } from './voice/routes.ts';
+import { services, type Services } from './voice/services.ts';
 
 function renderSite(value: string | undefined) {
   if (value === undefined) return;
@@ -27,7 +29,7 @@ function renderSite(value: string | undefined) {
   return site;
 }
 
-export function createApp(db: Pool, clock?: Clock, provider: Provider = disabled, hooks?: Hooks) {
+export function createApp(db: Pool, clock?: Clock, provider: Provider = disabled, hooks?: Hooks, voice: Services = services({})) {
   const site = renderSite(process.env.RENDER_EXTERNAL_URL);
   const app = express();
   const commerce = new Commerce(db, clock);
@@ -126,7 +128,7 @@ export function createApp(db: Pool, clock?: Clock, provider: Provider = disabled
     res.json(await updateProfile(db, res.locals.principal.id, updateRequest.parse(req.body)));
   });
   const stopTracking = chatRoutes(app, authorize, json, new Controller(new Conversations(db), provider, hooks));
-  const stopStreams = tableRoutes(app, authorize, visitor, json, commerce, provider, hooks);
+  const stopStreams = tableRoutes(app, authorize, visitor, json, commerce, provider, hooks, voiceRoutes(app, authorize, json, db, voice));
   app.all('/mcp', authorize, (req, res) => mcp.handle(req, res));
   for (const name of Object.keys(tools) as ToolName[]) {
     app.post('/api/' + name, authorize, json, async (req, res) => {

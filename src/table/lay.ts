@@ -77,7 +77,7 @@ export async function lay(db: PoolClient, clock: Clock, user: Principal, want: W
       dishes: [...front.map(dish => ({ ...kitchen, ...dish })), ...(want.beside ? inCourses(rest.sort((a, b) => b.dish_rating - a.dish_rating)) : rest)].map(plate),
       // What goes with a dish has its own order, and the page keeps it.
       fixed: want.beside ? others.length : 0, kitchen: { id: kitchen.restaurant_id, name: kitchen.restaurant_name },
-      topic, checked: dishes.length, more: false, closed: !kitchen.is_open, opens: opens?.toISOString() ?? null, why: null as Reason | null,
+      topic, checked: dishes.length, fit: 0, more: false, closed: !kitchen.is_open, opens: opens?.toISOString() ?? null, why: null as Reason | null,
     };
   }
   const rows = await cityDishes(db, user.city);
@@ -113,7 +113,8 @@ export async function lay(db: PoolClient, clock: Clock, user: Principal, want: W
   const nothing = nothingFits(rows, shopper, input, at, {}, { later: closed, hi });
   return {
     // `fixed` is how many dishes at the front already stand where they should.
-    dishes: chosen.map(plate), fixed: chosen.length, kitchen: null, topic, checked: rows.length, more,
+    // `fit` is how many dishes fit every limit, for whoever can't see the table.
+    dishes: chosen.map(plate), fixed: chosen.length, kitchen: null, topic, checked: rows.length, fit: fits.length, more,
     closed, opens: opens?.toISOString() ?? null,
     why: nothing && { says: nothing.says, change: nothing.why?.change ?? null, instead: nothing.instead && plate(nothing.instead) },
   };

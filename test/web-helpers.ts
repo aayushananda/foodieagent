@@ -110,7 +110,7 @@ export function pretend(t: TestContext, more: { person?: Partial<Person>; signed
   });
   const me = (): Me => ({ person: db.person, cart: tray(), orders: db.orders, talk: db.talk });
   const laid = (dishes: Plate[], more: Partial<Laid> = {}): Laid =>
-    ({ dishes, fixed: dishes.length, kitchen: null, topic: {}, checked: menu.length, more: false, closed: false, opens: null, why: null, ...more });
+    ({ dishes, fixed: dishes.length, kitchen: null, topic: {}, checked: menu.length, fit: dishes.length, more: false, closed: false, opens: null, why: null, ...more });
   const refuse = (code: string, more: object = {}) => ({ refused: { code, ...more } });
   function answer({ path, method, body }: Call): unknown {
     const to = method + ' ' + path.replace(/^\/api\/(table\/)?/, '');

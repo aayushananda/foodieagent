@@ -11,7 +11,7 @@ import { Conversations, type Result, type Session } from '../genie/store.ts';
 import { authenticate } from '../identity.ts';
 import { id, inr, type Principal } from '../profile.ts';
 import { stream } from '../stream.ts';
-import { question, Table } from './ask.ts';
+import { question, Table, type Answer } from './ask.ts';
 import { lay } from './lay.ts';
 import { searchArgs } from '../wants.ts';
 import { active, asked, limits, orders, standing, talk, topic, tray, type Limits } from './shapes.ts';
@@ -49,7 +49,7 @@ const wait = (ms: number, res: Response) => new Promise<void>(resolve => {
 
 /** What the buttons of the web app call. Each one goes through the same functions as the MCP tools, so every check still applies. */
 export function tableRoutes(app: Express, auth: RequestHandler, visitor: RequestHandler, json: RequestHandler,
-                            commerce: Commerce, provider: Provider, hooks?: Hooks) {
+                            commerce: Commerce, provider: Provider, hooks?: Hooks, answered?: (owner: string, answer: Answer) => void) {
   const { clock } = commerce;
   const pool: Pool = commerce.db;
   const read = <T>(work: (db: PoolClient) => Promise<T>) => transaction(pool, work);
@@ -189,7 +189,10 @@ export function tableRoutes(app: Express, auth: RequestHandler, visitor: Request
     const send = stream(res);
     try {
       const result = await table.ask(session(res), user(res), req.socket.localPort!, input, send, gone.signal);
-      if (result) send('answer', result);
+      if (result) {
+        answered?.(user(res).id, result);
+        send('answer', result);
+      }
     } catch (error) {
       send('problem', { code: error instanceof Problem ? error.code : 'SERVICE_UNAVAILABLE' });
     } finally {

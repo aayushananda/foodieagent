@@ -1,6 +1,7 @@
 import { readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { brotliCompressSync, constants, gzipSync } from 'node:zlib';
+import { promisify } from 'node:util';
+import { brotliCompress, constants, gzipSync } from 'node:zlib';
 import { defineConfig, type Plugin } from 'vite';
 
 /** Leaves a small copy of each script, style and page next to the original, so the server never spends time on it. */
@@ -12,8 +13,9 @@ const smaller: Plugin = {
       const path = join(dir!, name);
       const bytes = await readFile(path);
       // which settings pack a file best depends on the file, so the smallest of a few is kept
-      const packed = [0, 1, 2, 3].flatMap((postfix) => [18, 20].map((block) =>
-        brotliCompressSync(bytes, { params: { [constants.BROTLI_PARAM_NPOSTFIX]: postfix, [constants.BROTLI_PARAM_LGBLOCK]: block } })));
+      const packed = await Promise.all([18, 22].flatMap((window) => [0, 1].flatMap((postfix) => [4, 8].map((direct) => promisify(brotliCompress)(bytes, { params: {
+        [constants.BROTLI_PARAM_LGWIN]: window, [constants.BROTLI_PARAM_NPOSTFIX]: postfix, [constants.BROTLI_PARAM_NDIRECT]: direct << postfix, [constants.BROTLI_PARAM_LGBLOCK]: 20,
+      } })))));
       await writeFile(`${path}.br`, packed.reduce((best, one) => (one.length < best.length ? one : best)));
       await writeFile(`${path}.gz`, gzipSync(bytes, { level: 9 }));
     }
@@ -51,9 +53,21 @@ const words: Plugin = {
   },
 };
 
+/** Voice is a second script, which loads after the page. It needs nothing fetched before it, so the build's helper for that (1 KB) stays out. */
+const later: Plugin = {
+  name: 'twiggy-later',
+  apply: 'build',
+  enforce: 'pre',
+  load: (id) => (id === '\0vite/preload-helper.js' ? 'export const __vitePreload = (load) => load();' : null),
+};
+
 export default defineConfig({
   // Nothing is written into the page as data, because the server only allows files of its own.
-  // There is only one script, so the helper that loads others early would never do anything.
-  build: { outDir: '../dist', emptyOutDir: true, assetsInlineLimit: 0, modulePreload: { polyfill: false } },
-  plugins: [english, words, smaller],
+  // No script has to be there before another one, so the helper that loads some early would never do anything.
+  // To read a property never does anything either, so what only does that can go.
+  build: {
+    outDir: '../dist', emptyOutDir: true, assetsInlineLimit: 0, modulePreload: { polyfill: false },
+    rolldownOptions: { treeshake: { propertyReadSideEffects: false } },
+  },
+  plugins: [english, words, later, smaller],
 });

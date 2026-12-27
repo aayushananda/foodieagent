@@ -5,7 +5,7 @@ import { listedAllergens } from '../policy.ts';
 import type { Principal } from '../profile.ts';
 import { elsewhere, nobodySays, unsaid } from '../silent.ts';
 import { has as goesFor, inOrder, inside, isKitchen, meaningOf, noMeat, present, settled, UNLISTED, wanted, type Facts as Meal, type Field, type Range, type Sort } from '../wants.ts';
-import { join, short } from '../why.ts';
+import { ifKnown, join, short, takesAbout } from '../why.ts';
 import { heat as howSpicy, hour, kitchenName, superlative } from '../wording.ts';
 import type { Gateway } from './client.ts';
 import { binding } from './intent.ts';
@@ -184,12 +184,18 @@ export async function look(api: Gateway, asked: Inquiry, text: string, at: Askin
       for (const name of names) {
         const { catalog } = await api.call('search_restaurants', { query: name, limit: 1 }, { catalog: true, bound: binding(cart) });
         const same = (catalog?.labels ?? []).filter(label => kindOf(label.dish_name) === name);
-        if (same.length) rows.push(summary(name, same));
+        // Another kitchen has another price for it. Theirs stands on the order.
+        const paid = meant.flatMap(order => order.lines).filter(line => kindOf(line.name) === name).map(line => line.price);
+        if (same.length) rows.push({ ...summary(name, same), price: Math.min(...paid), most: Math.max(...paid) });
       }
       if (rows.length === names.length) {
         const [onOrder, onLabel] = [true, false].map(own => q.about.filter(topic => ['status', 'minutes', 'price', 'total', 'km', 'kitchen_rating'].includes(topic) === own)) as [About[], About[]];
+        // "Is my order vegetarian, and here within 30 minutes?" The dishes of this name in other kitchens can't tell. The order has its own time and its own total.
+        const missing = missingIn(q, rows, true);
+        if (missing.length) onOrder.push(...new Set(missing.map((field): About => (field === 'total_inr' ? 'total' : 'status'))));
+        const own = leaveOut(q, missing);
         // "Does my order have nuts, and when does it come?"
-        return { says: [answer({ ...q, about: onLabel }, rows, at).says, ...(onOrder.length ? [aboutOrders(meant, { ...q, about: onOrder }, [], text, hi)] : [])].join(' ') };
+        return { says: [...(own.test || own.sort || onLabel.length ? [answer({ ...own, about: onLabel }, rows, at).says] : []), ...(onOrder.length ? [aboutOrders(meant, { ...own, about: onOrder }, [], text, hi)] : [])].join(' ') };
       }
     }
     return { says: aboutOrders(all, q, spots('R', 99), text, hi) };
@@ -384,13 +390,34 @@ function pointsOf(test: SearchInput | null): { test: SearchInput; topic: About }
     ...(Object.entries(others) as [Field, NonNullable<typeof total_inr>][]).map(([field, range]) => ({ test: { ranges: { [field]: range } }, topic: nameOf(field) })),
   ];
 }
-/** Whether a dish passes a test. A label that is missing passes none. */
+/** Whether a dish passes a test. A label or a time that is missing passes none. */
 function passes(row: Row, test: SearchInput | null, count = 1): boolean {
   if (!test) return true;
   const { veg_only, jain_only, max_price_inr = Infinity, under_inr = Infinity, max_eta_minutes = Infinity, exclude_allergens = [], ...rest } = settled(test);
   const total_inr = row.price * count;
   return wanted(rest)({ ...row, restaurant_name: row.restaurant_name ?? '', total_inr }) && (!veg_only || row.veg_type === 'veg') && (!jain_only || row.jain_friendly) && (!noMeat(rest) || row.veg_type !== 'nonveg') &&
-    total_inr <= max_price_inr && total_inr < under_inr && (row.eta_minutes ?? 0) <= max_eta_minutes && !row.allergens.some(label => exclude_allergens.includes(label) || (exclude_allergens.length && label === UNLISTED));
+    total_inr <= max_price_inr && total_inr < under_inr && (row.eta_minutes ?? Infinity) <= max_eta_minutes && !row.allergens.some(label => exclude_allergens.includes(label) || (exclude_allergens.length && label === UNLISTED));
+}
+
+/**
+ * The numbers that a question goes by, and that nobody has for all of these dishes. One that is only known by its name comes from many kitchens,
+ * and each of them has another time, another distance and maybe another price.
+ */
+function missingIn({ test, sort, count = 1 }: Inquiry, dishes: Row[], ordered = false): Field[] {
+  const { max_price_inr, under_inr, max_eta_minutes, ranges = {} } = settled(test ?? {});
+  const costs = present({ max_price_inr, under_inr, ...(ranges.total_inr && { ranges: { total_inr: ranges.total_inr } }) }) as SearchInput;
+  const asked = [...Object.keys(ranges) as Field[], ...(max_eta_minutes === undefined ? [] : ['eta_minutes' as const]), ...(sort ? [sort.by] : [])].filter(field => !['total_inr', 'spice_level'].includes(field));
+  // "₹228 to ₹343" is neither under ₹250 nor over it. And what an order cost is its total, and not the price of a dish.
+  const either = ordered ? Object.keys(costs).length > 0 : dishes.some(d => passes(d, costs, count) !== passes({ ...d, price: d.most }, costs, count));
+  return [...new Set(asked)].filter(field => dishes.some(d => d[field] === undefined)).concat(either ? 'total_inr' : []);
+}
+/** The same question without these numbers. */
+function leaveOut(q: Inquiry, fields: Field[]): Inquiry {
+  if (!fields.length) return q;
+  const { max_price_inr, under_inr, max_eta_minutes, ranges = {}, ...rest } = q.test ?? {};
+  const left = Object.fromEntries(Object.entries(ranges).filter(([field]) => !fields.includes(field as Field)));
+  const test = present({ ...rest, ...(!fields.includes('total_inr') && { max_price_inr, under_inr }), ...(!fields.includes('eta_minutes') && { max_eta_minutes }), ranges: Object.keys(left).length ? left : undefined }) as SearchInput;
+  return { ...q, test: Object.keys(test).length ? test : null, sort: q.sort && fields.includes(q.sort.by) ? null : q.sort };
 }
 
 /** The words of a question that no menu can answer about these dishes. A no would be a guess, and somebody could rely on it. */
@@ -417,6 +444,14 @@ function answer(q: Inquiry, dishes: Row[], at: Asking, among = dishes): { says: 
     return answer({ ...q, test: { ...others, with: [...others.with ?? [], 'healthy'] } }, dishes, at, among);
   }
   const pick = (en: string, hindi: string) => (hi ? hindi : en);
+  // Without the number there is no yes, no no and no "the quickest". The rest of the question still has an answer.
+  const missing = missingIn(q, dishes);
+  if (missing.length) {
+    const own = leaveOut(q, missing);
+    if (dishes.length === 1) return answer({ ...own, about: [...new Set([...q.about, ...missing.map(nameOf)])] }, dishes, at, among);
+    const told = own.test || own.sort || own.about.length ? answer(own, dishes, at, among) : { says: '' };
+    return { ...told, says: `${told.says} ${pick('More than one kitchen makes these, so the rest depends on the kitchen.', 'Yeh kai kitchens mein milte hain, isliye baaki kitchen par depend karta hai.')}`.trim() };
+  }
   const silent = silentIn(q, dishes);
   if (silent.length) {
     const left = (words?: string[]) => words?.filter(word => !silent.includes(word));
@@ -588,27 +623,27 @@ function first(best: Row, rows: Row[], sort: Sort, name: (d: Row) => string, hi:
 }
 
 /** The menu only has a number for how expensive a kitchen is. */
-const bandOf = (n: number | undefined, hi: boolean) => (hi ? `price band ${n} (1 sabse sasta)` : `price band ${n} (1 is the cheapest)`);
+const bandOf = (n: number, hi: boolean) => (hi ? `price band ${n} (1 sabse sasta)` : `price band ${n} (1 is the cheapest)`);
 /** One fact about one dish, as a sentence. `again` is for a second sentence, which doesn't repeat the name. */
 function sentence(topic: About, d: Row, q: Inquiry, hi: boolean, again = false): string {
   const pick = (en: string, hindi: string) => (hi ? hindi : en);
   const name = again ? pick('It', 'Yeh') : d.name;
   const count = q.count ?? 1;
   const kitchen = d.restaurant_name;
-  const band = bandOf(d.price_band, hi);
+  const band = ifKnown(d.price_band, n => bandOf(n, hi));
   const many = pick(`More than one kitchen makes ${d.name}, so that depends on the kitchen.`, `${d.name} kai kitchens mein milta hai, isliye yeh kitchen par depend karta hai.`);
   switch (topic) {
     case 'price': case 'total': {
       const range = d.price === d.most ? rupees(d.price * count) : pick(`${rupees(d.price * count)} to ${rupees(d.most * count)}`, `${rupees(d.price * count)} se ${rupees(d.most * count)} tak`);
       return count > 1 ? pick(`${count} portions of ${d.name} cost ${range}.`, `${count} ${d.name} ka daam ${range} hai.`) : pick(`${name} costs ${range}.`, `${again ? 'Iska' : d.name + ' ka'} daam ${range} hai.`);
     }
-    case 'minutes': return d.eta_minutes === undefined ? pick(`That depends on the kitchen. Ask me to show you ${d.name} and you'll see the time for each one.`, `${d.name} ka time kitchen par depend karta hai. Kaho toh ${d.name} dikhaun.`)
+    case 'minutes': return d.eta_minutes === undefined ? pick(`${again ? 'The time' : 'That'} depends on the kitchen. Ask me to show you ${d.name} and you'll see the time for each one.`, `${d.name} ka time kitchen par depend karta hai. Kaho toh ${d.name} dikhaun.`)
       : pick(`${name} takes about ${d.eta_minutes} minutes to reach you.`, `${again ? 'Ismein' : d.name + ' mein'} ${d.eta_minutes} minute lagenge.`);
     case 'spice': return d.spice_level === undefined ? many : `${name} ${heat[hi ? 'hi' : 'en'][d.spice_level]}, ${valueOf('spice_level', d, hi)}.`;
     case 'rating': return d.dish_rating === undefined ? pick('The rating is different at each kitchen.', 'Rating har kitchen mein alag hai.') : pick(`${name} is rated ${valueOf('dish_rating', d, hi)}.`, `${again ? 'Iski' : d.name + ' ki'} rating ${valueOf('dish_rating', d, hi)} hai.`);
-    case 'kitchen_rating': return !kitchen ? many : again ? pick(`Its kitchen is rated ${valueOf('rating', d, hi)}.`, `Iske kitchen ki rating ${valueOf('rating', d, hi)} hai.`) : pick(`${name} comes from ${kitchen}, which is rated ${valueOf('rating', d, hi)}.`, `${name} ${kitchen} se hai, jiski rating ${valueOf('rating', d, hi)} hai.`);
-    case 'km': return !kitchen ? many : again ? pick(`Its kitchen is ${valueOf('distance_km', d, hi)} away.`, `Iska kitchen ${valueOf('distance_km', d, hi)} door hai.`) : pick(`${name} comes from ${kitchen}, ${valueOf('distance_km', d, hi)} away.`, `${name} ${kitchen} se hai, ${valueOf('distance_km', d, hi)} door.`);
-    case 'price_band': return !kitchen ? many : again ? pick(`Its kitchen is in ${band}.`, `Iska kitchen ${band} mein hai.`) : pick(`${name} comes from ${kitchen}, which is in ${band}.`, `${name} ${kitchen} se hai, ${band}.`);
+    case 'kitchen_rating': return !kitchen || d.rating === undefined ? many : again ? pick(`Its kitchen is rated ${valueOf('rating', d, hi)}.`, `Iske kitchen ki rating ${valueOf('rating', d, hi)} hai.`) : pick(`${name} comes from ${kitchen}, which is rated ${valueOf('rating', d, hi)}.`, `${name} ${kitchen} se hai, jiski rating ${valueOf('rating', d, hi)} hai.`);
+    case 'km': return !kitchen || d.distance_km === undefined ? many : again ? pick(`Its kitchen is ${valueOf('distance_km', d, hi)} away.`, `Iska kitchen ${valueOf('distance_km', d, hi)} door hai.`) : pick(`${name} comes from ${kitchen}, ${valueOf('distance_km', d, hi)} away.`, `${name} ${kitchen} se hai, ${valueOf('distance_km', d, hi)} door.`);
+    case 'price_band': return !kitchen || !band ? many : again ? pick(`Its kitchen is in ${band}.`, `Iska kitchen ${band} mein hai.`) : pick(`${name} comes from ${kitchen}, which is in ${band}.`, `${name} ${kitchen} se hai, ${band}.`);
     case 'cooking': return d.prep_minutes === undefined ? many : pick(`${name} takes ${d.prep_minutes} minutes to cook.`, `${name} ${d.prep_minutes} minute mein banta hai.`);
     case 'diet': return `${hi && again && d.veg_type !== 'veg' ? 'Is' : name + ' '}${marks[hi ? 'hi' : 'en'][d.veg_type]}${d.jain_friendly ? pick(' and marked Jain', ' aur Jain bhi') : ''}.`;
     case 'size': { const size = /\(([^)]+)\)\s*$/.exec(d.dish_name)?.[1]?.toLowerCase(); return size && size !== 'coastal' ? pick(`${name} is a ${size} portion.`, `${name} ${size} portion hai.`) : pick(`${name} is a regular portion.`, `${name} regular portion hai.`); }
@@ -621,7 +656,7 @@ function sentence(topic: About, d: Row, q: Inquiry, hi: boolean, again = false):
         (d.allergens.includes(UNLISTED) ? pick(', and its label says nothing about allergens.', ', aur label par allergens ke baare mein kuch nahi likha.')
           : label.length ? pick(`, and its label has ${join(spoken(label))}.`, `, aur label par ${join(spoken(label), 'aur')} hai.`) : pick(', and its label has no allergens.', ', aur label par koi allergen nahi hai.'));
       if (!kitchen) return pick(`${d.name} costs from ${rupees(d.price)}. `, `${d.name} ka daam ${rupees(d.price)} se hai. `) + diet;
-      return pick(`${d.name} from ${kitchen} costs ${rupees(d.price)} and takes about ${d.eta_minutes} minutes. `, `${d.name} ${kitchen} se hai, ${rupees(d.price)}, ${d.eta_minutes} minute. `) + diet;
+      return pick(`${d.name} from ${kitchen} costs ${rupees(d.price)}${takesAbout(d.eta_minutes, hi)}. `, `${d.name} ${kitchen} se hai, ${rupees(d.price)}${ifKnown(d.eta_minutes, n => `, ${n} minute`)}. `) + diet;
     }
   }
 }
@@ -691,12 +726,12 @@ async function aboutBill(api: Gateway, q: Inquiry, text: string, at: Asking): Pr
     const rows = await rowsOf(api, cart, [cart.restaurant_id!], []);
     const found = cart.lines.flatMap(line => rows.get(line.dish_id) ?? []);
     if (found.length === cart.lines.length) return { says: answer({ ...q, about }, found, at).says + (q.about.some(topic => ['total', 'price', 'minutes'].includes(topic)) ?
-      pick(` The whole order comes to ${rupees(cart.total_inr)} and takes about ${cart.eta_minutes} minutes.`, ` Poora order ${rupees(cart.total_inr)} ka hai, ${cart.eta_minutes} minute lagenge.`) : '') +
+      pick(` The whole order comes to ${rupees(cart.total_inr)}${takesAbout(cart.eta_minutes, hi)}.`, ` Poora order ${rupees(cart.total_inr)} ka hai${takesAbout(cart.eta_minutes, hi)}.`) : '') +
       (q.about.includes('status') ? pick(" You haven't placed it yet.", ' Yeh abhi place nahi hua.') : '') };
   }
   const list = join(cart.lines.map(line => (line.quantity > 1 ? line.quantity + ' ' : '') + short(line.dish_name)), hi ? 'aur' : 'and');
-  return { says: pick(`Your order has ${list} from ${cart.restaurant_name}. It comes to ${rupees(cart.total_inr)} and takes about ${cart.eta_minutes} minutes.`,
-    `Aapke order mein ${cart.restaurant_name} se ${list} hai. Total ${rupees(cart.total_inr)} hai, ${cart.eta_minutes} minute lagenge.`) };
+  return { says: pick(`Your order has ${list} from ${cart.restaurant_name}. It comes to ${rupees(cart.total_inr)}${takesAbout(cart.eta_minutes, hi)}.`,
+    `Aapke order mein ${cart.restaurant_name} se ${list} hai. Total ${rupees(cart.total_inr)} hai${takesAbout(cart.eta_minutes, hi)}.`) };
 }
 
 function aboutOrders(orders: Receipt[], q: Inquiry, spots: number[], text: string, hi: boolean): string {

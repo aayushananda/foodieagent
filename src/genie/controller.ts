@@ -8,7 +8,7 @@ import { listedAllergens, timeOf } from '../policy.ts';
 import type { Principal } from '../profile.ts';
 import type { Bound, Together } from '../authority.ts';
 import { has, inOrder, inside, isKitchen, limitsOf, meaningOf, noMeat, present, sameKitchen, settled, sortOf, sweets, UNLISTED, type Field, type Range, type Sort } from '../wants.ts';
-import { join, nowhere, short, tidy as round } from '../why.ts';
+import { ifKnown, join, nowhere, short, takesAbout, tidy as round } from '../why.ts';
 import { capital, heat, superlative } from '../wording.ts';
 import { actionPolicy, approval, consents, unverified } from './actions.ts';
 import { sets } from './baskets.ts';
@@ -321,8 +321,8 @@ export class Controller {
       note({ result: 'review' });
       next.pending = { kind: 'approve', quote };
       next.bound = binding(quote);
-      return total = pick(`Your order is ${rupees(quote.total_inr)} and takes about ${quote.eta_minutes} minutes. Say yes to place it.`,
-        `Aapka order ${rupees(quote.total_inr)} ka hai, ${quote.eta_minutes} minute lagenge. Order karne ke liye haan bolein.`);
+      return total = pick(`Your order is ${rupees(quote.total_inr)}${takesAbout(quote.eta_minutes, hi)}. Say yes to place it.`,
+        `Aapka order ${rupees(quote.total_inr)} ka hai${takesAbout(quote.eta_minutes, hi)}. Order karne ke liye haan bolein.`);
     };
     const place = async (pending: Extract<Pending, { quote: unknown }>) => {
       note({ kind: 'confirm' });
@@ -339,8 +339,8 @@ export class Controller {
         next.wondered = undefined;
         Object.assign(next, { kept: loose ? present({ eggs }) : present({ veg_only, jain_only, eggs }), passing: undefined, parts: undefined });
         next.filters = filters = held({}, next.kept!, avoid());
-        return pick(`Your order is placed. It's ${rupees(receipt.total_inr)} and takes about ${receipt.eta_minutes} minutes.`,
-          `Order ho gaya. Total ${rupees(receipt.total_inr)} hai, ${receipt.eta_minutes} minute lagenge.`);
+        return pick(`Your order is placed. It's ${rupees(receipt.total_inr)}${takesAbout(receipt.eta_minutes, hi)}.`,
+          `Order ho gaya. Total ${rupees(receipt.total_inr)} hai${takesAbout(receipt.eta_minutes, hi)}.`);
       } catch (error) {
         if (error instanceof Problem && error.code === 'EXTRA_CONFIRMATION_REQUIRED' &&
             typeof error.details.challenge_id === 'string' && error.details.total_inr === quote.total_inr) {
@@ -722,13 +722,13 @@ export class Controller {
       if (choices[0]?.items) return pick('Which set would you like? You can say “the first one”.', 'Kaunsa set chahiye? “Pehla wala” bol sakte hain.');
       return pick('Which dish do you mean? You can say its name, or “the second one”.', 'Kaunsi dish? Naam bolein, ya “doosra wala”.');
     };
-    const oneOf = (rows: { dish_id: string; dish_name: string; restaurant_name?: string; total_inr?: number; eta_minutes?: number }[], full = false) => {
+    const oneOf = (rows: Pick<Choice, 'dish_id' | 'dish_name' | 'restaurant_name' | 'total_inr' | 'eta_minutes'>[], full = false) => {
       // What it costs and how long it takes is what people choose by.
       if (full && next.pending?.kind === 'clarify' && rows.length > 1 && rows.length <= 4 && rows.every(row => row.total_inr && row.eta_minutes)) {
         const twins = (row: typeof rows[number]) => rows.filter(other => other.dish_name === row.dish_name && other.total_inr === row.total_inr && other.eta_minutes === row.eta_minutes).length > 1;
-        const told = rows.map(row => short(row.dish_name) + (twins(row) ? pick(` from ${row.restaurant_name}`, ` (${row.restaurant_name})`) : '') + pick(` for ${rupees(row.total_inr!)} in ${row.eta_minutes} minutes`, ` (${rupees(row.total_inr!)}, ${row.eta_minutes} minute)`));
+        const told = rows.map(row => short(row.dish_name) + (twins(row) ? pick(` from ${row.restaurant_name}`, ` (${row.restaurant_name})`) : '') + pick(` for ${rupees(row.total_inr)} in ${row.eta_minutes} minutes`, ` (${rupees(row.total_inr)}, ${row.eta_minutes} minute)`));
         next.pending = { ...next.pending, among: rows.map(row => row.dish_id), of: undefined,
-          labels: rows.map(row => `${short(row.dish_name)}, ${rupees(row.total_inr!)}, ${row.eta_minutes} min${twins(row) ? ', ' + row.restaurant_name : ''}`) };
+          labels: rows.map(row => `${short(row.dish_name)}, ${rupees(row.total_inr)}, ${row.eta_minutes} min${twins(row) ? ', ' + row.restaurant_name : ''}`) };
         return pick(`Which one do you mean: ${join(told, 'or')}?`, `Kaunsi: ${join(told, 'ya')}?`);
       }
       const names = new Map<string, string>();
@@ -738,7 +738,7 @@ export class Controller {
         const told = rows.map(row => {
           const twins = rows.filter(other => short(other.dish_name) === short(row.dish_name));
           const apart = (by: 'restaurant_name' | 'total_inr') => new Set(twins.map(twin => twin[by])).size === twins.length;
-          return short(row.dish_name) + (twins.length < 2 ? '' : apart('restaurant_name') ? pick(` from ${row.restaurant_name}`, ` (${row.restaurant_name})`) : apart('total_inr') ? pick(` for ${rupees(row.total_inr!)}`, ` (${rupees(row.total_inr!)})`) : '');
+          return short(row.dish_name) + (twins.length < 2 ? '' : apart('restaurant_name') ? pick(` from ${row.restaurant_name}`, ` (${row.restaurant_name})`) : apart('total_inr') ? pick(` for ${rupees(row.total_inr)}`, ` (${rupees(row.total_inr)})`) : '');
         });
         if (new Set(told).size === rows.length) { names.clear(); rows.forEach((row, i) => names.set(told[i]!, row.dish_id)); }
       }
@@ -1273,9 +1273,11 @@ export class Controller {
       const minutes = Math.max(0, ...lines.map(line => line.eta_minutes));
       const most = (of: 'price' | 'minutes') => Math.max(0, ...fresh.map(({ dish }) => (of === 'price' ? dish.price_inr : dish.eta_minutes)));
       const [dear, late] = [total > cap(Infinity, whole), minutes > (whole.max_eta_minutes ?? Infinity) && (fresh.length > 0 || !all.length)];
+      // A limit for one more dish only counts when it's the one in the way. Everything else goes by the whole order, also when only the server refuses it.
+      const [each, soon] = [!dear && most('price') > cap(Infinity, one), !late && most('minutes') > (one.max_eta_minutes ?? Infinity)];
       const mild = spice ? fresh.filter(({ dish }) => !cool(dish) && !inside(dish.spice_level, spice)).map(({ dish }) => dish) : [];
-      const over: Over[] = [...(dear || most('price') > cap(Infinity, one) ? ['price' as const] : []), ...(late || most('minutes') > (one.max_eta_minutes ?? Infinity) ? ['minutes' as const] : []), ...(mild.length ? ['spice' as const] : [])];
-      return { over, mild, total: dear || !over.includes('price') ? total : most('price'), price: theySaid(dear ? whole : one), minutes: late ? minutes : most('minutes'), soonest: late ? whole.max_eta_minutes! : one.max_eta_minutes ?? 0, strict: total > saved };
+      const over: Over[] = [...(dear || each ? ['price' as const] : []), ...(late || soon ? ['minutes' as const] : []), ...(mild.length ? ['spice' as const] : [])];
+      return { over, mild, total: each ? most('price') : total, price: theySaid(each ? one : whole), minutes: soon ? most('minutes') : minutes, soonest: (soon ? one : whole).max_eta_minutes, strict: total > saved };
     };
     /** Something that they have asked for is in the way, and nothing has changed yet. */
     const refuse = (): never => { throw new Problem('OVER_LIMIT', 'It breaks a limit of theirs.', 409); };
@@ -2399,8 +2401,8 @@ export class Controller {
         // What they have asked for can make way. The cap in My limits is theirs to change, and only there.
         const strict = amount > saved;
         const inTheWay = over.length ? over : [limitOf[error.code]!];
-        const [more, longer] = [Math.round((sum - (strict ? saved : price.price)) * 100) / 100, minutes - soonest];
-        api.evidence.add(amount, sum, more, minutes, longer);
+        const [more, longer] = [Math.round((sum - (strict ? saved : price.price)) * 100) / 100, soonest === undefined ? undefined : minutes - soonest];
+        api.evidence.add(amount, sum, more, minutes, longer ?? 0);
         api.evidence.learn(mild.map(dish => dish.dish_name));
         next.pending = { kind: 'cheaper', quantity: requested, line: changing, over: inTheWay, ...(!strict && { anyway: all }) };
         if (!edited) next.turned = 'stays';
@@ -2416,7 +2418,7 @@ export class Controller {
           const [names, hot] = [join([...new Set(mild.map(dish => short(dish.dish_name)))], and), heat(next.kept?.spice) ?? 'spicy'];
           const costs = !inTheWay.includes('price') ? [] : [more > 0 ? pick(`make ${rupees(sum)}, which is ${rupees(more)} over your limit`, `total ${rupees(sum)} hoga, aapki limit se ${rupees(more)} zyada`)
             : pick(`make exactly ${rupees(sum)}, and you want to pay less`, `total poore ${rupees(sum)} hoga, aur aapko isse kam chahiye`)];
-          const takes = !inTheWay.includes('minutes') ? [] : [pick(`take ${minutes} minutes, which is ${longer} more than your limit`, `${minutes} minute lagenge, aapki limit se ${longer} zyada`)];
+          const takes = !inTheWay.includes('minutes') ? [] : [pick(`take ${minutes} minutes${ifKnown(longer, n => `, which is ${n} more than your limit`)}`, `${minutes} minute lagenge${ifKnown(longer, n => `, aapki limit se ${n} zyada`)}`)];
           const tastes = !mild.length ? [] : [pick(`${names} ${mild.length > 1 ? "aren't" : "isn't"} ${hot}, and you asked for something ${hot}`, `${names} ${hot} nahi hai, aur aapne kuch ${hot} maanga tha`)];
           const would = [...costs, ...takes];
           const says = hi ? [...tastes, ...would].join(', aur ') : [...tastes, ...(would.length ? [`that would ${would.join(', and ')}`] : [])].join(', and ');

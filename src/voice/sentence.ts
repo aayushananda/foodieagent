@@ -1,6 +1,6 @@
 import { language } from '../genie/language.ts';
 import type { Answer } from '../table/ask.ts';
-import { join, short } from '../why.ts';
+import { join, short, takesAbout } from '../why.ts';
 
 /** Nobody listens to more than this. */
 const most = 250;
@@ -51,7 +51,7 @@ export function spoken({ says, asks, dear, table, sets, lead, cart, limits, pers
     lines = lines.filter((line, i) => !(/^(?:Which one would you like|Kaunsa chahiye)\?$/.test(line) && lines.slice(i + 1).some(later => later.endsWith('?'))));
   }
   if (lead === 'bill' && cart.lines.length && !says.includes(money(cart.total)))
-    lines.push(pick(`Your order is ${money(cart.total)} and takes about ${cart.minutes} minutes.`, `Total ${money(cart.total)} hai, ${cart.minutes} minute lagenge.`));
+    lines.push(pick(`Your order is ${money(cart.total)}${takesAbout(cart.minutes, hindi)}.`, `Total ${money(cart.total)} hai${takesAbout(cart.minutes, hindi)}.`));
   // "Shall I add it anyway?" has a second button beside it, and the price of the dish itself is only on the screen.
   const [, other] = asks;
   if (other === 'Show cheaper ones' || other === 'Show what fits') {

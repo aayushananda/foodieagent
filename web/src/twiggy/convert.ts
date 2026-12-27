@@ -213,7 +213,7 @@ export function turnFrom(answer: Answer, you: string, genie: string, now: { id: 
       get_menu: now.kitchen ?? 'the labels of these dishes',
       view_cart: basketWords(now.before),
       add_to_cart: worked ? changed(now.before, now.basket) : 'your order is as it was',
-      preview_order: worked ? `${rupees(answer.cart.total)}, arrives ${now.basket.arrives}` : 'your order is as it was',
+      preview_order: worked ? `${rupees(answer.cart.total)}${now.basket.arrives && `, arrives ${now.basket.arrives}`}` : 'your order is as it was',
       // One that worked ends the talk, so nobody reads it.
       place_order: 'nothing was ordered',
       track_order: answer.orders.length ? list([...new Set(answer.orders.slice(0, 3).map(codeOf))]) : 'no orders',

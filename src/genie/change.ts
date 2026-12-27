@@ -321,7 +321,7 @@ export const otherSize = (raw: string): string | undefined => {
 
 export type Row = Pick<Facts, 'dish_name' | 'allergens' | 'veg_type' | 'jain_friendly'> & { dish_id: string; price_inr?: number } & Partial<Record<Field, number>>;
 /** What tells dishes apart: their names, and the price as well when a kitchen has two of the same name. */
-export const namesOf = (rows: { dish_name: string; price_inr?: number }[]) => rows.map(({ dish_name, price_inr }) => (
+export const namesOf = (rows: { dish_name: string; price_inr: number }[]) => rows.map(({ dish_name, price_inr }) => (
   rows.filter(other => short(other.dish_name) === short(dish_name)).length > 1 ? `${short(dish_name)} for ₹${price_inr}` : short(dish_name)));
 /** They would rather leave the order as it is. */
 export const leavesIt = (raw: string) => /^(?:(?:no|nope|nah|nahi|nahin|oh|umm?|hmm+|actually|sorry|ok(?:ay)?|just)[, ]+)*(?:neither|none|nothing|not any|no one|leave|keep|forget|never ?mind|don'?t|do not|(?:koi|kuch|dono|sab) (?:bhi )?(?:nahi|nahin|rakho|rehne do)|rehne do|chh?odo|mat (?:karo|hatao))(?:[, ]+(?:it|them|that|these|those|both|all|everything|my|the|order|of|one|two|as|is|are|it's|they|they're|alone|be|there|on|change|touch|remove|do|anything|please|pls|thanks|now|then|either|hatao|karo|do|hai|rehne|bhi))*$/
@@ -386,7 +386,7 @@ const aroundName = new Set(('the a an one ones dish dishes order line item numbe
   '1st 2nd 3rd 4th 5th 6th 1 2 3 4 5 6 two three four pehla pehli pehle pahla pahli pahle doosra doosri doosre dusra dusri dusre teesra teesri teesre chautha chauthi chauthe aakhri both dono all').split(' '));
 const allOfThem = /^(?:(?:no|yes|haan|ok(?:ay)?)[, ]+)?(?:(?:remove |take |delete )?(?:both|all|all of (?:it|them|these|those)|both of (?:them|these|those)|both dishes|everything|each(?: of them)?|dono|dono hi|sab|sabhi|teeno)(?: (?:off|out|hata do|hatao|please|pls))*)$/;
 /** The dishes on their order that they name after "Which one do you mean?". With `every` they mean each of these, and otherwise one of them. Null when they talk about something else. */
-export function amongThese<T extends Row>(raw: string, rows: T[]): { these: T[]; every?: boolean } | null {
+export function amongThese<T extends Row & { price_inr: number }>(raw: string, rows: T[]): { these: T[]; every?: boolean } | null {
   const text = tidy(raw).replace(/[.!]+$/, '').replace(/^(?:(?:no|nope|nahi|sorry|yes|haan?|ok(?:ay)?|oh|umm?|hmm+)(?:[,.]+ | (?=(?:the|that|this|i|it|remove|take|first|second|third|last|both|all|dono|sab)\b)))+/, '');
   if (/[?？]/.test(text) || /^(?:is|are|does|do|did|can|could|what|which|how|why|when|where)\b/.test(text)) return null;
   if (allOfThem.test(text)) return { these: rows, every: true };

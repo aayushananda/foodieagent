@@ -53,6 +53,8 @@ export class Evidence {
     const wrong: string[] = [];
     for (const [amount, digits] of says.matchAll(/₹\s?([\d,]+(?:\.\d+)?)/g)) if (!known(Number(digits!.replaceAll(',', '')))) wrong.push(amount);
     for (const [time, n] of says.matchAll(/\b(\d+)(?= (?:minutes?|min)\b)/g)) if (!known(Number(n))) wrong.push(time + ' minutes');
+    // A hole in the sentence: the number or the name that belongs there is missing. What stands in quotes are the customer's own words.
+    for (const [hole] of says.replace(/“[^”]*”/g, ' ').matchAll(/\b(?:null|undefined|NaN)\b/g)) wrong.push(hole);
     for (const [name] of says.matchAll(kitchens)) if (!said(name)) wrong.push(name);
     // Names of dishes are the only food that is written with capitals.
     for (const [name] of says.replace(kitchens, ' ').matchAll(/\b[A-Z][a-z]+(?: [A-Z][a-z]+)*/g)) {

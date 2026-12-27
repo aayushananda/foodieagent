@@ -242,7 +242,7 @@ With a free key, Genie has to rest after two or three messages in a minute. The 
 npm test
 ```
 
-698 tests cover the shop's rules, the eight tools, Genie's answers and voice. They need no key and take about 15 minutes.
+719 tests cover the shop's rules, the eight tools, Genie's answers and voice. They need no key and take about 15 minutes.
 
 ## Where things are
 

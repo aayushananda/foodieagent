@@ -40,6 +40,9 @@ function closest(text: string) {
   return share(best) >= 0.4 ? sentences.indexOf(best) + 1 : null;
 }
 
+// The limits in the code are those of Groq's free plan: 8,000 tokens a minute, which is two questions. The paid plan allows 250,000. These are the
+// values for the live server in docs/evaluation/2026-12-25-groq.md.
+for (const [name, value] of Object.entries({ GROQ_RPM: '60', GROQ_RPD: '750', GROQ_TPM: '200000', GROQ_TPD: '2500000' })) process.env[name] ??= value;
 const backup = process.argv.includes('--backup');
 const env = settings();
 const missing = [...(env.GROQ_API_KEY ? [] : ['GROQ_API_KEY']), ...(env.SARVAM_API_KEY || backup ? [] : ['SARVAM_API_KEY'])];

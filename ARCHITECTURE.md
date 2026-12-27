@@ -109,6 +109,21 @@ The delivery time is the cooking time plus three minutes for each kilometre from
 - **Genie works with a permit, not with your sign-in.** Each permit is for one person and one exact request. When you sign out, all of them end.
 - **Texts from the kitchens are never stored.** Some descriptions in the menu file try to give orders to an assistant. They are thrown away when the menu is loaded, so no tool can pass them on.
 
+## Trade-offs
+
+Every choice makes one thing better and another one harder. When we had to choose, we took safety before speed, and speed before charm.
+
+| We chose | What it gives | What it costs |
+|---|---|---|
+| **Code reads the clear messages, and the model reads the rest** | In the last run of the 40 official tasks, 46 of 74 messages needed no model. They are quick and cost nothing | Far more code than one long prompt. And a rule can be wrong too, as the failure above shows |
+| **Code writes every answer** | Names, prices and labels come from the database, and never from a model | Genie sounds plainer than a chatbot that writes freely. And the answer comes in one piece, because it is checked as a whole first |
+| **Genie goes through `/mcp` like everyone else** | One set of rules for Genie, Claude and Cursor | More steps than calling the shop directly: about 4.5 tool calls for one task |
+| **If no label can answer, Genie says no** | After “I'm allergic to kiwi” it shows no dishes, because no label here mentions kiwi. It doesn't guess | It may hide a dish that would have been fine |
+| **A confirmation is good for one bill and five minutes** | Exactly the bill that was previewed is ordered, or nothing at all | After every change, the bill has to be previewed again |
+| **A clock plays the kitchen** | Nothing runs in the background, and a restart loses nothing | No kitchen is ever late. A real one would have to tell us when the food is ready |
+| **One server and one database** | The bill, its confirmation and the order change together, or not at all | The counters for voice and for the model sit on that one server. A second one would need a shared place for them |
+| **An open model on fast hardware** | In the last run, half of the replies came within a second. All 40 tasks cost about $0.023 | All visitors share its limits. When they are used up, only buttons and clear messages still work |
+
 ## Where to look next
 
 [Details for developers](docs/architecture-details.md), [how to run and change it](docs/development.md), and [the tests of the live site](qa/).

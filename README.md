@@ -20,6 +20,18 @@ Other AI assistants can order here too, through a remote MCP server.
 
 One sentence with five limits, one dish name, one press. Nothing is ordered before that press.
 
+## Test logins
+
+| Email | Password |
+| --- | --- |
+| `aayushanand300@gmail.com` | `r5hCgv4iywQcbgk` |
+
+Use it on [the website](https://twiggy-tn1p.onrender.com), with "Sign in" at the top right. Everybody shares this account, so its limits and its orders can change while you look. Please don't save a real address in it.
+
+**Or make your own:** press "Sign in" and then "I'm new here". The name, the email and the address can be made up, and no email is sent. The password needs at least 12 characters.
+
+Other AI assistants don't need a login. One command creates a new customer and returns a token for `/mcp`: [Connect your own assistant](#connect-your-own-assistant).
+
 ## The model reads. The code decides.
 
 A language model is good at understanding *"kuch meetha dikhao, do sau ke andar"*. It isn't good at being right about a peanut every single time. So the work is split:
@@ -229,10 +241,13 @@ npm run build
 npm run demo
 ```
 
-Then open [127.0.0.1:3101](http://127.0.0.1:3101). This demo needs no key, because a simple stand-in takes the place of the model. For the real Genie, get a key from Groq and open [127.0.0.1:3100](http://127.0.0.1:3100) after this. Add `SARVAM_API_KEY=your-key` for voice:
+Then open [127.0.0.1:3101](http://127.0.0.1:3101). This demo needs no key, because a simple stand-in takes the place of the model.
+
+For the real Genie, copy [.env.example](.env.example) to `.env` and put your key from Groq into it. A key from Sarvam adds the voice. Then start the server and open [127.0.0.1:3100](http://127.0.0.1:3100):
 
 ```bash
-LLM_PROVIDER=groq GROQ_API_KEY=your-key npm start
+cp .env.example .env
+npm start
 ```
 
 With a free key, Genie has to rest after two or three messages in a minute. The [developer guide](docs/development.md) has all settings. To run the tests, after the build above:
@@ -259,6 +274,7 @@ test/             the tests
 scripts/          the demo, the stand-in for the model, the conversations
 qa/               the evaluation, and checks of the live site
 docs/             details, reports and pictures
+.env.example      the settings, to copy into .env
 ARCHITECTURE.md   how it works, and why
 ```
 

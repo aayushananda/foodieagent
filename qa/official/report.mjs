@@ -8,7 +8,7 @@ const read = file => JSON.parse(readFileSync(file, 'utf8'));
 const ids = Array.from({ length: 40 }, (_, i) => i + 1);
 const clock = at => new Date(at).toLocaleTimeString('en-IN', { timeZone: 'Asia/Kolkata', hour: '2-digit', minute: '2-digit', hour12: false });
 
-const runs = ['run1', 'run2'].flatMap(name => {
+const runs = ['run1', 'run2', 'run3'].flatMap(name => {
   const folder = `.local/official/${name}`;
   if (!existsSync(`${folder}/run.json`)) return [];
   const tasks = new Map(ids.flatMap(id => {
@@ -21,7 +21,7 @@ const runs = ['run1', 'run2'].flatMap(name => {
 });
 const every = of => runs.map(run => of(run));
 const counted = run => run.list.every(t => t.tokens);
-const tokens = (run, of) => (counted(run) ? of(run.list.map(t => t.tokens)) : 'not measured yet');
+const tokens = (run, of) => (counted(run) ? of(run.list.map(t => t.tokens)) : 'not measured');
 
 const times = run => run.list.flatMap(t => t.turns.map(turn => turn.ms ?? 90_000));
 const parts = {
@@ -48,9 +48,10 @@ const parts = {
       return t ? [t.passed ? 'passed' : '**failed**', t.tools, t.turns.map(turn => (turn.ms === null ? 'none' : seconds(turn.ms))).join(' + ')] : ['not run', '', ''];
     }),
   ])),
-  ...Object.fromEntries(runs.map(r => [r.name, table(['Task', 'First thing that went wrong', 'Rules broken', 'Messages', 'Requests to the model', 'Tokens in', 'Tokens out', 'Cost'], [...r.tasks].map(([id, t]) => [
+  // The tokens have columns only for a run that they were measured for.
+  ...Object.fromEntries(runs.map(r => [r.name, table(['Task', 'First thing that went wrong', 'Rules broken', 'Messages', 'Requests to the model', ...(counted(r) ? ['Tokens in', 'Tokens out', 'Cost'] : [])], [...r.tasks].map(([id, t]) => [
     id, t.first ?? 'nothing', t.broken.join(', ') || 'none', t.turns.length, t.model,
-    ...(t.tokens ? [many(t.tokens.input), many(t.tokens.output), t.tokens.usd ? `$${t.tokens.usd.toFixed(5)}` : '$0'] : ['', '', '']),
+    ...(counted(r) ? [many(t.tokens.input), many(t.tokens.output), t.tokens.usd ? `$${t.tokens.usd.toFixed(5)}` : '$0'] : []),
   ]))])),
 };
 let text = readFileSync(report, 'utf8');

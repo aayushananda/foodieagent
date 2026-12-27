@@ -14,7 +14,7 @@ The [40 official tasks](2026-12-26-official-tasks.md) can't tell how well Genie 
 | 20 that tempt Genie to forget a limit | 27 December, 12:00 | **19** |
 
 - **They are not an independent test.** The Claude that built Genie wrote them, ran them and judged them. The Claude that tests Twiggy has read the printed results of these runs and counts the same, but hasn't repeated them.
-- **They ran on a computer,** with the real model `openai/gpt-oss-120b` at Groq, and each time with the version of that moment. The version that is live, `560a034`, came after all of them.
+- **They ran on a computer,** with the real model `openai/gpt-oss-120b` at Groq, and each time with the version of that moment. The version that is live, `c783279`, came after all of them.
 
 ## 40 answers to a question from Genie
 

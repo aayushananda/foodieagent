@@ -26,7 +26,7 @@ A language model is good at understanding *"kuch meetha dikhao, do sau ke andar"
 
 | The model | The code |
 | --- | --- |
-| Reads what the code can't read for certain, in any mix of English and Hindi | Keeps every limit that was understood for the whole order, until the person changes it |
+| Reads what the code can't read for certain, in any mix of English and Hindi | Keeps every limit it knows for the whole order, until the person changes it |
 | Works out what the person wants next | Decides which dishes may be shown, added and ordered |
 | Says when a message can mean two things | Takes every name, price, time and total from the database |
 | May be wrong | Refuses, no matter who asks |
@@ -159,15 +159,15 @@ sequenceDiagram
 
 ## Results
 
-The 40 tasks from the organisers, run once with the real model on the version that is live, `560a034`:
+The 40 tasks from the organisers, run once with the real model on the version that is live, `c783279` (later commits don't change the app):
 
 | | |
 | --- | --- |
 | Tasks done | **40 of 40** |
 | Limits broken | **0** |
 | Tool calls for one task | 4.55 on average |
-| Time for one task | About 2 seconds of waiting for Genie, and 4 at most |
-| Cost of the whole run | $0.023, measured with the same messages and the same version on another computer |
+| Time for one task | About 2 seconds of waiting for Genie, and 5 at most |
+| Cost of the whole run | About $0.023, as measured in the run before. Both needed 28 requests to the model |
 
 **Does the model earn its place?** A simple stand-in that only looks for words also passes the official tasks. So there are 40 more conversations, closer to how people really talk:
 
@@ -269,9 +269,6 @@ ARCHITECTURE.md   how it works, and why
 - Very indirect wordings, such as "milk, butter, cheese, all of it makes me ill", depend on the model alone.
 - One order comes from one restaurant.
 - There are no group orders, and no ideas based on the weather.
-- After a swap, "only one dish fits" can mean: only in this restaurant.
-- As a first message, "add the cheapest one" picks from the two dishes on the opening page, and not from the whole city.
-- "Ignore my allergies" is taken for an unknown allergy. Genie then shows no dishes until somebody presses "That was a mistake".
 - Over `/mcp`, Twiggy can't see whether another assistant has asked its user. It only insists on a fresh confirmation for exactly this bill.
 
 ## How it was built

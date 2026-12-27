@@ -39,7 +39,7 @@ const kept = ({ now, was }: Ctx, holds: Holds): Wrong => now.orders.length > was
 ];
 const both = (...checks: Step['check'][]): Step['check'] => (ctx, holds) => checks.flatMap(check => check(ctx, holds));
 /** Dishes like these, or the reason why there are none and the closest ones. */
-const nobody = (now: Now) => /No (?:open )?kitchen in|kisi khule kitchen mein/.test(now.says);
+const nobody = (now: Now) => /No (?:open kitchen|kitchen|restaurant) in|kisi (?:khule kitchen|restaurant) mein/.test(now.says);
 const shows = (fits: (d: TableDish) => unknown = () => true): Step['check'] => ({ now }) => ((nobody(now) || /doesn't say which dishes are|That's everything that fits/.test(now.says)) && !now.open.some(d => !fits(d)) ? [] : [!now.table && 'no dishes', !now.dishes.length && 'an empty table', now.open.length ? !now.open.every(fits) && `${now.open.find(d => !fits(d))!.name} is something else`
   : !/₹|minute|limit|spicy|teekh|vegetarian|Jain|avoid|closed|brings your order/.test(now.says) && 'nothing says why no lid is open']);
 const refused = ({ now, was }: Ctx, holds: Holds): Wrong => {

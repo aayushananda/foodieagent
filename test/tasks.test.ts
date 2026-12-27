@@ -316,7 +316,7 @@ task('When nothing fits, the tools say which limit is in the way and how far off
     [{ ranges: { price_band: { at_least: 4 } } }, 'NOT_AVAILABLE', ['ranges.price_band'], new RegExp(`^The most expensive open kitchen is in price band ${most(all, d => d.kitchen.band)}, and you asked for 4 or more\\. `)],
     [{ with: ['paneer'], open_at: '23:30' }, 'NOT_AVAILABLE', ['open_at'], /^No kitchen in Pune that has paneer is open at 11:30 pm\.$/],
     [{ max_price_inr: 20 }, 'BUDGET_EXCEEDED', ['max_price_inr'], new RegExp(`^The cheapest dish that's open now costs ₹${least(all, d => d.price)}, and your limit is ₹20\\.$`)],
-    [{ with: ['idli', 'biryani'], min_rating: 4 }, 'NOT_AVAILABLE', [], /^No open kitchen in Pune has idli biryani from a kitchen rated 4 or higher right now\. /],
+    [{ with: ['idli', 'biryani'], min_rating: 4 }, 'NOT_AVAILABLE', [], /^No restaurant in Pune has idli biryani from a kitchen rated 4 or higher\. /],
     [{ city: 'Mumbai' }, 'OUTSIDE_DELIVERY_CITY', [], /^Your account is set to Pune, /],
     [{ restaurant_id: 'R001' }, 'OUTSIDE_DELIVERY_CITY', [], /^Chaat Hub 1 is in Bengaluru and doesn't deliver to Pune\.$/],
     [{ restaurant_id: 'R999' }, 'NOT_AVAILABLE', [], /^No kitchen has this ID\.$/],

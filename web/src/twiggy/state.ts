@@ -8,7 +8,7 @@ import { answer } from '../table/lib/answers.ts';
 import { fixLabel, lower, mustGo, NONE, together, whyNot } from '../table/lib/limits.ts';
 import { clockTime, list, rupees, shortName } from '../table/lib/words.ts';
 import { sortOf } from '../../../src/wants.ts';
-import { nowhere, shut, tidy as tidyUp, type Why } from '../../../src/why.ts';
+import { lacks, shut, tidy as tidyUp, type Why } from '../../../src/why.ts';
 import { wishOf } from '../../../src/wording.ts';
 import type { Again, Answer, Laid, Me, Person, Receipt, Review, Topic, Tray } from './api.ts';
 import {
@@ -728,7 +728,7 @@ function reasonOf(s: Said, found: Found, both: Limits, six: TableDish[]) {
   if (!kitchen) return { ...answer(six, l, wish), instead: null };
   // A menu is here as a whole, so nobody has to be asked.
   const where = { kitchen: kitchen.name, later: !!found.closed };
-  if (!dishes.length) return { says: nowhere(wish, where, null, null), why: null, instead: null };
+  if (!dishes.length) return { says: lacks(wish, where), why: null, instead: null };
   const all = answer(dishes, l, wish, where);
   return { ...(all.why ? all : answer(six, l, wish)), instead: null };
 }

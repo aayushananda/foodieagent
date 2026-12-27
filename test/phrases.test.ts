@@ -77,8 +77,8 @@ test('words that say nothing never end up in an answer', async t => {
   ]);
   const ask = await asked(t);
   for (const [query, words] of [
-    ['dessert and drinks', 'No kitchen in Bengaluru has drinks.'], ['quick and easy', 'No menu in Bengaluru mentions “easy”.'], ['paneer dosa', 'No open kitchen in Bengaluru has paneer dosa right now.'],
-    ['dosa with chutney', 'No open kitchen in Bengaluru has dosa with chutney right now.'], ['sweet and spicy', 'No open kitchen in Bengaluru has anything both sweet and spicy right now.'],
+    ['dessert and drinks', 'No kitchen in Bengaluru has drinks.'], ['quick and easy', 'No menu in Bengaluru mentions “easy”.'], ['paneer dosa', 'No restaurant in Bengaluru has paneer dosa.'],
+    ['dosa with chutney', 'No restaurant in Bengaluru has dosa with chutney.'], ['sweet and spicy', 'No restaurant in Bengaluru has anything both sweet and spicy.'],
   ] as const) assert.ok((await ask({ query })).nothing_fits?.message.startsWith(words), query);
 });
 

@@ -33,13 +33,17 @@ export function spoken({ says, asks, dear, table, sets, lead, cart, limits, pers
     const fits = dishes.filter(d => d.price * count <= cap && d.minutes <= (limits.minutes ?? Infinity));
     const seen = screen.flatMap(id => fits.filter(d => d.id === id));
     const first = (seen.length ? seen : fits).slice(0, 3);
-    if (first.length < 2) return;
+    // "Dosa Junction 51 doesn't have anything sweet." The table then has its whole menu, and none of it is what they asked for.
+    if (first.length < 2 || (table.kitchen && !seen.length && / doesn't have .+\.| mein .+ nahi hai\./.test(says))) return;
+    const here = says.includes('from this restaurant');
     const three = join(first.map(d => {
       const from = first.filter(other => plain(other.name) === plain(d.name)).length > 1;
       return plain(d.name) + (from ? pick(' from ' + d.kitchen, `, ${d.kitchen} se,`) : '') + pick(' for ', ' ') + money(d.price);
     }), pick('and', 'aur'));
-    return (fit ? pick(`${fit} dishes fit. `, `${fit} dishes mili hain. `) : '') +
-      (first.length === 3 ? pick(`The first three are ${three}.`, `Pehli teen: ${three}.`) : pick(`They are ${three}.`, `Yeh hain: ${three}.`));
+    // "Several dishes cost ₹92, and nothing that fits costs less" has said how many there are.
+    const counted = lines.some(line => /^(?:Several|Kai|\d+) dishes /.test(line));
+    return (fit && !counted ? pick(`${fit} dishes fit. `, `${fit} dishes mili hain. `) : '') +
+      (first.length === 3 ? pick(`${here ? 'From this restaurant, the' : 'The'} first three are ${three}.`, `Pehli teen: ${three}.`) : pick(`${here ? 'From this restaurant, you can have' : 'They are'} ${three}.`, `Yeh hain: ${three}.`));
   };
   const said = list();
   if (said) {

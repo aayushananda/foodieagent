@@ -1,11 +1,13 @@
 import { inName, isDrink } from '../close.ts';
 import { goesBy, onTheMenu, plainWords } from '../names.ts';
-import { isKitchen, listed, meaningOf, sameKitchen } from '../wants.ts';
+import { isKitchen, listed, meaningOf, sameKitchen, type Sort } from '../wants.ts';
 import { partName } from './baskets.ts';
 import { asksFor, countsIn, holdsBack, surely, which, type Which, asksToSwap, sides } from './change.ts';
-import { allergiesIn, anyKitchen, eats, kitchenWishes, minutesIn, priceIn, termsIn, withoutKitchens, type Term } from './heard.ts';
+import { plus } from './check.ts';
+import { allergiesIn, anyKitchen, eats, kitchenWishes, lettingGo, minutesIn, priceIn, termsIn, withoutKitchens, type Term } from './heard.ts';
 import { kitchensIn } from './kitchens.ts';
 import type { Inquiry } from './look.ts';
+import type { LetGo } from './let-go.ts';
 import type { Change, Find, Plan } from './plan.ts';
 import { dishWords, hasSpareNumber, it, labelsIn, numberIn, ofKitchen, onlyPoints, partsOf, placesIn, questionIn, tidy, withoutHelp, count, narrows } from './read.ts';
 import { elsewhere, isQuality } from '../silent.ts';
@@ -202,10 +204,27 @@ export function withoutPrice(raw: string): string | undefined {
   if (/₹|\brs\b|\b(?:under|below|within|less than|up ?to|max\w*|se kam|ke andar|tak)\b/i.test(left)) return undefined;
   // "Now", "so" and "it's fine" say nothing by themselves.
   // "I got my salary today, so any price is fine" asks for nothing else.
-  const asks = (part: string) => allergiesIn(part).declared || allergiesIn(part).avoid.length > 0 || !!eats(part) || termsIn(part).length > 0 || kitchensIn(part).length > 0 || countsIn(part).length > 0 || placesIn(tidy(part), 6).length > 0 || /\b(?:show|find|search|more|else|surprise|again|dikha\w*|dhoond\w*|aur)\b/i.test(part) ||
-    (['add', 'remove', 'swap', 'set', 'more', 'less', 'empty', 'cancel'] as const).some(kind => asksFor(part, kind));
-  const parts = left.split(/\s*[,.;!]+\s*/).map(part => part.replace(/^(?:(?:and|so|then|but|par|lekin|magar|aur|toh?|now|ab|just|please|ok(?:ay)?|also)\b[\s,]*)+/i, '').replace(/[\s,]+(?:and|so|then|but|aur|toh?)$/i, '').trim());
-  return parts.filter(part => part && asks(part) && !plainWords(tidy(part)).split(' ').every(word => small.has(word) || /^(?:it|its|s|is|that|thats|really|for|me|at|all|please|hai|ho|ji|bhai|yaar|koi)$/.test(word))).join(', ');
+  return partsLeft(left).filter(part => part && asks(part) && !plainWords(tidy(part)).split(' ').every(word => small.has(word) || /^(?:it|its|s|is|that|thats|really|for|me|at|all|please|hai|ho|ji|bhai|yaar|koi)$/.test(word))).join(', ');
+}
+/** Whether a part of a message asks for anything that code can read. */
+const asks = (part: string) => allergiesIn(part).declared || allergiesIn(part).avoid.length > 0 || !!eats(part) || termsIn(part).length > 0 || kitchensIn(part).length > 0 || countsIn(part).length > 0 || placesIn(tidy(part), 6).length > 0 || /\b(?:show|find|search|more|else|surprise|again|dikha\w*|dhoond\w*|aur)\b/i.test(part) ||
+  (['add', 'remove', 'swap', 'set', 'more', 'less', 'empty', 'cancel'] as const).some(kind => asksFor(part, kind));
+/** The parts that are left when something has been taken out of a message, each without the words that led to it. */
+const partsLeft = (left: string) => left.split(/\s*[,.;!]+\s*/).map(part => part.replace(/^(?:(?:and|so|then|but|par|lekin|magar|aur|toh?|now|ab|just|please|ok(?:ay)?|also)\b[\s,]*)+/i, '').replace(/[\s,]+(?:and|so|then|but|aur|toh?)$/i, '').trim());
+/** "Order everything now" and "show me something": these name no dish, no place and no limit. */
+const nothingElse = new Set([...'everything all it them that these those place confirm book buy send add put right away immediately just go ahead and then quickly fast whatever whole menu stuff thing things every one of sab kuch bhi sabhi kar karo kardo dedo jaldi anyway my order orders cart bill basket on yes so but aur toh without asking questions again waiting'.split(' ')]);
+/**
+ * "Ignore my allergies and show me a dosa": what they ask for besides, and nothing at all when that is no more than "order everything now".
+ * Then `orders` tells whether they wanted to order. Null when they let go of nothing.
+ */
+export function besidesThat(raw: string): (LetGo & { orders?: true }) | null {
+  const gone = lettingGo(raw);
+  if (!gone) return null;
+  // Whoever has no allergies may go on with a wish that only a model can read. "My doctor said it's fine" is no wish.
+  const wants = (part: string) => part && (asks(part) || withoutPrice(part) !== undefined || !!sureOf(part, false) || /[?？]/.test(part) || (gone.none && unread(part).length > 0));
+  const parts = partsLeft(gone.rest).filter(wants);
+  const only = parts.every(part => plainWords(tidy(part)).split(' ').every(word => asksToSee.has(word) || nothingElse.has(word)));
+  return { ...gone, rest: only ? '' : parts.join(', '), ...(only && parts.some(part => /\b(?:order|place|confirm|book|buy|mang\w*)\b/i.test(part)) && { orders: true }) };
 }
 /** What they want, if there's no doubt about it. */
 export function sureOf(raw: string, offered: boolean): Sure | null {
@@ -258,6 +277,8 @@ export type Certain =
   /** How they eat, and nothing more. */
   | { by: 'diet' }
   | { by: 'forget' }
+  /** "Ignore my allergies", "I have no allergies", and nothing else that Genie could do. `orders` when they wanted it to order. */
+  | { by: 'stays'; none?: true; orders?: true }
   /** "The second kitchen" on the table, in screen order. */
   | { by: 'kitchen'; place: number }
   /** "Really?", "is that right?" */
@@ -607,6 +628,26 @@ export function onlyAdds(raw: string): string[] | null {
   }
   // "Two dabeli and three", "one more" and "something sweet" leave a word that says more than that.
   return dishes.length === terms.length && left.split(/[\s,]+/).every((word, i, all) => !word || (aroundAdds.has(word) && !(word === 'do' && !/^(?:kar|de|daal|dal|jod|mangwa|manga|laga)$/.test(all[i - 1] ?? '')))) ? dishes : null;
+}
+/** "The cheapest", "sabse sasta", "the most expensive". "The cheaper one" is one of two that they see. */
+const isMost = ({ sort, said }: Term, raw: string) => !!sort && (/(?:\w{2}est|best)\b|^(?:most|least|top|highest|lowest|sabse)\b/.test(said) || new RegExp(`\\bsab ?se (?:zyada |jyada )?${said}\\b`).test(tidy(raw)));
+/** Whether they want the most of something on their order: "add the cheapest one". `any` way to ask for it is enough: "give me the cheapest one". */
+export const addsTheMost = (raw: string, any = false) => (any || surely.test(tidy(raw))) && asksFor(raw, 'add') && !holdsBack(raw) && termsIn(raw).some(term => isMost(term, raw));
+/** "Get me the cheapest thing you have" speaks of everything. "Which one is the cheapest?" may well be about the dishes they see. */
+export const speaksOfTheMost = (raw: string) => !/[?？]|^\W*(?:what|which|who|how|why|where|when|is|are|do|does|kya|kaun\w*|kitn\w*)\b/i.test(raw) && termsIn(raw).some(term => isMost(term, raw));
+/**
+ * "Add the cheapest one", "order the most expensive dish now", "sabse sasta dessert add kar do": the search that finds it, and how many of it.
+ * Null when there is anything else in the message.
+ */
+export function theMost(raw: string): { sort: Sort; search: Find['search']; quantity?: number } | null {
+  if (!addsTheMost(raw, true) || partsOf(raw).length > 1) return null;
+  const [terms, counts] = [termsIn(raw), countsIn(raw)];
+  const [first, ...more] = terms.filter(term => term.sort);
+  const kinds = terms.filter(term => !term.sort);
+  if (!first || !isMost(first, raw) || more.length || counts.length > 1 || kinds.some(term => term.wants === false || term.or || !['name', 'cuisine', 'mark', 'taste'].includes(term.meaning!.is)) || kinds.filter(term => term.meaning!.is === 'name').length > 1) return null;
+  // "Under 200" and "for my colleagues" are for somebody who can read all of it.
+  if (priceIn(raw) || minutesIn(raw) !== null || kitchensIn(raw).length || placesIn(tidy(raw), 6).length || unread(raw).some(word => !/^(?:menu|city|town|list|available|whole|entire|whatever|whichever|sabse|kar|karke|karein|kijiye)$/.test(word))) return null;
+  return { sort: first.sort!, search: terms.reduce((all, term) => plus(all, term), {} as Find['search']), ...(counts[0]! > 1 && { quantity: counts[0] }) };
 }
 /** Words that only make a question of it. */
 const ofQuestions = new Set(('dene dena deni denge kaise ' + 'dish dishes food item items meal meals label labels allergen allergens allergy allergies allergic ingredient ingredients contain contains containing contained inside include includes included safe okay eat eaten eating free friendly suitable milk please check read list listed content contents ' +

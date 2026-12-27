@@ -81,7 +81,7 @@ test('"something lightly spiced" is about the spice, and shows mild dishes', asy
 });
 
 test('where no healthy kitchen is open they hear so and get mild dishes, and nobody claims that a dish is light', async t => {
-  await play(t, [['something light', null, 'No healthy kitchen is open in Pune right now, so these are mild dishes. Which one would you like?', ({ dishes, limits, topic }) => {
+  await play(t, [['something light', null, "There's no healthy kitchen in Pune, so these are mild dishes. Which one would you like?", ({ dishes, limits, topic }) => {
     assert.ok(dishes.length > 0 && dishes.every(d => d.spice <= 2));
     assert.equal(limits.taste, null);
     assert.ok(!topic.cuisine);

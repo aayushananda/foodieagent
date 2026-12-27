@@ -68,12 +68,12 @@ test('"show me biryani" where nobody has it says so, and suggests one dish as a 
   const { app } = await open(t, pune);
   const laid = await app.search({}, { topic: { query: 'biryani' } });
   assert.deepEqual(laid.dishes, []);
-  assert.match(laid.why!.says, /^No open kitchen in Pune has biryani right now\. Would you like [A-Z][\w ]+ instead\?$/);
+  assert.match(laid.why!.says, /^No restaurant in Pune has biryani\. Would you like [A-Z][\w ]+ instead\?$/);
   assert.ok(laid.why!.says.includes(laid.why!.instead!.name.replace(/ \(.*/, '')));
   const { offer, says } = shows(laid, nothing, { query: 'biryani' });
   assert.deepEqual([says, offer!.act], [laid.why!.says, { do: 'open', dish: laid.why!.instead!.id }]);
   // The same for something that nobody sells anywhere.
-  assert.match((await app.search({}, { topic: { query: 'sushi' } })).why!.says, /^No open kitchen in Pune has sushi right now\./);
+  assert.match((await app.search({}, { topic: { query: 'sushi' } })).why!.says, /^No restaurant in Pune has sushi\./);
 });
 
 test('the smallest change that helps is named, and it opens a lid', async t => {
@@ -151,7 +151,7 @@ for (const [mode, provider] of [['rules', disabled], ['model', offlinePlanner]] 
   assert.deepEqual([sweet.says, sweet.table!.dishes.length, sweet.table!.dishes.every(d => d.cuisine === 'Desserts')], [sweet.table!.why!.says, 6, true]);
   const biryani = (await app.ask('show me biryani', { fresh: true })).answer;
   assert.deepEqual([biryani.table!.dishes, biryani.says], [[], biryani.table!.why!.says]);
-  assert.match(biryani.says, /^No open kitchen in Pune has biryani right now\. Would you like .+ instead\?$/);
+  assert.match(biryani.says, /^No restaurant in Pune has biryani\. Would you like .+ instead\?$/);
   // A yes means that dish, and it only looks. Nothing is on the bill.
   const instead = (await app.ask('yes', { limits: biryani.limits, topic: biryani.topic })).answer;
   assert.deepEqual([instead.lead, instead.cart.lines], ['results', []]);
@@ -170,7 +170,7 @@ test('search_restaurants tells every program which limit is in the way', async t
   assert.deepEqual([jain.code, jain.limits], ['DIET_CONFLICT', ['jain_only']]);
   const none = await find({ query: 'sushi' });
   assert.deepEqual([none.code, none.closest, none.limits], ['NOT_AVAILABLE', [], []]);
-  assert.match(none.message, /^No open kitchen in Pune has sushi right now\./);
+  assert.match(none.message, /^No restaurant in Pune has sushi\./);
   // The same when the allergens are saved in the account.
   await db.query("UPDATE principals SET allergens=ARRAY['dairy','peanut'] WHERE id=$1", [principal.id]);
   const dairy = await find({ cuisine: 'Desserts' });
@@ -181,8 +181,8 @@ test('search_restaurants tells every program which limit is in the way', async t
 test('a dish keeps the whole name it has on the menu, and a word such as "veg" in front of others stays a limit', async t => {
   const { app } = await open(t, { profile: { city: 'Bengaluru' } });
   const words = async (name: string) => (await app.search({}, { topic: { with: [name] } })).why?.says;
-  assert.match((await words('veg dum biryani'))!, /^No open kitchen in Bengaluru has veg dum biryani right now\./);
-  assert.match((await words('veg thali'))!, /^No open kitchen in Bengaluru has veg thali right now\./);
+  assert.match((await words('veg dum biryani'))!, /^No restaurant in Bengaluru has veg dum biryani\./);
+  assert.match((await words('veg thali'))!, /^No restaurant in Bengaluru has veg thali\./);
   const manchurian = await app.search({ price: 100 }, { topic: { with: ['veg manchurian'] } });
   assert.match(manchurian.why!.says, /^The cheapest veg Manchurian that's open now costs ₹\d+, and your limit is ₹100\.$/);
   // "Pao" is bread everywhere else.

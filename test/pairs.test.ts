@@ -28,7 +28,7 @@ test('"anything sweet" is a sweet, and "sweet corn soup" is a soup that nobody s
   assert.ok(sweet.table!.dishes.length >= 6 && sweet.table!.dishes.every(d => d.cuisine === 'Desserts'));
   const soup = await say('sweet corn soup', { fresh: true });
   assert.deepEqual(soup.table!.dishes, []);
-  assert.match(soup.says, /^No open kitchen in Bengaluru has sweet corn soup right now\./);
+  assert.match(soup.says, /^No restaurant in Bengaluru has sweet corn soup\./);
   assert.doesNotMatch(soup.says, /Rasmalai|Gulab Jamun|Fruit Custard|Brownie|Chikki/);
 });
 

@@ -26,9 +26,10 @@ export type Pending = { kind: 'approve' | 'extra'; quote: Result<'preview_order'
   | { kind: 'cheaper'; quantity: number; line?: string; anyway?: Step[]; over?: Over[] } | { kind: 'cancel'; order: string }
   /**
    * Genie waits for the name of a dish: to add it, or to put it in the place of a line on the bill. `among` has the ones it has just named, in
-   * that order, and `of` every one that it could be. Without either of them it could be any dish on the table.
+   * that order, and `of` every one that it could be. Without either of them it could be any dish on the table. `across` when these are from the
+   * whole city, because the only dish on the bill makes way: then nothing else is lost with its kitchen.
    */
-  | { kind: 'clarify'; replace: boolean; quantity?: number; line?: string; among?: string[]; of?: string[]; /** The same as buttons, with price and time. */ labels?: string[] }
+  | { kind: 'clarify'; replace: boolean; quantity?: number; line?: string; across?: true; among?: string[]; of?: string[]; /** The same as buttons, with price and time. */ labels?: string[] }
   /** Genie has asked which of several orders to cancel. Every order is a button with exactly this label. */
   | { kind: 'which'; orders: { id: string; label: string }[] }
   /**

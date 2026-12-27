@@ -76,10 +76,10 @@ test('a dish is only offered in the place of another when it is like it', async 
   const dal = await ask('dal');
   assert.match(dal.says, /^No open kitchen in Chennai has dal right now\. Would you like Idli Sambar instead\?$/);
   assert.equal(dal.table!.why!.instead!.mark, 'veg');
-  // The best rated dish of the city is no ice cream.
-  for (const [text, name] of [['ice cream', 'ice cream'], ['something sweet', 'anything sweet'], ['north indian food', 'North Indian food'], ['naan', 'naan']]) {
+  // The best rated dish of the city is no ice cream. North Indian food there is, from a kitchen that takes no orders.
+  for (const [text, none] of [['ice cream', 'No restaurant in Chennai has ice cream.'], ['something sweet', 'No restaurant in Chennai has anything sweet.'], ['north indian food', 'No open kitchen in Chennai has North Indian food right now.'], ['naan', 'No restaurant in Chennai has naan.']]) {
     const { says, table } = await ask(text!);
-    assert.equal(says, `No open kitchen in Chennai has ${name} right now. Shall I show you the best rated dishes?`);
+    assert.equal(says, `${none} Shall I show you the best rated dishes?`);
     assert.equal(table!.why!.instead, null);
   }
 });

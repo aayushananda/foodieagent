@@ -319,7 +319,12 @@ function checked(sentence: string, q: Question, t: Truth, { seats, offer }: Show
     if (t.open.length) wrong.push('there is one');
     if ((time ?? null) !== (t.later && spoken(t.later))) wrong.push(t.later ? `one has it from ${spoken(t.later)}` : 'nobody will have it later');
     if (t.closed ? open || end === ' right now' : !open) wrong.push(t.closed ? 'no kitchen is open' : 'some kitchens are closed');
+    if (end === ' right now' && !t.all.length) wrong.push('nobody has it at any other time either');
     return wrong;
+  }
+  // Nobody ever has it, and the closed ones don't have it either.
+  if ((m = /^No restaurant in (.+?) has (.+)$/.exec(sentence))) {
+    return [...(m[1] === q.city ? [] : [`they are in ${q.city}`]), ...(q.food.any.test(m[2]!) ? [] : [`“${m[2]}” isn't what they asked for`]), ...(t.all.length ? ['one of them has it'] : []), ...(t.closed ? ['no kitchen is open'] : [])];
   }
   // A word that nobody here knows. No kitchen may have it, closed ones included.
   if ((m = /^No menu in (.+?) mentions “(.+)”$/.exec(sentence))) {
@@ -419,7 +424,7 @@ export function judge(q: Question, t: Truth, shown: Shown, strict = true): Fault
       else for (const what of wrong) fault(6, `“${sentence}”: ${what}`);
     }
     if (!fits.length && open.length && !/\b(?:limit|less than|avoid|you only eat|you don't eat|marked Jain|vegetarian|meat|exactly)\b/.test(says)) fault(4, `the words don't say why: “${says}”`);
-    if (!open.length && !/^(?:Every kitchen .* )?No (?:(?:open )?kitchen|menu in .+ mentions)|^Every kitchen .*, and none of them has /.test(says)) fault(4, `nobody has it, and the words don't say so: “${says}”`);
+    if (!open.length && !/^(?:Every kitchen .* )?No (?:(?:open )?kitchen|restaurant|menu in .+ mentions)|^Every kitchen .*, and none of them has /.test(says)) fault(4, `nobody has it, and the words don't say so: “${says}”`);
     // The line at the top says how the request was read.
     const { price, minutes, diet, avoid } = limits;
     const parts = [

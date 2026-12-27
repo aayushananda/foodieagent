@@ -52,6 +52,8 @@ export interface Where {
   later?: boolean;
   /** Only the dishes on the table are known. */
   here?: boolean;
+  /** A kitchen in the city does have it, and takes no orders. Nobody knows until when. */
+  off?: boolean;
 }
 export interface Why {
   /** The limits in the way of the nearest dish. With one kind, one change is enough. */
@@ -213,20 +215,24 @@ function closest(c: Case, w: Within, wish: Wish, hi: boolean) {
   return `The closest ${wish.many || wish.one === 'dish' ? 'match' : wish.one} is ${short(c.name)}, but it ${against(c, w)}.`;
 }
 
-/** Nobody has it. `until` is when the first kitchen that does have it opens. With `later`, these words go on where `shut` stops. */
+/** A kitchen that they have chosen doesn't have it. With `later`, these words go on where `shut` stops. The page needs no more than this. */
+export const lacks = ({ any }: Wish, { kitchen, later }: Where) => `${later ? 'It' : kitchen} doesn't have ${any}.`;
+/** Nobody has it. `until` is when the first kitchen that does have it opens. "Right now" is only for a dish that a closed kitchen has. With `later`, these words go on where `shut` stops. */
 export function nowhere(wish: Wish, where: Where, until: string | null, instead: string | null, hi = false): string {
-  const { kitchen, city, later } = where;
+  const { kitchen, city, later, off } = where;
   const { any } = wish;
   const [no, ask] = hi ? [
     kitchen ? `${later ? 'Us' : kitchen + ' '}mein ${any} nahi hai.` : until ? `${later ? 'Kisi' : `${city} mein ${until} se pehle kisi kitchen`} mein ${any} ${later ? until + ' se pehle ' : ''}nahi milega.`
-      : later ? `Kisi mein ${any} nahi hai.` : `${city} mein abhi kisi khule kitchen mein ${any} nahi hai.`,
+      : later ? `Kisi mein ${any} nahi hai.` : `${city} mein ${off ? 'abhi kisi khule kitchen' : 'kisi restaurant'} mein ${any} nahi hai.`,
     instead && `Uski jagah ${kindOf(instead)} chalega?`,
   ] : [
-    kitchen ? `${later ? 'It' : kitchen} doesn't have ${any}.` : `${later ? 'None of them' : 'No open kitchen in ' + city} has ${any}${until ? ' until ' + until : later ? '' : ' right now'}.`,
+    kitchen ? lacks(wish, where) : `${later ? 'None of them' : `No ${until || off ? 'open kitchen' : 'restaurant'} in ${city}`} has ${any}${until ? ' until ' + until : off && !later ? ' right now' : ''}.`,
     instead && `Would you like ${kindOf(instead)} instead?`,
   ];
   return ask ? no + ' ' + ask : no;
 }
+/** Whether these words of `nowhere` say that a closed kitchen has it. */
+export const onlyNow = /\b(?:right now|abhi)\b/;
 /** Nothing can be ordered at this moment. `opens` is null when nobody knows when that changes. `more` is what there is to say about later. */
 export function shut(where: Where, opens: string | null, hi = false, more = ''): string {
   const { kitchen, city } = where;

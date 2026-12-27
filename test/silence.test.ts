@@ -80,7 +80,7 @@ test('a wish that no menu can answer gets an honest sentence, from the tools and
   assert.equal((await find({ without: ['italian'] })).total_matches, all);
   assert.equal((await find({ without: ['romantic'] })).nothing_fits!.message, "The menu doesn't say which dishes are romantic.");
   // Food that people know is another matter: there is none, and something close to it is an idea.
-  assert.match((await find({ with: ['pizza'] })).nothing_fits!.message, /^No open kitchen in Pune has pizza right now\. Would you like .+ instead\?$/);
+  assert.match((await find({ with: ['pizza'] })).nothing_fits!.message, /^No restaurant in Pune has pizza\. Would you like .+ instead\?$/);
 });
 
 /** Questions about what no menu says. The first dish is Butter Chicken, and the second one Jeera Rice. */

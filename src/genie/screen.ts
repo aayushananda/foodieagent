@@ -11,7 +11,8 @@ export const turnInput = z.strictObject({
   screenDishIds:z.array(id).max(6).refine(ids=>new Set(ids).size===ids.length).optional(),
   openDishId:id.nullable().optional(),
 }).refine(e=>!e.openDishId||!e.screenDishIds?.length||e.screenDishIds.includes(e.openDishId));
-export type Event = z.infer<typeof turnInput>;
+/** `opening` when the two dishes of the opening page are all there is to see. */
+export type Event = z.infer<typeof turnInput> & { opening?: true };
 
 // Accept only ordered IDs. Resolve their kitchen in this city and re-read the
 // menu over the authorized MCP connection. No client price or label is trusted.

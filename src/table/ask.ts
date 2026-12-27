@@ -226,7 +226,7 @@ export class Table {
     };
     const store = new Watched(this.commerce.db);
     const genie = new Controller(store, this.heard, this.hooks);
-    const event = { version, id: randomUUID(), text: input.text, ...screen };
+    const event = { version, id: randomUUID(), text: input.text, ...screen, ...(input.fresh && { opening: true as const }) };
     try {
       await this.thoughts.run(thoughts, () => measureTurn(() => genie.turn(session, port, user, event, (tool, status) => {
         begun();

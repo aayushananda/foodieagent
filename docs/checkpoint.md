@@ -2,7 +2,7 @@
 
 # Local interface for independent QA
 
-This workspace was empty, with no Git repository, before Aayush confirmed personal unlock on 21 December 2026. Local Git initialization followed at 18:52 IST. The exact dashboard unlock time and personal deadline were not supplied. The [organizer rules](https://acciojob.com/aiopen/rules) list 26 December, 11:59 pm IST for submission. The first commit starts this implementation. The current request assigns implementation and developer tests to this session, overriding the agent assignment in the planning notes. Independent acceptance remains separate.
+This workspace was empty, with no Git repository, before the owner confirmed personal unlock on 21 December 2026. Local Git initialization followed at 18:52 IST. The exact dashboard unlock time and personal deadline were not supplied. The [organizer rules](https://acciojob.com/aiopen/rules) list 26 December, 11:59 pm IST for submission. The first commit starts this implementation. The current request assigns implementation and developer tests to this session, overriding the agent assignment in the planning notes. Independent acceptance remains separate.
 
 No original participant brief, starter schemas, catalog or official examples were available at setup. Real IDs, restrictions, hours, city names and units remain unverified. The [schema snapshot](schema.json) is provisional. Regenerate with `npm run schema`. Recheck against organizer sources before importing real data. Keep the raw pack and evaluation material outside this repository.
 

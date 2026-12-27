@@ -56,7 +56,7 @@ The [Inspector CLI setup](development.md#verify) requires the isolated local ins
 
 The participant brief at line 35 includes `"budget": 500` in its example. Line 41 asks for a profile with “a default budget” for account signup. The build contract at line 21 also gives a ₹500 example. The pack README at line 11 describes a “profile (diet, allergens, city)”. The archive provides no separate evaluator validation schema or rupee default for an absent field. The baseline app-generated [schema](schema.json) required budget. Of the 40 public profile objects, 39 actually omit it.
 
-**Decision for Aayush.** Accept omission only on the evaluator route. Store SQL NULL as absence of a profile cap. This interpretation reconciles the supplied profiles and examples but no organizer line explicitly defines uncapped semantics. If a mandatory default is specified later, revise this single input policy and handle existing NULL rows explicitly. Never infer ₹500 from an example. An omitted profile cap permits otherwise eligible orders above ₹500, subject to request constraints and high-value confirmation.
+**Decision for the owner.** Accept omission only on the evaluator route. Store SQL NULL as absence of a profile cap. This interpretation reconciles the supplied profiles and examples but no organizer line explicitly defines uncapped semantics. If a mandatory default is specified later, revise this single input policy and handle existing NULL rows explicitly. Never infer ₹500 from an example. An omitted profile cap permits otherwise eligible orders above ₹500, subject to request constraints and high-value confirmation.
 
 Minimal body for `POST /api/eval/token`
 

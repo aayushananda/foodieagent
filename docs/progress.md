@@ -1,6 +1,6 @@
 # Twiggy handoff · 21 December 2026
 
-Aayush confirmed personal unlock before the empty workspace was initialized at 18:52 IST. The [organizer rules](https://acciojob.com/aiopen/rules) list 26 December at 11:59 pm IST for submission. The exact personal deadline was not supplied. The updated brief continued implementation beyond the [synthetic checkpoint](checkpoint.md) and reserved independent QA for a separate run.
+The owner confirmed personal unlock before the empty workspace was initialized at 18:52 IST. The [organizer rules](https://acciojob.com/aiopen/rules) list 26 December at 11:59 pm IST for submission. The exact personal deadline was not supplied. The updated brief continued implementation beyond the [synthetic checkpoint](checkpoint.md) and reserved independent QA for a separate run.
 
 ## Original backend evidence
 

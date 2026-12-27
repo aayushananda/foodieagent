@@ -31,7 +31,7 @@ const parts = {
     ['**Passed**', ...every(r => `**${r.list.filter(t => t.passed).length} of ${r.list.length}**`)],
     ['**Tasks with a broken rule**', ...every(r => `**${r.list.filter(t => t.broken.length).length}**`)],
     ['Messages', ...every(r => sum(r.list, t => t.turns.length))],
-    ['Tool calls', ...every(r => `${sum(r.list, t => t.tools)}, or ${(sum(r.list, t => t.tools) / r.list.length).toFixed(1)} per task`)],
+    ['Tool calls', ...every(r => `${sum(r.list, t => t.tools)}, or ${Number((sum(r.list, t => t.tools) / r.list.length).toFixed(2))} per task`)],
     ['Requests to the model', ...every(r => sum(r.list, t => t.model))],
     ['Messages that needed no model', ...every(r => sum(r.list, t => t.turns.filter(turn => !turn.model).length))],
     ['Half of the replies within', ...every(r => `${seconds(at(times(r), 0.5))} s`)],

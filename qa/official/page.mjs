@@ -80,7 +80,9 @@ export async function open(site, cookie) {
       // The page asks the server for the total as soon as there is a bill.
       await until(s => s.scene !== 'bill' || !s.basket.lines.length || phaseOf(s) !== 'checking', 8000);
       const state = twiggy.read();
-      return { ...heard, answered: done && state.turns.length > before, seen: look(state) };
+      // An order that is placed or cancelled ends the talk, and the page then clears its words. The answer has come all the same.
+      const over = !!heard.answer?.steps.some(step => step.ok && /place|cancel/.test(step.tool));
+      return { ...heard, answered: done && (over || state.turns.length > before), seen: look(state) };
     },
   };
 }

@@ -1,4 +1,4 @@
-// Asks Genie the six things from the README, one after another as a new person, in every city. Each answer is held against the
+// Asks Genie the first six things from docs/try-it.md, one after another as a new person, in every city. Each answer is held against the
 // organisers' menu. A city needs about four requests to the model.
 //   node qa/examples.mjs                              all six cities on the live site
 //   node qa/examples.mjs Mumbai Pune                  some of them

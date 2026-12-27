@@ -66,6 +66,6 @@ try {
   if ((await page.locator('body').innerText()).includes(secret)) throw new Error('The token is on the page');
   console.log(`${calls.join(', ')} with MCP Inspector ${version} on ${await commit()}. The order is ${status}.`);
 } finally { await browser.close(); }
-execFileSync('ffmpeg', ['-y', '-loglevel', 'error', '-i', '.local/pictures/inspector.png', '-vf', 'scale=1600:-2:flags=lanczos', '-q:v', '3', 'docs/images/inspector.jpg']);
-console.log(`docs/images/inspector.jpg, ${Math.round(statSync('docs/images/inspector.jpg').size / 1024)} KB`);
+execFileSync('ffmpeg', ['-y', '-loglevel', 'error', '-i', '.local/pictures/inspector.png', '-vf', 'scale=1600:-2:flags=lanczos', '-q:v', '3', 'docs/assets/inspector.jpg']);
+console.log(`docs/assets/inspector.jpg, ${Math.round(statSync('docs/assets/inspector.jpg').size / 1024)} KB`);
 process.exit(0);

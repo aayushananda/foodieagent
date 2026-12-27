@@ -13,8 +13,12 @@ const wording = new Set(readPack().tasks.flatMap(({ text }) => {
   const words = plain(text).split(' ');
   return words.length <= run ? (words.length > 2 ? [words.join(' ')] : []) : words.slice(run - 1).map((_, i) => words.slice(i, i + run).join(' '));
 }));
-// The customer's own correction, which is what anybody would say, and the example that stands on the opening page of the site.
-for (const free of ['make it two', 'something spicy under 300']) wording.delete(free);
+// The customer's own correction, which is what anybody would say, and the example that the organisers have published in their brief.
+wording.delete('make it two');
+for (const example of ["order something spicy under 300 that arrives in 30 minutes, no peanuts, I'm vegetarian", "something spicy under 300 in 30 minutes, no peanuts, I'm vegetarian"]) {
+  const words = plain(example).split(' ');
+  for (let i = 0; i + run <= words.length; i++) wording.delete(words.slice(i, i + run).join(' '));
+}
 
 const me = [git('config', 'user.name'), git('config', 'user.email').split('@')[0], userInfo().username].map(plain).filter(name => name.length > 3);
 const shapes = {
@@ -34,7 +38,7 @@ export function leaksIn(text) {
 
 const files = [...new Set([
   ...git('diff', '--name-only', process.argv[2] ?? git('merge-base', 'origin/main', 'HEAD')).split('\n'), ...git('ls-files', '--others', '--exclude-standard').split('\n'),
-])].filter(file => file && existsSync(file) && !/\.(?:jpg|gif|png)$/.test(file));
+])].filter(file => file && existsSync(file) && !/\.(?:jpg|gif|png|webp)$/.test(file));
 // The check has to find a planted one of each kind first.
 const planted = [readPack().tasks[1].text, git('config', 'user.name'), 'gsk_' + 'a'.repeat(20), 'Bearer ' + 'b'.repeat(43), 'postgres://' + 'a:b@c', 'someone' + '@mail.com'];
 if (planted.some(text => !leaksIn(text).length)) throw new Error('The check itself is broken.');

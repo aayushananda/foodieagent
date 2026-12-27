@@ -22,7 +22,7 @@ The initial launcher read only the shell. Both credential fields were present in
 | Groq openai/gpt-oss-120b | BLOCKED | 0 | 0 | 20 | 0 |
 | Gemini gemini-3.8-flash | BLOCKED | 0 | 0 | 20 | 0 |
 
-Both need Aayush's free-only confirmation for the specific account or project behind that key, plus measured remaining daily requests and tokens for that route. No live latency or token breakdown exists. Input, output, reasoning and cached token consumption from inference were all zero. Known provider spend ₹0. Billing rates and account quotas are unknown. The 40 unspent experiment slots are independent of account capacity.
+Both need the owner's free-only confirmation for the specific account or project behind that key, plus measured remaining daily requests and tokens for that route. No live latency or token breakdown exists. Input, output, reasoning and cached token consumption from inference were all zero. Known provider spend ₹0. Billing rates and account quotas are unknown. The 40 unspent experiment slots are independent of account capacity.
 
 ## Five matched offline cases
 

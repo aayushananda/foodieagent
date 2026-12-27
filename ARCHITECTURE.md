@@ -15,9 +15,9 @@ flowchart TD
 
 - **The commerce API** knows the kitchens, the menus, the bills and the orders, and it holds every rule: diet, allergies, budget and opening hours. Each action goes through one function, [`Commerce.execute`](src/commerce.ts).
 - **The MCP server** offers eight of these actions as tools at `/mcp`. Each tool has a typed input and output ([contract.ts](src/contract.ts)), and each request needs the token of one person. The same tools are also there as plain web requests, such as `POST /api/view_cart`.
-- **Genie** is the assistant on the web page. **It uses the same MCP tools as everyone else.** It calls `/mcp` as a client and can't reach the menu, the bills or the orders in any other way. If a rule stops Claude or Cursor, it stops Genie too.
+- **Genie** is the assistant on the web page. **It uses the same MCP tools as everyone else.** It calls `/mcp` as a client for every search, every change and every order. If a rule stops Claude or Cursor, it stops Genie too. Only for “my usual” does it look up a person's own old orders directly, because no tool lists them.
 
-The buttons on the page skip MCP, but they run the same function with the same rules.
+The buttons on the page skip MCP, but every change and every order runs the same function. The dishes on the page are chosen with the same rules, too ([lay.ts](src/table/lay.ts)).
 
 ## Why the confirmation id lives in code
 
@@ -44,11 +44,34 @@ On our own page, code also checks the yes itself. Only a clear yes, typed as the
 ## How Genie decides to ask or to act
 
 1. **Code reads the message first.** If there is only one way to understand it, code answers without the model. Examples are a button, “add the first one”, “make it two”, or a question about a label.
-2. **Otherwise the model sorts it** into one of five kinds: find dishes, look something up, change the bill, talk, or ask back. The model never writes the answer and never calls a tool by itself. It doesn't see ids, addresses or the saved profile.
+2. **Otherwise the model sorts it** into one of five kinds: find dishes, look something up, change the bill, talk, or ask back. If Genie has just asked something, there is a sixth: an answer to that. The model never writes the reply and never calls a tool by itself. It doesn't see ids, addresses or the saved profile.
 3. **Code compares the model's plan with the words.** Did the customer really ask for a change? Is that price in the message? If the words can only mean one thing, code corrects the plan.
 4. **Genie asks** if the words can mean two things, if it isn't clear which dish is meant, or if a message is only a wish such as “something nice”. If a limit is in the way, it names the limit.
 5. **Genie acts** without asking only when nothing can go wrong: searching, looking something up, or a change that the customer asked for in their own words. It never orders without asking.
 6. **Code writes the answer** from what the tools gave back, and compares every name, price and label in it with those facts before it goes out.
+
+## Where a person's limits are kept
+
+- **Saved limits**, the ones under “My limits”, are in the account (`principals`).
+- **What somebody says for this order**, such as “under ₹300” or “no peanuts”, is in the saved state of the talk (`conversations`), and so it survives a reload.
+
+Both count together, and the stricter one wins. A price, a time and a spice level last until the order is placed. A diet and an allergy stay after that.
+
+**The code enforces them, and not the model,** because a model that is right 99 times still serves the peanut once. The model hears which limits hold and may suggest a new one. But every number has to be in the person's own words, and a limit only goes when the words speak of it. Code then puts the limits into every search, every change and every bill. An allergy is even checked twice: when Genie calls a tool, the server reads it from the saved talk again, so a call that forgot it is refused.
+
+## Why a spoken yes is as safe as a typed one
+
+Speaking only fills in the question box. The browser records, Sarvam writes down the words, and the page presses the same Ask button a second later. From there on, Genie can't tell that the words were spoken: it is the same message with the same rules. There is no second way to order.
+
+So a spoken yes counts only if Genie has just shown exactly this bill, nothing has changed since, and it is a clear yes. If Sarvam mishears something, the wrong words stand in the box before they are sent. “Haan, lekin abhi order mat karo” (yes, but don't order yet) orders nothing. More in [how voice works](docs/voice.md).
+
+## One failure, and what it changed
+
+One of the test conversations began with “what can you do for 200 rupees and 40 minutes?” Genie answered “Hi! Tell me what you feel like eating.” Two messages later, a roll that takes 67 minutes was on the bill.
+
+**The cause was a rule and not the model.** Code took “what can you do” for a question about Genie, answered it alone, and so neither limit was saved. Everything after that went on without them.
+
+**The repair has two parts.** That rule now steps aside when a message names a price or a time. And a limit in somebody's words is now kept, whatever the model makes of the rest. [One test](test/next-dish.test.ts) asks almost the same question, and [another one](test/holds-anyway.test.ts) plays such messages with a model that is wrong on purpose. The [report](docs/evaluation/2026-12-27-new-conversations.md) has this miss and all the others.
 
 ## How an order moves to your door
 
@@ -76,7 +99,7 @@ The delivery time is the cooking time plus three minutes for each kilometre from
 | `cart_lines`, `cart_edits` | The dishes on the bill, and the changes that were made to it |
 | `quotes` | The confirmations: person, bill, total and expiry |
 | `orders` | The orders, with the prices of that moment |
-| `conversations` and their events | Where each person is in their talk with Genie |
+| `conversations` and their events | Where each person is in their talk with Genie, and the limits they have named there |
 | `genie_grants` | Permits for Genie. Each is valid for one request and 30 seconds |
 
 - **The token decides who you are.** No tool takes a person as an input, so nobody can ask for the bill or the order of somebody else. Every question to the database also names the owner. Somebody else's order is “not found”.

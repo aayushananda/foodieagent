@@ -57,12 +57,12 @@ test('two things in one message: what is on the menu is shown, and the other one
   const both = (...dishes: string[]) => find({ together: dishes.map(dish => ({ dish, count: 1 })) });
   // Nobody sells the drink, however the model takes the message apart.
   const cases: [say: string, model: Proposal, words: RegExp][] = [
-    ['add a gulab jamun and a coke', both('gulab jamun', 'coke'), /^No open kitchen in Bengaluru has coke right now\. Here's what fits\. Which one would you like\?$/],
-    ['ek gulab jamun aur ek coke', both('gulab jamun', 'coke'), /^Bengaluru mein abhi kisi khule kitchen mein coke nahi hai\. /],
+    ['add a gulab jamun and a coke', both('gulab jamun', 'coke'), /^No restaurant in Bengaluru has coke\. Here's what fits\. Which one would you like\?$/],
+    ['ek gulab jamun aur ek coke', both('gulab jamun', 'coke'), /^Bengaluru mein kisi restaurant mein coke nahi hai\. /],
     ['add a gulab jamun and a coke', change({ do: 'add', dish: 'gulab jamun', count: 1, rest: 'a coke' }), /Which one would you like\? After that, I'll go on with “a coke”\.$/],
-    ['I would love a gulab jamun and a coke', find({ with: ['gulab jamun'], rest: 'a coke' }), /Which one would you like\? No open kitchen in Bengaluru has coke right now\./],
+    ['I would love a gulab jamun and a coke', find({ with: ['gulab jamun'], rest: 'a coke' }), /Which one would you like\? No restaurant in Bengaluru has coke\./],
     // Two dishes and not a word more need no model.
-    ['gulab jamun and a coke', change({ do: 'order' }), /^No open kitchen in Bengaluru has coke right now\. Here's what fits\. Which one would you like\?$/],
+    ['gulab jamun and a coke', change({ do: 'order' }), /^No restaurant in Bengaluru has coke\. Here's what fits\. Which one would you like\?$/],
   ];
   for (const [say, model, words] of cases) {
     await h.web.say('New search');
@@ -74,7 +74,7 @@ test('two things in one message: what is on the menu is shown, and the other one
   // Two of three are there, so they come as one order.
   answer = both('gulab jamun', 'rasmalai', 'pepsi');
   const sets = await h.web.say('a gulab jamun, a rasmalai and a pepsi');
-  assert.match(sets.message!, /^No open kitchen in Bengaluru has pepsi right now\. Each set comes from one kitchen\. Which one would you like\?$/);
+  assert.match(sets.message!, /^No restaurant in Bengaluru has pepsi\. Each set comes from one kitchen\. Which one would you like\?$/);
   assert.ok(sets.choices.length && sets.choices.every(d => /Gulab Jamun.* \+ .*Rasmalai/.test(d.name)));
   // Something that isn't a dish of its own belongs to all of it.
   answer = find({ with: ['dosa'], rest: 'nothing with nuts' });

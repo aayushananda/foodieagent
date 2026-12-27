@@ -2,7 +2,7 @@ import type { Cart, SearchInput, SearchOutput } from '../contract.ts';
 import type { Principal } from '../profile.ts';
 import { toPaise } from '../units.ts';
 import { has, listed, meaningOf } from '../wants.ts';
-import { join, why } from '../why.ts';
+import { join, onlyNow, why } from '../why.ts';
 import type { Gateway } from './client.ts';
 import type { Choice, Match, Requirement } from './store.ts';
 import { binding, cap } from './intent.ts';
@@ -74,7 +74,7 @@ type Nothing = NonNullable<SearchOutput['nothing_fits']>;
  * Two or three dishes from one kitchen. Reads every page before it compares sets, because an incomplete list can't tell whether
  * there is one. When there is none, it says why.
  */
-export async function sets(api: Gateway, cart: Cart, args: SearchInput, parts: Requirement[], user: Principal, hi: boolean): Promise<{ choices: Choice[]; nothing?: Nothing; absent?: string[] }> {
+export async function sets(api: Gateway, cart: Cart, args: SearchInput, parts: Requirement[], user: Principal, hi: boolean): Promise<{ choices: Choice[]; nothing?: Nothing; absent?: string[]; off?: boolean }> {
   const { query: _query, quantity: _quantity, offset: _offset, ...search } = args;
   const names = parts.map(part => part.name);
   const saved = (user.budget_paise ?? Infinity) / 100;
@@ -94,14 +94,16 @@ export async function sets(api: Gateway, cart: Cart, args: SearchInput, parts: R
   const empty = { limits: [], closest: [] };
   // One of them may be missing altogether, or stopped by a limit on its own.
   const absent: string[] = [];
+  /** A closed kitchen has one of them. The search says so itself. */
+  let off = false;
   let nothing: Nothing | undefined;
   for (const { name, quantity } of parts) {
     const alone = await api.call('search_restaurants', { ...search, ...(meaningOf(name).is === 'name' ? { query: name } : { with: [...search.with ?? [], name] }), quantity, limit: 1 }, { bound: binding(cart), hi });
-    if (alone.nothing_fits?.code === 'NOT_AVAILABLE') absent.push(name);
+    if (alone.nothing_fits?.code === 'NOT_AVAILABLE') { absent.push(name); off ||= onlyNow.test(alone.nothing_fits.message); }
     nothing ??= alone.nothing_fits;
   }
   // Nobody has the coke, but the gulab jamun is there.
-  if (absent.length && absent.length < parts.length) return { choices: [], absent };
+  if (absent.length && absent.length < parts.length) return { choices: [], absent, off };
   // "Chai and samosa": nobody has either of them, so the answer names both.
   if (absent.length > 1) return { choices: [], nothing: (await api.call('search_restaurants', { ...search, with_any: names, limit: 1 }, { bound: binding(cart), hi })).nothing_fits ?? nothing };
   if (nothing) return { choices: [], nothing };

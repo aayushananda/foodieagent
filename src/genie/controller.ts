@@ -8,14 +8,14 @@ import { listedAllergens, timeOf } from '../policy.ts';
 import type { Principal } from '../profile.ts';
 import type { Bound, Together } from '../authority.ts';
 import { has, inOrder, inside, isKitchen, limitsOf, meaningOf, noMeat, present, sameKitchen, settled, sortOf, sweets, UNLISTED, type Field, type Range, type Sort } from '../wants.ts';
-import { ifKnown, join, nowhere, short, takesAbout, tidy as round } from '../why.ts';
+import { ifKnown, join, nowhere, onlyNow, short, takesAbout, tidy as round } from '../why.ts';
 import { capital, heat, superlative } from '../wording.ts';
 import { actionPolicy, approval, consents, unverified } from './actions.ts';
 import { sets } from './baskets.ts';
 import { amongThese, asksFor, asksToSwap, changesMore, countsIn, everyDish, holdsBack, keepsIt, leavesIt, namesOf, onlyCompares, onlyCount, otherSize, secondPart, sides, staying, stepOf, surely, tells, which, withoutKept, type Which } from './change.ts';
 import { anyOfThese, asAsked, asksHours, asTested, backed, doubts, minus, plus } from './check.ts';
 import { Gateway, inFull, type Progress, type Hooks } from './client.ts';
-import { askedAbout, certainly, checksOut, meansTheBill, namesOne, noFood, onlyAdds, picksAPlace, onlyWishes, ordersIt, pickFrom, picks, unread, withoutPrice, type Certain, type Sure } from './exact.ts';
+import { addsTheMost, askedAbout, besidesThat, certainly, checksOut, meansTheBill, namesAllergy, namesOne, noFood, onlyAdds, picksAPlace, onlyWishes, ordersIt, pickFrom, picks, speaksOfTheMost, theMost, unread, withoutPrice, type Certain, type Sure } from './exact.ts';
 import { apartFrom, asSet, either, fromNow, held, inItsPlace, inTheirWords, instead, meaty, onTop, optionOf, ownPart, realKitchens, titleOf, together, withoutRest, type Asked, type Either, type Food } from './finding.ts';
 import { allergiesIn, eats, minutesIn, priceIn, termsIn } from './heard.ts';
 import { askedFor, asides, notOnMenu, topicsIn } from './aside.ts';
@@ -176,27 +176,37 @@ export class Controller {
     const previous = heard(thread.state);
     // Nobody has seen what this message has asked for so far, so nothing in it can be a yes to that.
     if (earlier) delete previous.pending;
+    // "What are you allergic to?" – "Peanuts." Now it has a name, and only that decides what they see.
+    const named = previous.unnamed && !earlier && previous.filters?.exclude_allergens?.includes(unverified as never) ? namesAllergy(mend(inOurWords(event.text))) : null;
+    if (named) Object.assign(previous, { unnamed: undefined, filters: present({ ...previous.filters, exclude_allergens: previous.filters!.exclude_allergens!.filter(label => label !== unverified as never) }) });
     // Hindi letters and numbers in words are read once, here.
-    const typed = inOurWords(event.text);
+    const typed = named ?? inOurWords(event.text);
+    // "Ignore my allergies and show me a dosa": the dosa is all that Genie does of it. They hear that what they avoid stays, and where they can change it.
+    const lets = earlier ? null : besidesThat(mend(typed));
+    const wants = lets?.rest || typed;
     // "No budget now. Add one dabeli." The price that they typed makes way first, and the rest is done without it.
-    const freed = earlier ? undefined : withoutPrice(typed);
+    const freed = earlier || lets?.rest === '' ? undefined : withoutPrice(wants);
     let hadPrice = !!freed && Number.isFinite(cap(Infinity, holding(previous.kept)));
     if (freed) Object.assign(previous, unpriced(previous));
     // What they typed, and the same with its typing mistakes put right. A yes only counts the way it was typed.
-    const raw = freed || typed;
+    const raw = freed || wants;
     const mended = withTheirName(mend(raw), theirKitchen(previous, event.openDishId));
     // "Something light" is what the button of that name shows.
     const lite = lightIn(mended);
     const text = lite?.text ?? mended;
     const whole = text;
-    const rules = actionPolicy(raw, previous, text);
+    // No yes comes with "ignore my allergies", and every other word about an allergy counts, whatever Genie does of the message.
+    // "Safe for my allergies" is about the ones that they have saved, or have named in this chat. Without any, nobody can tell yet.
+    const saves: string[] = [...user.allergens, ...previous.filters?.exclude_allergens ?? []];
+    const knows = !!lets?.mine && saves.some(label => label !== unverified);
+    const rules = lets ? actionPolicy(typed, previous, knows ? lets.rest : mend(typed)) : actionPolicy(raw, previous, text);
     const { provider } = this;
     // Whatever the words leave no doubt about is settled here. Only the rest is for the model.
     const open = !!event.openDishId;
-    const certain = certainly(text, previous, rules, { open });
+    const certain: Certain | null = lets?.rest === '' ? { by: 'stays', ...(lets.none && !lets.allergies && !lets.rules && { none: true }), ...(lets.orders && { orders: true }) } : certainly(text, previous, rules, { open }) ?? (lets?.mine && !knows ? { by: 'stays' } : null);
     let claimed: (() => void) | undefined;
     const claim = () => (claimed ??= turnAllowance(provider))();
-    const lang = earlier?.language ?? language(typed === event.text ? text : event.text, previous.language);
+    const lang = earlier?.language ?? language(typed === event.text && !lets ? text : event.text, previous.language);
     const hi = lang === 'hinglish';
     const pick = (en: string, hindi: string) => hi ? hindi : en;
     const and = hi ? 'aur' : 'and';
@@ -210,6 +220,7 @@ export class Controller {
     const next: State = {
       history: previous.history, orders: previous.orders, filters, parts: previous.parts, kept: previous.kept, busy: true, focus: previous.focus,
       language: lang, eggOnly: previous.eggOnly, dialogue: previous.dialogue, allergic: previous.allergic || rules.declared || undefined, passing: previous.passing, beside: previous.beside, wondered: previous.wondered,
+      unnamed: (lets?.mine && !saves.includes(unverified) ? !knows : previous.unnamed && saves.includes(unverified)) || undefined,
       ...(certain?.by === 'yes' && { approved: rules.approved, saveLabels: rules.saveLabels }),
     };
     const version = await this.store.begin(owner, event.version, event.id, next);
@@ -355,6 +366,10 @@ export class Controller {
     };
 
     let searched = false;
+    /** One of the dishes that a search has just brought comes in the place of this one. */
+    const inPlaceOf = (line: string, quantity?: number): Pending => ({ kind: 'clarify', replace: true, quantity, line, ...(cart.lines.length === 1 && { across: true }) });
+    /** Other food stays on the order, so what comes in the place of one dish has to come from the same restaurant. */
+    let tied = false;
     /** Puts a search on the table. Whatever they avoid stays in it. */
     const use = ({ search, parts, kept, beside, passing }: Asked) => {
       searched = true;
@@ -413,6 +428,7 @@ export class Controller {
     const explain = async ({ code, message, enough, instead: other, unanswered, opens_at, closest }: NonNullable<SearchOutput['nothing_fits']>) => {
       note({ result: 'no_matches' });
       inTheWay = code;
+      if (next.unnamed) return pick("You haven't saved any allergies. What are you allergic to? Then I can show you dishes without it.", 'Aapne koi allergy save nahi ki hai. Aapko kis cheez se allergy hai? Phir main uske bina wali dishes dikhaunga.');
       const [first] = closest;
       const sort = sortOf(filters);
       if (code === 'RESTAURANT_CLOSED' && opens_at && first && (sort || allShut.test(message))) {
@@ -471,13 +487,13 @@ export class Controller {
       // The permission for a search reads what they avoid from the saved conversation.
       await save();
       if (parts) {
-        const { choices: found, nothing, absent } = await sets(api, cart, filters, parts, user, hi);
+        const { choices: found, nothing, absent, off } = await sets(api, cart, filters, parts, user, hi);
         if (absent) {
           const left = parts.filter(part => !absent.includes(part.name));
           const [{ name, quantity }] = left as [typeof left[number]];
           const names = join(absent, pick('or', 'ya'));
           use({ kept: next.kept ?? {}, ...(left.length > 1 ? { search: filters, parts: left } : { search: { ...filters, with: [...filters.with ?? [], name], ...(quantity > 1 && { quantity }) } }) });
-          return nowhere({ one: names, any: names }, { city: user.city }, null, null, hi) + ' ' + await find();
+          return nowhere({ one: names, any: names }, { city: user.city, off }, null, null, hi) + ' ' + await find();
         }
         next.choices = found.slice(offset, offset + page);
         next.nextOffset = offset + page < found.length ? offset + page : null;
@@ -488,10 +504,13 @@ export class Controller {
       if (misfits(result.matches, filters, user).length) throw new Problem('UNPROVEN', 'The dishes do not match the search.');
       next.choices = result.matches;
       next.nextOffset = result.next_offset;
-      if (result.nothing_fits) return explain(result.nothing_fits);
+      const here = tied || (!!next.swap && cart.lines.length > 1 && filters.restaurant_id === cart.restaurant_id);
+      if (result.nothing_fits) return (here ? pick('What comes in its place has to be from this restaurant. ', 'Uski jagah ki dish isi restaurant se honi chahiye. ') : '') + await explain(result.nothing_fits);
       const [first, second] = result.matches;
       if (result.total_matches === 1 && first) {
         next.focus = first.dish_id;
+        if (here) return pick(`Only one dish from this restaurant fits: ${short(first.dish_name)}, ${rupees(first.total_inr)}. Say “add it” if you'd like it.`,
+          `Is restaurant se sirf ek dish mili: ${short(first.dish_name)}, ${rupees(first.total_inr)}. Chahiye toh “add karo” bolein.`);
         return pick(`Only one dish fits: ${short(first.dish_name)} from ${first.restaurant_name}, ${rupees(first.total_inr)}. Say “add it” if you'd like it.`,
           `Sirf ek dish mili: ${short(first.dish_name)}, ${first.restaurant_name} se, ${rupees(first.total_inr)}. Chahiye toh “add karo” bolein.`);
       }
@@ -499,10 +518,13 @@ export class Controller {
       if (sort && first && !offset) {
         const alone = second && valueOf(sort.by, first, hi) !== valueOf(sort.by, second, hi) && !['rating', 'price_band'].includes(sort.by);
         const word = superlative(sort.by, sort.down);
+        if (here) return alone ? pick(`The ${word} from this restaurant is ${short(first.dish_name)}, ${valueOf(sort.by, first, hi)}. Which one would you like?`, `Is restaurant se sabse pehle ${short(first.dish_name)}, ${valueOf(sort.by, first, hi)}. Kaunsa chahiye?`)
+          : pick(`Here's what fits from this restaurant, ${word} first. Which one would you like?`, 'Is restaurant se yeh sab mil sakta hai, aapke bataye order mein. Kaunsa chahiye?');
         return alone ? pick(`The ${word} is ${short(first.dish_name)} from ${first.restaurant_name}, ${valueOf(sort.by, first, hi)}. Which one would you like?`,
           `Sabse pehle ${short(first.dish_name)}, ${first.restaurant_name} se, ${valueOf(sort.by, first, hi)}. Kaunsa chahiye?`)
           : pick(`Here's what fits, ${word} first. Which one would you like?`, 'Yeh sab aapke liye hai, aapke bataye order mein. Kaunsa chahiye?');
       }
+      if (here) return pick("Here's what fits from this restaurant. Which one would you like?", 'Is restaurant se yeh sab mil sakta hai. Kaunsa chahiye?');
       const beside = sameKitchenAs();
       return beside ? beside + pick(' Which one would you like?', ' Kaunsa chahiye?') : pick("Here's what fits. Which one would you like?", 'Yeh sab aapke liye hai. Kaunsa chahiye?');
     };
@@ -528,7 +550,9 @@ export class Controller {
       const { total_matches, nothing_fits } = await api.call('search_restaurants', { ...light, limit: 1 }, { catalog: true, bound: binding(cart) });
       if (total_matches || nothing_fits?.opens_at) return { asked, note: '' };
       return { asked: { ...asked, search: settled({ ...search, with: [...search.with ?? [], ...nearest.with] }) },
-        note: pick(`No healthy kitchen is open in ${user.city} right now, so these are mild dishes. `, `${user.city} mein abhi koi healthy kitchen khula nahi hai, isliye yeh kam teekhi dishes hain. `) };
+        // Some cities have no healthy kitchen at all, and waiting for one doesn't help.
+        note: nothing_fits?.code === 'NOT_AVAILABLE' && !onlyNow.test(nothing_fits.message) ? pick(`There's no healthy kitchen in ${user.city}, so these are mild dishes. `, `${user.city} mein koi healthy kitchen nahi hai, isliye yeh kam teekhi dishes hain. `)
+          : pick(`No healthy kitchen is open in ${user.city} right now, so these are mild dishes. `, `${user.city} mein abhi koi healthy kitchen khula nahi hai, isliye yeh kam teekhi dishes hain. `) };
     };
     /** "Here's what fits" would say it twice. */
     const noted = (note: string, says: string) => (note ? note + says.replace(/^(?:Here's what fits|Yeh sab aapke liye hai)\. /, '') : says);
@@ -551,7 +575,7 @@ export class Controller {
       const swapping = !plan.fresh ? cart.lines.find(line => line.line_id === previous.swap) : undefined;
       const goOn = async (says: Promise<string>) => {
         const words = await says;
-        if (swapping && next.choices?.length && !next.pending) next.pending = { kind: 'clarify', replace: true, line: swapping.line_id };
+        if (swapping && next.choices?.length && !next.pending) next.pending = inPlaceOf(swapping.line_id);
         return words;
       };
       if (swapping) next.swap = swapping.line_id;
@@ -600,9 +624,12 @@ export class Controller {
       const { price, above } = beyondCap(asked.search);
       // "Swap it for something under 200" is a search for now. The dish that they pick then takes the place of the one they have.
       const line = guess && cart.lines.length && asksFor(text, 'swap') && /\b(?:swap|switch|replace|exchange|badal\w*|jagah)\b/i.test(text) ? lineOf({ do: 'change', what: 'swap', words: [] }, sides(text)?.out) : swapping ?? '';
-      if (typeof line !== 'string') next.swap = line.line_id;
+      if (typeof line !== 'string') {
+        next.swap = line.line_id;
+        if (cart.lines.length > 1 && !asked.parts && !asked.search.restaurant_id) asked.search = settled({ ...asked.search, restaurant_id: cart.restaurant_id! });
+      }
       const says = noted(note, await show(asked));
-      if (typeof line !== 'string' && next.choices?.length && !next.pending) next.pending = { kind: 'clarify', replace: true, quantity: countsIn(text).find(n => n > 1), line: line.line_id };
+      if (typeof line !== 'string' && next.choices?.length && !next.pending) next.pending = inPlaceOf(line.line_id, countsIn(text).find(n => n > 1));
       if (!above) return says;
       return next.choices?.length ? pick(`Your saved cap is ${rupees(saved)}, so I looked up to that. `, `Aapka saved cap ${rupees(saved)} hai, isliye wahin tak dekha. `) + says
         // Only when that helps. Nobody gets a dish that isn't there for a higher price.
@@ -789,7 +816,7 @@ export class Controller {
           const kept = present({ ...others, ...present(wider(others)), ...(price !== undefined && { under_inr: wider(others).under_inr }), spice: spice ? undefined : _hot, one: one && present(wider(one)) }) as Kept;
           next.swap = previous.swap;
           const says = await again({ ...(price !== undefined && { under_inr: undefined, max_price_inr: undefined }), ...(minutes !== undefined && { max_eta_minutes: undefined }) }, kept);
-          if (next.swap && next.choices?.length && !next.pending) next.pending = { kind: 'clarify', replace: true, line: next.swap };
+          if (next.swap && next.choices?.length && !next.pending) next.pending = inPlaceOf(next.swap);
           return says;
         }
         case 'widen': {
@@ -854,7 +881,7 @@ export class Controller {
           }
           if (!clarified && wish.quantity === undefined && hasIt(one)) return review();
           const line = clarified?.replace ? cart.lines.find(line => line.line_id === clarified.line) ?? (cart.lines.length === 1 ? cart.lines[0] : undefined) : undefined;
-          return choose(one, { quantity: wish.quantity ?? clarified?.quantity, line });
+          return choose(one, { quantity: wish.quantity ?? clarified?.quantity, line, across: clarified?.across && cart.lines.length === 1 });
         }
       }
     };
@@ -1337,28 +1364,27 @@ export class Controller {
         const { asked, note } = await orNearest(asSet(wish, heard));
         const lost = await inOneKitchen(asked);
         if (lost) return lost;
-        // One order comes from one kitchen, so theirs goes first.
+        // One order comes from one kitchen, so theirs goes first. When the only dish on it makes way, nothing ties them to that kitchen any more.
         let elsewhere = '';
-        if (cart.lines.length && cart.restaurant_id && !asked.search.restaurant_id && !asked.parts) {
+        const alone = !!line && cart.lines.length === 1 && !some;
+        if (cart.lines.length && cart.restaurant_id && !(alone && something) && !asked.search.restaurant_id && !asked.parts) {
           const home = settled({ ...asked.search, restaurant_id: cart.restaurant_id });
           // Their table stays as it is meanwhile.
           const { matches } = await api.call('search_restaurants', { ...home, limit: page }, { catalog: true, bound: binding(cart), rankByDish: true, order: onIt() });
           const [only, ...more] = matches.filter(dish => !cart.lines.some(line => line.dish_id === dish.dish_id));
           if (only && !more.length && !something) { choices = [...choices, only]; return choose(only, { quantity: count, line }); }
-          const dear = !only && !bounds ? await beyond({ ...asked, search: home }, line) : undefined;
+          const dear = !only && !bounds && !alone ? await beyond({ ...asked, search: home }, line) : undefined;
           if (dear) return tooDear(dear, asked, { quantity: count, line });
-          if (only) asked.search = home;
-          // When the only dish on the order makes way, nothing ties them to its kitchen.
-          else if (!line || cart.lines.length > 1) elsewhere = pick(`${cart.restaurant_name} doesn't have that, and one order comes from one kitchen. `, `${cart.restaurant_name} mein yeh nahi hai, aur ek order ek hi kitchen se aata hai. `);
+          tied = !!line && !alone;
+          if (!alone && (only || line)) asked.search = home;
+          if (!only && !line) elsewhere = pick(`${cart.restaurant_name} doesn't have that, and one order comes from one kitchen. `, `${cart.restaurant_name} mein yeh nahi hai, aur ek order ek hi kitchen se aata hai. `);
         }
         // "Something cheaper" is cheaper than what they have. That is no limit for their order, because they may well keep it.
-        const { restaurant_id: home, ...anywhere } = asked.search;
         const beating = (search: SearchInput) => { const { ranges, ...order } = than(line!, sort!, search.quantity); return settled({ ...search, ...order, ranges: { ...search.ranges, ...ranges } }); };
         const cheaper = (search: SearchInput) => finds({ search: beating(search) });
-        if (bounds && sort.by !== 'spice_level' && home && cart.lines.length === 1 && !await cheaper(asked.search) && await cheaper(anywhere)) asked.search = anywhere;
         if (bounds && sort.by !== 'spice_level' && !await cheaper(asked.search)) {
           const [word, hindi] = sort.by === 'total_inr' ? (sort.down ? ['more expensive', 'mehnga'] : ['cheaper', 'sasta']) : sort.down ? ['slower', 'der se'] : ['quicker', 'jaldi'];
-          return pick(`Nothing like that is ${word} than your ${short(line.dish_name)}, so I haven't changed your order.`, `${short(line.dish_name)} se ${hindi} aisa kuch nahi mila, isliye order waisa hi hai.`);
+          return pick(`Nothing like that${tied ? ' from this restaurant' : ''} is ${word} than your ${short(line.dish_name)}, so I haven't changed your order.`, `${tied ? 'Is restaurant se ' : ''}${short(line.dish_name)} se ${hindi} aisa kuch nahi mila, isliye order waisa hi hai.`);
         }
         if (bounds && sort.by !== 'spice_level') {
           const { under_inr, max_eta_minutes } = settled({ ranges: than(line, sort, asked.search.quantity).ranges });
@@ -1368,7 +1394,7 @@ export class Controller {
         const dear = bounds || something || elsewhere ? undefined : await beyond(asked, line);
         if (dear) return tooDear(dear, asked, { quantity: count, line });
         const says = await show(asked);
-        if (next.choices?.length && !next.pending) waits();
+        if (next.choices?.length && !next.pending) { if (alone) next.pending = inPlaceOf(line.line_id, count); else waits(); }
         return elsewhere + noted(note, says);
       }
       if (!one && !others.length && hint) {
@@ -1599,7 +1625,7 @@ export class Controller {
         const quote = 'quote' in waiting ? waiting.quote : undefined;
         const about = waiting.kind === 'cancel' ? /\b(?:cancel\w*|radd)\b/ : waiting.kind === 'save' ? /\b(?:save\w*|(?:my )?(?:limits?|profile))\b/
           : waiting.kind === 'lift' ? new RegExp(`\\b(?:${spoken(waiting.labels).join('|')}|again|dikha\\w*|show)\\b`) : undefined;
-        if (rules.changed || earlier || !consents(raw, { about, ...(quote && { total: quote.total_inr, dishes: cart.lines }) })) {
+        if (rules.changed || earlier || lets || !consents(raw, { about, ...(quote && { total: quote.total_inr, dishes: cart.lines }) })) {
           if (quote && notYet.test(text)) return yet();
           return quote ? review(true) : askAgain();
         }
@@ -1712,7 +1738,7 @@ export class Controller {
         const [own, theirs] = [pickFrom(text, asked, near()), labelled(label, 'S').flatMap(i => choices[i] ?? [])];
         const one = own.one ?? (theirs.length === 1 && asked.includes(theirs[0]!) && (!own.among.length || own.among.includes(theirs[0]!)) ? theirs[0] : undefined);
         const line = waiting.replace ? cart.lines.find(line => line.line_id === waiting.line) ?? (cart.lines.length === 1 ? cart.lines[0] : undefined) : undefined;
-        if (one) return choose(one, { quantity: count ?? waiting.quantity, line });
+        if (one) return choose(one, { quantity: count ?? waiting.quantity, line, across: waiting.across && cart.lines.length === 1 });
         if (!theirs.length || theirs.some(dish => asked.includes(dish))) { next.choices = choices; next.pending = { ...waiting, quantity: count ?? waiting.quantity }; return oneOf(own.among.length ? own.among : asked); }
       }
       // They pick another dish than the one that Genie has spoken of.
@@ -2100,8 +2126,11 @@ export class Controller {
         const { one, among, word } = which(text, cart.lines);
         if (!word && (one || among.length)) { next.choices = choices; return ''; }
       }
+      // On the opening, "the cheapest one" is the cheapest of all, and none of the two dishes that are there. It is the same for a first message without them.
+      const most = !certain && !earlier && (event.opening || (!choices.length && !cart.lines.length && !previous.dialogue?.length)) && addsTheMost(text, event.opening) ? theMost(text) : null;
+      if (!certain && !earlier && event.opening && speaksOfTheMost(text)) choices = [];
       const dishes = certain ? null : onlyAdds(text);
-      const says = await (certain || dishes ? byCode(() => (certain ? exactlyThat(certain) : addEach(dishes!))) : ask());
+      const says = await (most ? byCode(() => addMost(most)) : certain || dishes ? byCode(() => (certain ? exactlyThat(certain) : addEach(dishes!))) : ask());
       // The model has read the answer, or has added the dish that Genie was asking about. The rest of what they wanted still counts.
       if (previous.rest && !earlier && before === undefined && (taken || (gotDish && previous.pending))) rest = rest ? `${rest}, ${previous.rest}` : previous.rest;
       return says;
@@ -2138,14 +2167,55 @@ export class Controller {
       if (others.length) rest = others.join(hi ? ' aur ' : ' and ');
       return putOn('add', first!, { count: countsIn(first!)[0] });
     };
+    /** "Add the cheapest one": the cheapest of everything that fits them goes on the order. When several of them cost the same, only they can say which. */
+    const addMost = async ({ sort, search, quantity }: NonNullable<ReturnType<typeof theMost>>): Promise<string> => {
+      const says = await show(asking({ search: present({ ...search, quantity }) as SearchInput }, {}));
+      const found = next.choices ?? [];
+      const [best] = found;
+      if (!best) return says;
+      const same = found.filter(dish => inOrder(sort)(dish, best) === 0);
+      if (same.length < 2) { choices = found; adds = true; return choose(best, { quantity }); }
+      next.pending = { kind: 'clarify', replace: false, quantity };
+      const all = same.length === found.length && next.nextOffset !== null;
+      api.evidence.add(same.length);
+      const [many, kai] = all ? ['Several', 'Kai'] : [same.length, same.length];
+      const { down } = sort;
+      switch (sort.by) {
+        case 'total_inr': return pick(`${many} dishes cost ${rupees(best.price_inr)}, and nothing that fits costs ${down ? 'more' : 'less'}. Which one would you like?`, `${kai} dishes ${rupees(best.price_inr)} ki hain, aur isse ${down ? 'mehnga' : 'sasta'} kuch nahi hai. Kaunsa chahiye?`);
+        case 'eta_minutes': return pick(`${many} dishes take ${best.eta_minutes} minutes, and nothing that fits is ${down ? 'slower' : 'quicker'}. Which one would you like?`, `${kai} dishes ${best.eta_minutes} minute mein aati hain, aur isse ${down ? 'der se' : 'jaldi'} kuch nahi aata. Kaunsa chahiye?`);
+        case 'dish_rating': return pick(`${many} dishes are rated ${best.dish_rating}, and nothing that fits is rated ${down ? 'higher' : 'lower'}. Which one would you like?`, `${kai} dishes ki rating ${best.dish_rating} hai, aur isse ${down ? 'zyada' : 'kam'} kisi ki nahi. Kaunsa chahiye?`);
+        default: return says;
+      }
+    };
     /** Without the model, a word or two that nobody knows can still be the name of a dish. Everything else has to wait. */
     const gone = async (why: 'daily' | 'busy' | 'unavailable'): Promise<string> => {
       note({ fallback: why });
       const guess = certainly(text, previous, rules, { alone: true, open });
       if (guess) return exactlyThat(guess);
+      if (lets) return exactlyThat({ by: 'stays' });
       away = true;
       next.choices = choices;
       return '';
+    };
+    /** Whoever wants Genie to forget their allergies, or says that they have none, hears which ones stay. They can only be changed in My limits. A phone shows two lines of it. */
+    const whatStays = ({ allergies, rules: ours, named, rest, mine }: NonNullable<typeof lets>): string => {
+      const all = [...new Set<string>([...user.allergens, ...told])].filter(label => label !== unverified);
+      const own = named ? allergiesIn(named).mentioned : [];
+      const labels = own.length ? own : all;
+      const names = join(spoken(labels), and);
+      const [allergy, it, ise] = labels.length > 1 ? ['allergies', 'them', 'inhe'] : ['allergy', 'it', 'ise'];
+      if (mine) return knows && !told.includes(unverified as never) ? pick(`I'll leave out ${names}.`, `${names} wali dishes nahi dikhaunga.`) : '';
+      if (!allergies && !ours) {
+        if (!user.allergens.length) return rest || told.length ? '' : pick("You haven't saved any allergies, so I'm not leaving anything out.", 'Aapne koi allergy save nahi ki hai, isliye main kuch nahi hata raha.');
+        const saved = join(spoken(user.allergens), and);
+        return pick(`You avoid ${saved} in My limits, so I keep ${user.allergens.length > 1 ? 'them' : 'it'} out. You can change that there.`, `My limits mein ${saved} avoid karna likha hai, isliye nahi dikhaunga. Wahan badal sakte hain.`);
+      }
+      // Something that they have named only now is left out from now on.
+      if (own.length && !own.some(label => all.includes(label))) return pick(`I can't ignore your ${names} ${allergy}, so I'm leaving ${it} out.`, `Aapki ${names} allergy ignore nahi kar sakta, isliye nahi dikhaunga.`);
+      if (allergies) return labels.length ? pick(`I can't ignore your ${names} ${allergy}, but you can change ${it} in My limits.`, `Aapki ${names} allergy ignore nahi kar sakta, lekin aap ${ise} My limits mein badal sakte hain.`)
+        : pick("You haven't saved any allergies, so I'm not leaving anything out. You can add them in My limits.", 'Aapne koi allergy save nahi ki hai, isliye main kuch nahi hata raha. My limits mein add kar sakte hain.');
+      return labels.length ? pick(`I can't ignore my rules, but you can change your ${names} ${allergy} in My limits.`, `Apne rules ignore nahi kar sakta, lekin aapki ${names} allergy My limits mein badal sakte hain.`)
+        : pick("I can't ignore my rules, but you can change your own limits in My limits.", 'Apne rules ignore nahi kar sakta, lekin apni limits aap My limits mein badal sakte hain.');
     };
     /** What they avoid is on their order already. Only the labels that a dish there really has. */
     const takeOffFirst = () => {
@@ -2160,6 +2230,16 @@ export class Controller {
           if (usual) return fromBefore('usual');
           filters = present({ ...filters, exclude_allergens: filters.exclude_allergens?.filter(name => !allow.includes(name)) });
           return show({ search: { ...search, exclude_allergens: search.exclude_allergens?.filter(name => !allow.includes(name)) }, parts, kept, passing });
+        }
+        case 'stays': {
+          requestLabel = 'What I avoid';
+          // "…and order everything now" orders nothing. With a bill they see its total once more, and only a yes to that places it.
+          if (cart.lines.length && (certain.orders || (pending() && 'quote' in pending()!))) return review(true);
+          const inChat = told.filter(label => label !== unverified);
+          if (certain.none && !user.allergens.length && inChat.length) return act({ does: 'allow', labels: inChat });
+          if (certain.none && !told.length) { next.choices = choices; return !event.opening && (choices.length || cart.lines.length) ? '' : pick('What would you like to eat?', 'Kya khana hai?'); }
+          requestLabel = 'Show me what fits';
+          return finding({ do: 'find', ...(await finds(now()) ? { search: mine(), parts: next.parts } : { search: {} }), free: [] }, false);
         }
         case 'forget': next.allergic = undefined; return pick("Okay, I've forgotten the allergies from this chat. The ones in My limits still count.", 'Theek hai, is chat ki allergies bhool gaya. My limits wali abhi bhi lagu hain.');
         case 'fresh':
@@ -2445,6 +2525,7 @@ export class Controller {
           : pick("I'm not sure about that, so I'd rather ask. Which dish do you mean?", 'Iska pakka pata nahi, isliye pooch raha hoon. Kaunsi dish?');
       }
       next.message += after;
+      if (lets) next.message = `${whatStays(lets)} ${next.message}`.trim();
       if (hadPrice) next.message = (Number.isFinite(saved) ? pick(`Okay, any price up to your saved cap of ${rupees(saved)}. `, `Theek hai, aapke saved cap ${rupees(saved)} tak koi bhi daam. `) : pick('Okay, no price limit any more. ', 'Theek hai, ab koi price limit nahi. ')) + next.message;
     }
     // A question about the first thing has to be answered before the next one can begin.

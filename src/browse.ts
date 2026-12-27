@@ -96,6 +96,8 @@ export function sift(rows: Row[], user: Principal, input: SearchInput, now: Date
   const found: Found[] = [];
   /** Kitchens that have it and aren't open now, but will be. */
   const later = new Set<Restaurant>();
+  /** One that takes no orders at all has it. */
+  let off = false;
   const places = new Map<string, { kitchen: ReturnType<typeof kitchenFacts>; open: boolean }>();
   for (const { r, d } of silent.length ? [] : rows) {
     if (search.city && r.city !== resolveCity(search.city)) continue;
@@ -109,6 +111,7 @@ export function sift(rows: Row[], user: Principal, input: SearchInput, now: Date
     if (!isWanted(meal)) continue;
     if (!place.open) {
       if (r.is_open) later.add(r);
+      else off = true;
       continue;
     }
     // Next to the food on the order, it is all of it together that has to keep to the price.
@@ -121,7 +124,7 @@ export function sift(rows: Row[], user: Principal, input: SearchInput, now: Date
         breaks: [...new Set(issues.flatMap(issue => kindOf[issue] ?? []))] },
     });
   }
-  return { search, rules, found, later: [...later], silent };
+  return { search, rules, found, later: [...later], off, silent };
 }
 
 
@@ -167,7 +170,7 @@ function shortOf(rows: Row[], user: Principal, search: SearchInput, now: Date, a
  * the moment the first one opens.
  */
 export function nothingFits(rows: Row[], user: Principal, input: SearchInput, now: Date, asked: Asked = {}, { later = false, hi = false } = {}): Nothing | null {
-  const { search, rules, found, later: closed, silent } = sift(rows, user, input, now, asked);
+  const { search, rules, found, later: closed, off, silent } = sift(rows, user, input, now, asked);
   if (found.some(({ issues }) => !issues.length)) return null;
   const nothing = { why: null, opens: null, instead: null };
   const { city } = user;
@@ -224,7 +227,7 @@ export function nothingFits(rows: Row[], user: Principal, input: SearchInput, no
     // "Anything with lassi" is a dish. They want the drink.
     const [drink, more] = [query, cuisine, ...all, ...any].filter(Boolean);
     return { ...nothing, code: opens ? 'RESTAURANT_CLOSED' : 'NOT_AVAILABLE', opens, instead,
-      says: nowhere(drink && !more && isDrink(drink) ? { one: drink, any: drink } : wish, place, opens && timeOf(opens), instead?.dish_name ?? null, hi) };
+      says: nowhere(drink && !more && isDrink(drink) ? { one: drink, any: drink } : wish, { ...place, off }, opens && timeOf(opens), instead?.dish_name ?? null, hi) };
   }
   const reason = why(found.map(({ about }) => about), within(user, search, asked.order), wish, place, hi)!;
   return { ...nothing, why: reason, says: reason.says, code: reason.because.length > 1 ? 'SEVERAL_LIMITS' : reason.because[0] === 'avoid' && !reason.labels.length ? 'MISSING_ALLERGEN_EVIDENCE' : Object.keys(kindOf).find(code => kindOf[code] === reason.because[0])! };

@@ -96,7 +96,7 @@ function onTheTable(state: State, version: number, input: Question, cart: Cart, 
   const { spice_level: _spice, ...ranges } = topic.ranges ?? {};
   const own = searchArgs({ price: null, minutes: null, diet: 'any', taste: limits.taste === 'sweet' ? 'sweet' : null, avoid }, { ...topic, ranges: Object.keys(ranges).length ? ranges : undefined }, kitchen ?? undefined);
   const next: State = {
-    history: state.history, orders: live, bound: binding(cart), busy: false, language: state.language, eggOnly: limits.diet === 'eggetarian', allergic: state.allergic,
+    history: state.history, orders: live, bound: binding(cart), busy: false, language: state.language, eggOnly: limits.diet === 'eggetarian', allergic: state.allergic, unnamed: state.unnamed,
     ...(!fresh && { dialogue: state.dialogue, focus: state.focus, asked: state.asked, silent: state.silent,
       // With an order that was placed by hand since, the next one is a new one.
       wondered: live.every(id => state.orders?.includes(id)) ? state.wondered : undefined }), kept, ...(still && { passing: state.passing }),
@@ -226,7 +226,7 @@ export class Table {
     };
     const store = new Watched(this.commerce.db);
     const genie = new Controller(store, this.heard, this.hooks);
-    const event = { version, id: randomUUID(), text: input.text, ...screen };
+    const event = { version, id: randomUUID(), text: input.text, ...screen, ...(input.fresh && { opening: true as const }) };
     try {
       await this.thoughts.run(thoughts, () => measureTurn(() => genie.turn(session, port, user, event, (tool, status) => {
         begun();

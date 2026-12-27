@@ -121,7 +121,7 @@ test('a question that is a wish keeps its limits, and a remark about money or a 
   await play(t, [...start, ['I have only 300 rupees', find({ limits: ['price<=300'] }), undefined, ({ limits, bill }) => assert.deepEqual([limits.price, bill], [300, ['1 Egg Fried Rice']])], ['I have only 250', find({ limits: ['price<=250'] }), undefined, ({ bill }) => assert.deepEqual(bill, ['1 Egg Fried Rice'])]]);
   await play(t, [...start, ['order now', null, 'Your order is ₹228 and takes about 42 minutes. Say yes to place it.', ({ orders }) => assert.equal(orders.length, 0)]]);
   // The search takes "fries" for the beginning of "fried rice".
-  for (const text of ['fries', 'french fries please']) await play(t, [[text, find({ with: ['fries'], new: true }), /^No open kitchen in Pune has french fries right now\./, ({ table }) => assert.ok(!table?.dishes.length)]]);
+  for (const text of ['fries', 'french fries please']) await play(t, [[text, find({ with: ['fries'], new: true }), /^No restaurant in Pune has french fries\./, ({ table }) => assert.ok(!table?.dishes.length)]]);
   await play(t, [['need lunch but no idea what', find({ new: true }), /\?$/, ({ asks }) => assert.equal(asks.length, 3)]]);
 });
 
@@ -133,8 +133,8 @@ test('while Genie waits for an answer, a question is a question, and a swap goes
   await play(t, [...start, swapping,
     // More of them still come in the place of the paneer, so its price doesn't count.
     ['show me more', null, undefined, ({ says, swap, dishes }) => { assert.doesNotMatch(says, /over your limit/); assert.ok(swap && dishes.length > 0 && dishes.every(d => d.spice < 3), says); }], ['the first one', null, /^Your order now has .* instead\./, ({ bill }) => assert.equal(bill.length, 1)]]);
-  // Two of them are two, and that is more than they want to pay.
-  await play(t, [...start, swapping, ['two of the first', null, /over your limit/, ({ bill }) => assert.deepEqual(bill, ['1 Kadai Paneer (Special)'])]]);
+  // Three of them are three, and that is more than they want to pay.
+  await play(t, [...start, swapping, ['three of the first', null, /over your limit/, ({ bill }) => assert.deepEqual(bill, ['1 Kadai Paneer (Special)'])]]);
   await play(t, [...start, ['make it two', null, /₹56 over your limit/], ['make it 500', find({ limits: ['price<=500'] }), undefined, ({ says, limits }) => { assert.doesNotMatch(says, /Pick a number/); assert.equal(limits.price, 500); }]]);
 });
 

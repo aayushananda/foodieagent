@@ -120,7 +120,7 @@ test('a model may use another word for the same thing, and their own limits keep
     ['north indian', null],
     ['How far away is the kitchen making that first one, and is it any good?', look({ about: ['distance', 'rating'], at: ['S1'] }), /km away\. It is rated [\d.]+ out of 5\.$/],
     ['show me more, but nothing with a kitchen rated under 4', find({ limits: ['kitchen_rating>=4'], with: ['north indian'] }), undefined, ({ topic }) => assert.deepEqual(topic.ranges?.rating, { at_least: 4 })],
-    ['show me healthy-section food rated 4.5 or higher', find({ limits: ['rating>=4.5'], new: true, with: ['healthy-section'] }), /^No open kitchen in Pune has healthy food rated 4\.5 or higher right now\./],
+    ['show me healthy-section food rated 4.5 or higher', find({ limits: ['rating>=4.5'], new: true, with: ['healthy-section'] }), /^No restaurant in Pune has healthy food rated 4\.5 or higher\./],
     ['do plate butter chicken chahiye, har plate 300 se upar nahi honi chahiye', find({ with: ['butter chicken'], count: 2, limits: ['price<=300'], new: true }), undefined, ({ limits }) => assert.equal(limits.price, 600)],
     // A limit in it, and no word that orders anything.
     ['twins ke liye 2 butter chicken, dono milake 600 tak', change({ do: 'add', dish: 'S1', count: 2 }), undefined, ({ bill, limits }) => assert.deepEqual([bill, limits.price], [[], 600])],

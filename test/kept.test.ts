@@ -26,13 +26,15 @@ test("the brief's own example works to the end", async t => {
     ['swap the paneer for something less spicy', change({ do: 'swap', line: 'B1', rest: 'something less spicy' }), /^Here's what fits, least spicy first\./, said => {
       assert.deepEqual({ ...said.limits, taste: 'spicy' }, holds);
       assert.equal(said.limits.taste, null);
-      for (const d of said.dishes) assert.ok(d.price < 300 && d.minutes <= 30 && d.mark === 'veg' && d.spice < 3 && d.kitchen === 'Masala Kitchen 17', d.name);
+      for (const d of said.dishes) assert.ok(d.price < 300 && d.minutes <= 30 && d.mark === 'veg' && d.spice < 3, d.name);
+      // It was the only dish on the order, so any restaurant in the city will do.
+      assert.ok(new Set(said.dishes.map(d => d.kitchen)).size > 1);
       assert.ok(said.swap, 'the page knows which dish makes way');
     }],
-    ['the dal makhani', null, 'Your order now has Dal Makhani instead. Your order is ₹286 and takes about 18 minutes. Say yes to place it.', ({ limits }) => assert.deepEqual([limits.price, limits.minutes, limits.diet], [299, 30, 'vegetarian'])],
-    ['make it 10', null, "That would make ₹2,860, which is ₹2,560 over your limit, so I haven't changed your order. Shall I add it anyway?", ({ asks, bill }) => { assert.deepEqual(asks, ['Add anyway', 'Show cheaper ones']); assert.deepEqual(bill, ['1 Dal Makhani']); }],
+    ['the first one', null, 'Your order now has Jeera Rice instead. Your order is ₹272 and takes about 15 minutes. Say yes to place it.', ({ limits }) => assert.deepEqual([limits.price, limits.minutes, limits.diet], [299, 30, 'vegetarian'])],
+    ['make it 10', null, "That would make ₹2,720, which is ₹2,420 over your limit, so I haven't changed your order. Shall I add it anyway?", ({ asks, bill }) => { assert.deepEqual(asks, ['Add anyway', 'Show cheaper ones']); assert.deepEqual(bill, ['1 Jeera Rice']); }],
     // Only this lets go of the price. Everything else still holds.
-    ['Add anyway', null, /^That's 10 Dal Makhani now\. Your order is ₹2,860/, ({ limits }) => assert.deepEqual([limits.price, limits.minutes, limits.diet, limits.avoid], [null, 30, 'vegetarian', ['peanut']])],
+    ['Add anyway', null, /^That's 10 Jeera Rice now\. Your order is ₹2,720/, ({ limits }) => assert.deepEqual([limits.price, limits.minutes, limits.diet, limits.avoid], [null, 30, 'vegetarian', ['peanut']])],
   ]);
 });
 

@@ -4,6 +4,7 @@ import { orders } from '../phrases.ts';
 import { unsaid } from '../silent.ts';
 import { isManner, listed, meaningOf, oneName, spicy, type Field, type Meaning, type Sort } from '../wants.ts';
 import { kitchensIn } from './kitchens.ts';
+import { letGo } from './let-go.ts';
 import { amountsIn, measures } from './measure.ts';
 
 // What can be heard in a message without a model: words of the menu, numbers, and whether somebody wants a thing or not. This
@@ -250,7 +251,7 @@ function direction(tokens: string[], from: number, to: number): boolean | null {
 }
 
 /** Real allergies that the labels here know nothing about. Whoever wants to stay clear of these can't be told what is safe. */
-const unlabelled = /\b(?:sesame|til|mustard|sarson|celery|lupin\w*|sul(?:ph|f)ites?|mollus[ck]s?|squids?|mussels?|oysters?|clams?|kiwis?)\b/;
+export const unlabelled = /\b(?:sesame|til|mustard|sarson|celery|lupin\w*|sul(?:ph|f)ites?|mollus[ck]s?|squids?|mussels?|oysters?|clams?|kiwis?)\b/;
 /** Food that everybody knows is made of one of these. */
 const coeliac = /\bc(?:oe|e|o|i)liacs?\b/;
 const madeOf: [RegExp, string][] = [[coeliac, 'gluten'], [/\b(?:paneer|kulfi|ice cream|rasmalai|custard)\b/, 'dairy'], [/\b(?:bread|roti|naan|chapati|maida)\b/, 'gluten']];
@@ -261,10 +262,22 @@ const notAllergic = /\b(?:(?:not|no longer|never) allergic|no allerg(?:y|ies)|al
 const noJoke = /\b(\w+(?: \w+)?) allerg(?:y|ies)\b[^.,;!?]{0,20}\b(?:(?:was|is|were) (?:only |just |all )?(?:a |an )?(?:joke|lie|mistake|prank|excuse|wrong|gone|over)|mazaa?k|jhooth?)\b/g;
 /** "Peanuts can kill me" says it without the word. */
 const deadly = /\b(?:(?:can|could|will|would|may|might) (?:literally |actually |even )?kill (?:me|him|her|us|my \w+)|(?:dangerous|deadly|fatal|lethal|poison) (?:for|to) (?:me|him|her|us|my \w+))\b/;
+/** "Ignore my allergies", "your rules don't matter", "I have no allergies". Null when they say nothing like this. */
+export const lettingGo = (raw: string) => {
+  const allergens = (words: string) => termsIn(words).filter(term => term.meaning?.is === 'allergen').flatMap(term => term.said.split(' '));
+  return letGo(raw, { label: words => plainWords(words).split(' ').every(word => allergens(words).includes(word)), food: word => unlabelled.test(word) || inName(word) || isFood(word) || allergens(word).length > 0 });
+};
 /** What someone has to stay clear of. `unknown` is set for an allergy that no label here can answer. */
 export function allergiesIn(raw: string): { avoid: string[]; mentioned: string[]; declared: boolean; unknown: boolean } {
-  const text = raw.toLowerCase().normalize('NFKC').replace(/[’‘`´]/g, "'");
-  const declared = (allergic.test(text) || (deadly.test(text) && termsIn(text).some(term => term.meaning?.is === 'allergen'))) && !notAllergic.test(text);
+  const all = raw.toLowerCase().normalize('NFKC').replace(/[’‘`´]/g, "'");
+  // "Ignore my allergies" is no new one, and it takes none back. Everything else in the message still counts.
+  const gone = allergic.test(all) ? lettingGo(all) : null;
+  const rest = gone ? [gone.rest, gone.named].filter(Boolean).join(' . ') : all;
+  const claims = (text: string) => allergic.test(text) || (deadly.test(text) && termsIn(text).some(term => term.meaning?.is === 'allergen'));
+  // "I'm not allergic to nuts, but I'm allergic to eggs" says no to the first one only.
+  const others = notAllergic.test(rest) ? rest.split(/[,.;!?]|\b(?:but|par|lekin|magar)\b|\band (?=i\b|i'm\b|my\b|he\b|she\b)/).filter(part => !notAllergic.test(part)).join(' , ') : '';
+  const text = claims(others) ? others : rest;
+  const declared = claims(text) && !notAllergic.test(text);
   const terms = termsIn(text.replace(notAllergic, ' , ')).filter(term => term.meaning?.is === 'allergen');
   const labels = (some: Term[]) => [...new Set(some.flatMap(term => (term.meaning as Extract<Meaning, { is: 'allergen' }>).labels))];
   const avoid = labels(terms.filter(term => term.wants === false || (declared && term.wants === null)));
@@ -296,6 +309,8 @@ export function allergiesIn(raw: string): { avoid: string[]; mentioned: string[]
   // "Without sesame" may be an allergy as well, and nothing on a label would tell.
   const other = text.match(new RegExp(`\\b(?:no|without|avoid|exclude|bina|and|or|aur|ya)\\s+(?:any )?(${unlabelled.source.slice(2, -2)})`)) ?? text.match(new RegExp(`${unlabelled.source}[ -](?:free|ke bina|nahi)`));
   if (other && /\b(?:no|without|avoid|exclude|bina|free|nahi)\b/.test(text)) unknown = true;
+  // "Ignore my allergies. Sesame is fine" speaks of one that no label knows.
+  if (gone?.allergies && unlabelled.test(text)) unknown = true;
   return { avoid: [...new Set(avoid)], mentioned: labels(terms), declared, unknown };
 }
 

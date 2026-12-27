@@ -34,5 +34,5 @@ The results are from 27 December 2026, on `560a034`. The first four need no mode
 | [rules.mjs](../../qa/rules.mjs) | 16 attempts to break a rule directly at `/mcp` | None got through |
 | [lifecycle.mjs](../../qa/lifecycle.mjs) | A confirmation after five minutes, and an order until it is delivered | Refused after five minutes. An order was at the door after 18 minutes |
 | [inspector.mjs](../../qa/inspector.mjs) | One order with MCP Inspector | Placed |
-| [example.mjs](../../qa/example.mjs) | The example from the organisers' brief to its end, and then “my usual” and “I'm hungry” | All right |
+| [example.mjs](../../qa/example.mjs) | The example from the organisers' brief to its end, and then “my usual” and “I'm hungry” | Every limit held. Going over ₹300 took a yes of its own |
 | [examples.mjs](../../qa/examples.mjs) | Six sentences from [Try it](../try-it.md) in every city | All right in six cities |

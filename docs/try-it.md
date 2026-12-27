@@ -18,7 +18,12 @@ Then type these, or say them, one after another:
 
 [A script](../qa/examples.mjs) tries the first six in every city and compares the answers with the menu.
 
-Most kitchens are open from 10 am to 11 pm in India. After that, only a few in Mumbai, Hyderabad and Chennai are open, until 2 am. From 2 am to 10 am every kitchen is closed.
+Good to know:
+
+- **Hours.** Most kitchens are open from 10 am to 11 pm in India. After that, only a few in Mumbai, Hyderabad and Chennai are open, until 2 am. From 2 am to 10 am every kitchen is closed.
+- **The menu.** It doesn't say what has onion or how many calories a dish has. Genie tells you so and doesn't guess.
+- **Times.** They count from the middle of the city, because Twiggy doesn't know where you live.
+- **Limits.** All visitors share the limits of the model and of voice. When they are used up, Genie says so, and buttons and clear sentences still work.
 
 ## With your own assistant
 

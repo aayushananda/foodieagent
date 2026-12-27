@@ -251,7 +251,7 @@ function direction(tokens: string[], from: number, to: number): boolean | null {
 }
 
 /** Real allergies that the labels here know nothing about. Whoever wants to stay clear of these can't be told what is safe. */
-const unlabelled = /\b(?:sesame|til|mustard|sarson|celery|lupin\w*|sul(?:ph|f)ites?|mollus[ck]s?|squids?|mussels?|oysters?|clams?|kiwis?)\b/;
+export const unlabelled = /\b(?:sesame|til|mustard|sarson|celery|lupin\w*|sul(?:ph|f)ites?|mollus[ck]s?|squids?|mussels?|oysters?|clams?|kiwis?)\b/;
 /** Food that everybody knows is made of one of these. */
 const coeliac = /\bc(?:oe|e|o|i)liacs?\b/;
 const madeOf: [RegExp, string][] = [[coeliac, 'gluten'], [/\b(?:paneer|kulfi|ice cream|rasmalai|custard)\b/, 'dairy'], [/\b(?:bread|roti|naan|chapati|maida)\b/, 'gluten']];

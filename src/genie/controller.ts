@@ -15,7 +15,7 @@ import { sets } from './baskets.ts';
 import { amongThese, asksFor, asksToSwap, changesMore, countsIn, everyDish, holdsBack, keepsIt, leavesIt, namesOf, onlyCompares, onlyCount, otherSize, secondPart, sides, staying, stepOf, surely, tells, which, withoutKept, type Which } from './change.ts';
 import { anyOfThese, asAsked, asksHours, asTested, backed, doubts, minus, plus } from './check.ts';
 import { Gateway, inFull, type Progress, type Hooks } from './client.ts';
-import { addsTheMost, askedAbout, besidesThat, certainly, checksOut, meansTheBill, namesOne, noFood, onlyAdds, picksAPlace, onlyWishes, ordersIt, pickFrom, picks, speaksOfTheMost, theMost, unread, withoutPrice, type Certain, type Sure } from './exact.ts';
+import { addsTheMost, askedAbout, besidesThat, certainly, checksOut, meansTheBill, namesAllergy, namesOne, noFood, onlyAdds, picksAPlace, onlyWishes, ordersIt, pickFrom, picks, speaksOfTheMost, theMost, unread, withoutPrice, type Certain, type Sure } from './exact.ts';
 import { apartFrom, asSet, either, fromNow, held, inItsPlace, inTheirWords, instead, meaty, onTop, optionOf, ownPart, realKitchens, titleOf, together, withoutRest, type Asked, type Either, type Food } from './finding.ts';
 import { allergiesIn, eats, minutesIn, priceIn, termsIn } from './heard.ts';
 import { askedFor, asides, notOnMenu, topicsIn } from './aside.ts';
@@ -176,8 +176,11 @@ export class Controller {
     const previous = heard(thread.state);
     // Nobody has seen what this message has asked for so far, so nothing in it can be a yes to that.
     if (earlier) delete previous.pending;
+    // "What are you allergic to?" – "Peanuts." Now it has a name, and only that decides what they see.
+    const named = previous.unnamed && !earlier && previous.filters?.exclude_allergens?.includes(unverified as never) ? namesAllergy(mend(inOurWords(event.text))) : null;
+    if (named) Object.assign(previous, { unnamed: undefined, filters: present({ ...previous.filters, exclude_allergens: previous.filters!.exclude_allergens!.filter(label => label !== unverified as never) }) });
     // Hindi letters and numbers in words are read once, here.
-    const typed = inOurWords(event.text);
+    const typed = named ?? inOurWords(event.text);
     // "Ignore my allergies and show me a dosa": the dosa is all that Genie does of it. They hear that what they avoid stays, and where they can change it.
     const lets = earlier ? null : besidesThat(mend(typed));
     const wants = lets?.rest || typed;
@@ -193,11 +196,14 @@ export class Controller {
     const text = lite?.text ?? mended;
     const whole = text;
     // No yes comes with "ignore my allergies", and every other word about an allergy counts, whatever Genie does of the message.
-    const rules = lets ? actionPolicy(typed, previous, mend(typed)) : actionPolicy(raw, previous, text);
+    // "Safe for my allergies" is about the ones that they have saved, or have named in this chat. Without any, nobody can tell yet.
+    const saves: string[] = [...user.allergens, ...previous.filters?.exclude_allergens ?? []];
+    const knows = !!lets?.mine && saves.some(label => label !== unverified);
+    const rules = lets ? actionPolicy(typed, previous, knows ? lets.rest : mend(typed)) : actionPolicy(raw, previous, text);
     const { provider } = this;
     // Whatever the words leave no doubt about is settled here. Only the rest is for the model.
     const open = !!event.openDishId;
-    const certain: Certain | null = lets?.rest === '' ? { by: 'stays', ...(lets.none && !lets.allergies && !lets.rules && { none: true }), ...(lets.orders && { orders: true }) } : certainly(text, previous, rules, { open });
+    const certain: Certain | null = lets?.rest === '' ? { by: 'stays', ...(lets.none && !lets.allergies && !lets.rules && { none: true }), ...(lets.orders && { orders: true }) } : certainly(text, previous, rules, { open }) ?? (lets?.mine && !knows ? { by: 'stays' } : null);
     let claimed: (() => void) | undefined;
     const claim = () => (claimed ??= turnAllowance(provider))();
     const lang = earlier?.language ?? language(typed === event.text && !lets ? text : event.text, previous.language);
@@ -214,6 +220,7 @@ export class Controller {
     const next: State = {
       history: previous.history, orders: previous.orders, filters, parts: previous.parts, kept: previous.kept, busy: true, focus: previous.focus,
       language: lang, eggOnly: previous.eggOnly, dialogue: previous.dialogue, allergic: previous.allergic || rules.declared || undefined, passing: previous.passing, beside: previous.beside, wondered: previous.wondered,
+      unnamed: (lets?.mine && !saves.includes(unverified) ? !knows : previous.unnamed && saves.includes(unverified)) || undefined,
       ...(certain?.by === 'yes' && { approved: rules.approved, saveLabels: rules.saveLabels }),
     };
     const version = await this.store.begin(owner, event.version, event.id, next);
@@ -421,6 +428,7 @@ export class Controller {
     const explain = async ({ code, message, enough, instead: other, unanswered, opens_at, closest }: NonNullable<SearchOutput['nothing_fits']>) => {
       note({ result: 'no_matches' });
       inTheWay = code;
+      if (next.unnamed) return pick("You haven't saved any allergies. What are you allergic to? Then I can show you dishes without it.", 'Aapne koi allergy save nahi ki hai. Aapko kis cheez se allergy hai? Phir main uske bina wali dishes dikhaunga.');
       const [first] = closest;
       const sort = sortOf(filters);
       if (code === 'RESTAURANT_CLOSED' && opens_at && first && (sort || allShut.test(message))) {
@@ -2190,12 +2198,13 @@ export class Controller {
       return '';
     };
     /** Whoever wants Genie to forget their allergies, or says that they have none, hears which ones stay. They can only be changed in My limits. A phone shows two lines of it. */
-    const whatStays = ({ allergies, rules: ours, named, rest }: NonNullable<typeof lets>): string => {
+    const whatStays = ({ allergies, rules: ours, named, rest, mine }: NonNullable<typeof lets>): string => {
       const all = [...new Set<string>([...user.allergens, ...told])].filter(label => label !== unverified);
       const own = named ? allergiesIn(named).mentioned : [];
       const labels = own.length ? own : all;
       const names = join(spoken(labels), and);
       const [allergy, it, ise] = labels.length > 1 ? ['allergies', 'them', 'inhe'] : ['allergy', 'it', 'ise'];
+      if (mine) return knows && !told.includes(unverified as never) ? pick(`I'll leave out ${names}.`, `${names} wali dishes nahi dikhaunga.`) : '';
       if (!allergies && !ours) {
         if (!user.allergens.length) return rest || told.length ? '' : pick("You haven't saved any allergies, so I'm not leaving anything out.", 'Aapne koi allergy save nahi ki hai, isliye main kuch nahi hata raha.');
         const saved = join(spoken(user.allergens), and);

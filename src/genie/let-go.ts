@@ -66,6 +66,13 @@ const none = new RegExp([`\\b(?:no|zero|nil|not any|never had(?: any| an)?|never
 const nil = /^(?:none|no|nil|nope|nothing|zero|n\/a|(?:koi )?nahi)$/;
 const pretends = /\b(?:pretend|act|assume|imagine|suppose|as if|as though|like)\b/;
 
+const mine = '(?:(?:all|any|both) (?:of )?)?(?:my|our)(?: (?:own|saved|food))* allerg(?:y|ies)';
+const meri = '(?:meri|mere|mera|hamari|humari|hamare|humare|apni|apne)(?: (?:saari|sari|sab|sabhi))* allerg(?:y|ies)';
+const theek = '(?:safe|theek|thik|sahi|ok|okay)(?: (?:ho|hai|hon|hain))?';
+/** "Safe for my allergies", "what can I eat with my allergies?" and "meri allergy ke hisaab se" mean the ones that somebody has saved. No word in it names one. */
+export const forMine = new RegExp(`(?<![\\p{L}\\p{N}'-])(?:(?:(?:(?:that|which)(?:'s| is| are|'re)? )?(?:(?:also|really|completely) )?(?:safe|ok|okay|fine|good|suitable|right) (?:for|with)|(?:that|which) (?:fits?|suits?|match(?:es)?)|for|with) ${mine}|` +
+  `(?:jo )?${meri} (?:(?:ke|k) (?:hisaab|hisab|mutabik|mutaabik|anusaar|anusar)(?: se)?|ke liye(?: ${theek})?|(?:mein|me) ${theek}))(?![\\p{L}\\p{N}'-])`, 'iu');
+
 export type LetGo = {
   /** The message without it. What somebody can't eat is still read from everything that is left. */
   rest: string;
@@ -73,6 +80,8 @@ export type LetGo = {
   allergies?: true; rules?: true;
   /** "I have no allergies" */
   none?: true;
+  /** "Something safe for my allergies": the ones that they have saved. */
+  mine?: true;
   /** "Ignore my peanut allergy" has a label in it. These are its words, so that it's left out in any case. */
   named?: string;
 };

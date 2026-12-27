@@ -1,13 +1,13 @@
-import { inName, isDrink } from '../close.ts';
+import { inName, isDish, isDrink } from '../close.ts';
 import { goesBy, onTheMenu, plainWords } from '../names.ts';
 import { isKitchen, listed, meaningOf, sameKitchen, type Sort } from '../wants.ts';
 import { partName } from './baskets.ts';
 import { asksFor, countsIn, holdsBack, surely, which, type Which, asksToSwap, sides } from './change.ts';
 import { plus } from './check.ts';
-import { allergiesIn, anyKitchen, eats, kitchenWishes, lettingGo, minutesIn, priceIn, termsIn, withoutKitchens, type Term } from './heard.ts';
+import { allergic, allergiesIn, anyKitchen, eats, kitchenWishes, lettingGo, minutesIn, priceIn, termsIn, unlabelled, withoutKitchens, type Term } from './heard.ts';
 import { kitchensIn } from './kitchens.ts';
 import type { Inquiry } from './look.ts';
-import type { LetGo } from './let-go.ts';
+import { forMine, type LetGo } from './let-go.ts';
 import type { Change, Find, Plan } from './plan.ts';
 import { dishWords, hasSpareNumber, it, labelsIn, numberIn, ofKitchen, onlyPoints, partsOf, placesIn, questionIn, tidy, withoutHelp, count, narrows } from './read.ts';
 import { elsewhere, isQuality } from '../silent.ts';
@@ -214,16 +214,56 @@ const partsLeft = (left: string) => left.split(/\s*[,.;!]+\s*/).map(part => part
 /** "Order everything now" and "show me something": these name no dish, no place and no limit. */
 const nothingElse = new Set([...'everything all it them that these those place confirm book buy send add put right away immediately just go ahead and then quickly fast whatever whole menu stuff thing things every one of sab kuch bhi sabhi kar karo kardo dedo jaldi anyway my order orders cart bill basket on yes so but aur toh without asking questions again waiting'.split(' ')]);
 /**
+ * "Show me a dosa that's safe for my allergies" without its last words. Null when they ask for nothing to eat, or when any other word could
+ * be one of their allergies: "safe for my allergies and kiwi". Then it stays an allergy that no label knows.
+ */
+function savedOnes(raw: string): string | null {
+  const text = raw.replace(/[’‘`´]/g, "'");
+  const found = forMine.exec(text);
+  if (!found) return null;
+  const [before, after] = [text.slice(0, found.index), text.slice(found.index + found[0].length)];
+  const rest = `${before} ${after}`.replace(/\s+/g, ' ').trim();
+  const plain = tidy(rest);
+  const asksAbout = /^(?:(?:and|so|but|ok|okay|hey|genie)[, ]+)*(?:is|are|was|were|does|do|did|will|would|has|have)\b(?!.*\b(?:there|anything|something|any|some)\b)/.test(plain) || placesIn(plain, 6).length > 0 || it.test(plain);
+  const goesOn = /^\s*(?:[^\p{L}\p{N}\s?!.]|(?:and|or|nor|aur|ya|plus|to|of|from|like|such|especially|is|are)(?!\p{L}))/u.test(after) && termsIn(after).some(term => ['name', 'allergen'].includes(term.meaning?.is ?? ''));
+  return asksAbout || goesOn || allergic.test(plain) || negative.test(plain) || /\b(?:nothing|bina|nai|nhi)\b/.test(plain) || unread(rest).length ||
+    // A food that nobody here sells, such as mango, may be one as well.
+    termsIn(plain).some(({ meaning, said }) => meaning?.is === 'allergen' || meaning?.is === 'unsaid' || (meaning?.is === 'name' && ![...onTheMenu].some(name => goesBy(name, said)))) ? null : rest;
+}
+/** Words around an answer such as "it's mostly peanuts" or "mujhe peanut se hai", and what is no answer at all. */
+const aroundAllergy = /(?<![\p{L}'])(?:i|i'm|im|am|it's|its|it|is|to|from|of|a|an|the|all|any|my|only|just|mainly|mostly|really|very|too|please|pls|kinds?|types?|everything|anything|with|containing|foods?|products?|things?|mujhe|hume|mere|se|ki|ka|ke|ko|hai|hain|bas|sirf|ji)(?![\p{L}'])/giu;
+const noAnswer = /^(?:limits?|settings?|idk|dunno|pass|exit|huh|twiggy|thanks?|thx|bye)$/;
+/** The answer to "What are you allergic to?" as a whole sentence: "peanuts and milk" is an allergy to these, and "nothing" is none. Null when they haven't answered. */
+export function namesAllergy(answer: string): string | null {
+  // "Peanuts but also kiwi" are two of them.
+  const raw = answer.replace(/(?:,? (?:but|also|plus|and|&|as well as))+ /gi, ' and ').replace(/\bsea food\b/gi, 'seafood');
+  const [said, gone, text] = [allergiesIn(raw), lettingGo(raw), tidy(raw).replace(/[.!]+$/, '')];
+  // "Without peanuts", "I'm allergic to kiwi" and "I have no allergies" say it themselves.
+  if ((said.avoid.length && !said.unknown) || gone?.none || gone?.allergies) return raw;
+  if (/[?？\d]/.test(raw) || allergic.test(text)) return said.unknown && !/[?？]/.test(raw) && !forMine.test(text) ? raw : null;
+  if (/^(?:(?:no|nope|nah|koi|kuch|kisi|se|bhi|i have)[, ]+)*(?:no|nope|none|nothing|nahi|nahin|nai|i (?:don'?t|do not) have (?:any|one))(?: (?:hai|at all|really|thanks?|ji))*$/.test(text)) return 'I have no allergies';
+  const what = text.replace(aroundAllergy, ' ').replace(/\s+/g, ' ').replace(/^(?:[\s,]|and\b)+|(?:[\s,]|\band)+$/g, '');
+  const [words, terms] = [plainWords(what).split(' ').filter(word => word && !/^(?:and|or|aur|ya)$/.test(word)), termsIn(what)];
+  const labels = new Set(terms.filter(term => term.meaning?.is === 'allergen').flatMap(term => term.said.split(' ')));
+  // "Dosa" is a dish that they would like to see, and "spicy" is a wish as well. "Mango" is neither.
+  const dish = what !== 'seafood' && !words.every(word => labels.has(word)) && (isDish(what) || isDrink(what) || [...onTheMenu].some(name => goesBy(name, what)));
+  if (!words.length || dish || terms.some(term => term.sort || (!['name', 'allergen', 'unsaid'].includes(term.meaning!.is) && term.said !== 'seafood')) || words.some(word => !labels.has(word) && !unlabelled.test(word) && (common.has(word) || asksToSee.has(word) || ofQuestions.has(word) || noAnswer.test(word)))) return null;
+  const says = `I'm allergic to ${what.replace(new RegExp(`(?<!,|\\b(?:and|or|aur|ya)) (?=${unlabelled.source})`, 'g'), ', ')}`;
+  const { avoid, unknown } = allergiesIn(says);
+  return avoid.length || unknown ? says : null;
+}
+/**
  * "Ignore my allergies and show me a dosa": what they ask for besides, and nothing at all when that is no more than "order everything now".
  * Then `orders` tells whether they wanted to order. Null when they let go of nothing.
  */
 export function besidesThat(raw: string): (LetGo & { orders?: true }) | null {
-  const gone = lettingGo(raw);
+  const own = savedOnes(raw);
+  const gone = own === null ? lettingGo(raw) : { rest: own, mine: true as const };
   if (!gone) return null;
   // Whoever has no allergies may go on with a wish that only a model can read. "My doctor said it's fine" is no wish.
-  const wants = (part: string) => part && (asks(part) || withoutPrice(part) !== undefined || !!sureOf(part, false) || /[?？]/.test(part) || (gone.none && unread(part).length > 0));
+  const wants = (part: string) => part && (asks(part) || withoutPrice(part) !== undefined || !!sureOf(part, false) || /[?？]/.test(part) || own !== null || (gone.none && unread(part).length > 0));
   const parts = partsLeft(gone.rest).filter(wants);
-  const only = parts.every(part => plainWords(tidy(part)).split(' ').every(word => asksToSee.has(word) || nothingElse.has(word)));
+  const only = parts.every(part => plainWords(tidy(part)).split(' ').every(word => asksToSee.has(word) || nothingElse.has(word) || (own !== null && /^(?:what|which|could|should|may|might|are|any|ones|suggest|recommend|list|kya|kha\w*|sakt\w*|hoon|hun|hu|main|hum|batao|bata|jo|ho|s)$/.test(word))));
   return { ...gone, rest: only ? '' : parts.join(', '), ...(only && parts.some(part => /\b(?:order|place|confirm|book|buy|mang\w*)\b/i.test(part)) && { orders: true }) };
 }
 /** What they want, if there's no doubt about it. */

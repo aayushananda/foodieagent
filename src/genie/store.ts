@@ -84,6 +84,8 @@ export type State = {
   kept?: Kept;
   /** They have said that they have an allergy. */
   allergic?: boolean;
+  /** They mean allergies of theirs, and have never named one. Genie has asked, and shows no dish before they have answered. */
+  unnamed?: true;
   /** The line on the order that makes way for what they are looking for. */
   swap?: string;
   /** Numbers in the search that compare dishes, such as "cheaper than this one". They are no limits, and end with this search. */

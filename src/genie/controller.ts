@@ -12,7 +12,7 @@ import { join, nowhere, short, tidy as round } from '../why.ts';
 import { capital, heat, superlative } from '../wording.ts';
 import { actionPolicy, approval, consents, unverified } from './actions.ts';
 import { sets } from './baskets.ts';
-import { amongThese, asksFor, asksToSwap, changesMore, countsIn, everyDish, holdsBack, keepsIt, leavesIt, milder, namesOf, onlyCompares, onlyCount, otherSize, secondPart, sides, staying, stepOf, surely, tells, which, withoutKept, type Which } from './change.ts';
+import { amongThese, asksFor, asksToSwap, changesMore, countsIn, everyDish, holdsBack, keepsIt, leavesIt, namesOf, onlyCompares, onlyCount, otherSize, secondPart, sides, staying, stepOf, surely, tells, which, withoutKept, type Which } from './change.ts';
 import { anyOfThese, asAsked, asksHours, asTested, backed, doubts, minus, plus } from './check.ts';
 import { Gateway, inFull, type Progress, type Hooks } from './client.ts';
 import { askedAbout, certainly, checksOut, meansTheBill, namesOne, noFood, onlyAdds, picksAPlace, onlyWishes, ordersIt, pickFrom, picks, unread, withoutPrice, type Certain, type Sure } from './exact.ts';
@@ -27,6 +27,7 @@ import { binding, cap, current, holding, limits, ofOrder, said as theySaid } fro
 import { inOurWords } from './hindi.ts';
 import { kitchensIn } from './kitchens.ts';
 import { language, type Language } from './language.ts';
+import { asLight, light, lightIn, nearest } from './light.ts';
 import { blocked, focused, look, valueOf, type Inquiry } from './look.ts';
 import { fault, note } from './metrics.ts';
 import { asMeant, asSearch, settledAlready, wholeOf } from './meant.ts';
@@ -183,7 +184,10 @@ export class Controller {
     if (freed) Object.assign(previous, unpriced(previous));
     // What they typed, and the same with its typing mistakes put right. A yes only counts the way it was typed.
     const raw = freed || typed;
-    const text = withTheirName(mend(raw), theirKitchen(previous, event.openDishId));
+    const mended = withTheirName(mend(raw), theirKitchen(previous, event.openDishId));
+    // "Something light" is what the button of that name shows.
+    const lite = lightIn(mended);
+    const text = lite?.text ?? mended;
     const whole = text;
     const rules = actionPolicy(raw, previous, text);
     const { provider } = this;
@@ -517,7 +521,19 @@ export class Controller {
     const picked = () => cart.lines.some(line => choices.some(dish => dish.dish_id === line.dish_id));
     /** The message without what the model has put aside as a thing of its own. */
     let mainly = text;
-    const finding = async (given: Find, guess: boolean): Promise<string> => {
+    /** No healthy kitchen is open. Mild dishes come nearest to light food, and they hear what these are. They haven't asked for mild, so it isn't kept. */
+    const orNearest = async (asked: Asked): Promise<{ asked: Asked; note: string }> => {
+      const { cuisine, ...search } = asked.search;
+      if (!lite || cuisine !== light.cuisine) return { asked, note: '' };
+      const { total_matches, nothing_fits } = await api.call('search_restaurants', { ...light, limit: 1 }, { catalog: true, bound: binding(cart) });
+      if (total_matches || nothing_fits?.opens_at) return { asked, note: '' };
+      return { asked: { ...asked, search: settled({ ...search, with: [...search.with ?? [], ...nearest.with] }) },
+        note: pick(`No healthy kitchen is open in ${user.city} right now, so these are mild dishes. `, `${user.city} mein abhi koi healthy kitchen khula nahi hai, isliye yeh kam teekhi dishes hain. `) };
+    };
+    /** "Here's what fits" would say it twice. */
+    const noted = (note: string, says: string) => (note ? note + says.replace(/^(?:Here's what fits|Yeh sab aapke liye hai)\. /, '') : says);
+    const finding = async (found: Find, guess: boolean): Promise<string> => {
+      const given: Find = guess && lite && !found.more ? { ...found, ...(found.parts?.length ? { parts: found.parts.map(part => ({ ...part, name: lightIn(part.name)?.text ?? part.name })) } : { search: asLight(found.search, lite) }) } : found;
       // Only what they avoid, how they eat and the limits set by hand go on into a new wish.
       const wish = guess ? fromNow(mainly, given, previous.filters ?? {}, picked()) : given;
       const last = wish.fresh ? {} : previous.filters ?? {};
@@ -579,11 +595,13 @@ export class Controller {
       if (goesOn && !previous.beside?.kinds.some(kind => names.some(name => sameKind(kind, name)))) asked.beside = previous.beside;
       const nowhere = await inOneKitchen(asked);
       if (nowhere) return nowhere;
+      const { asked: lightest, note } = await orNearest(asked);
+      asked = lightest;
       const { price, above } = beyondCap(asked.search);
       // "Swap it for something under 200" is a search for now. The dish that they pick then takes the place of the one they have.
       const line = guess && cart.lines.length && asksFor(text, 'swap') && /\b(?:swap|switch|replace|exchange|badal\w*|jagah)\b/i.test(text) ? lineOf({ do: 'change', what: 'swap', words: [] }, sides(text)?.out) : swapping ?? '';
       if (typeof line !== 'string') next.swap = line.line_id;
-      const says = await show(asked);
+      const says = noted(note, await show(asked));
       if (typeof line !== 'string' && next.choices?.length && !next.pending) next.pending = { kind: 'clarify', replace: true, quantity: countsIn(text).find(n => n > 1), line: line.line_id };
       if (!above) return says;
       return next.choices?.length ? pick(`Your saved cap is ${rupees(saved)}, so I looked up to that. `, `Aapka saved cap ${rupees(saved)} hai, isliye wahin tak dekha. `) + says
@@ -1262,8 +1280,7 @@ export class Controller {
     /** Something that they have asked for is in the way, and nothing has changed yet. */
     const refuse = (): never => { throw new Problem('OVER_LIMIT', 'It breaks a limit of theirs.', 409); };
     /** A dish from the table, or one that has to be looked for first: next to what they have, or in the place of `line`. */
-    const putOn = async (what: 'add' | 'swap', words: string, { line, hint, count, wrongCount = false, some }: { line?: Cart['lines'][number]; hint?: Choice; count?: number; wrongCount?: boolean; some?: number }): Promise<string> => {
-      const wish = line ? milder(words) : words;
+    const putOn = async (what: 'add' | 'swap', wish: string, { line, hint, count, wrongCount = false, some }: { line?: Cart['lines'][number]; hint?: Choice; count?: number; wrongCount?: boolean; some?: number }): Promise<string> => {
       const terms = termsIn(wish);
       if (line && !some) next.swap = line.line_id;
       if (line && some) {
@@ -1315,7 +1332,7 @@ export class Controller {
         const search = terms.reduce((all, term) => (line && term.sort?.by === 'spice_level' ? settled({ ...all, ...than(line, term.sort) }) : plus(all, term)), (count && count > 1 ? { quantity: count } : {}) as SearchInput);
         const { question, ...heard } = inTheirWords(wish, asking({ search }, {}), hi, [], food());
         if (question) return wonder(question);
-        const asked = asSet(wish, heard);
+        const { asked, note } = await orNearest(asSet(wish, heard));
         const lost = await inOneKitchen(asked);
         if (lost) return lost;
         // One order comes from one kitchen, so theirs goes first.
@@ -1350,7 +1367,7 @@ export class Controller {
         if (dear) return tooDear(dear, asked, { quantity: count, line });
         const says = await show(asked);
         if (next.choices?.length && !next.pending) waits();
-        return elsewhere + says;
+        return elsewhere + noted(note, says);
       }
       if (!one && !others.length && hint) {
         // Only the model has said which one. That is worth a question and no more.
@@ -1746,6 +1763,9 @@ export class Controller {
     /** "Both together up to 250" is a limit. "The bowl for 218" and "the ₹343 one" are dishes. */
     const capped = /\b(?:under|below|within|up ?to|upto|max\w*|at most|less than|no more than|not more than|cheaper than|budget|limit|se kam|se neeche|tak|ke andar|andar)\b/;
     const carryOut = async (given: Plan, guess: boolean): Promise<string> => {
+      // No menu says which dishes are light, and a model may say just that. What they get for it is settled all the same.
+      const notLight = 'unknown' in given && given.unknown || 'cant' in given && given.cant || '';
+      if (guess && lite && (/\b(?:light\w*|halk\w*|heav\w*|healthy)\b/i.test(notLight) || (!notLight && given.do === 'talk' && given.about === 'other'))) return carryOut({ do: 'find', search: termsIn(text).reduce((all, term) => (term.sort ? all : plus(all, term)), {} as SearchInput), free: [] }, true);
       const spoken = guess && given.do !== 'change' ? besideIn(text) : null;
       const nextTo = spoken?.there && (!cart.lines.length || event.openDishId || previous.filters?.restaurant_id) ? null : spoken;
       // "Something with chicken" has chicken in it, and goes with nothing.

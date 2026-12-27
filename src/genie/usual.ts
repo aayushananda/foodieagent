@@ -4,6 +4,7 @@ import { isQuality } from '../silent.ts';
 import { sweets } from '../wants.ts';
 import { asksFor } from './change.ts';
 import { minutesIn, priceIn, termsIn } from './heard.ts';
+import { light, nearest } from './light.ts';
 import { tidy } from './read.ts';
 
 // "Get me my usual" and "I'm hungry" name no dish. The first one is about their own orders from before, and the second one is worth a question.
@@ -83,8 +84,8 @@ export const anyOfThem = /^(?:(?:oh|um|hmm+|well|no|ok(?:ay)?|genie|yaar|bhai)[,
 type Idea = { label: string; en: string; hi: string; search: SearchInput; /** When nobody here has any of it. */ or?: Idea };
 const ideas = {
   spicy: { label: 'Something spicy', en: 'something spicy', hi: 'kuch teekha', search: { with: ['spicy'] } },
-  light: { label: 'Something light', en: 'something light', hi: 'kuch halka', search: { cuisine: 'Healthy' },
-    or: { label: 'Something mild', en: 'something mild', hi: 'kuch kam teekha', search: { with: ['mild'] } } },
+  light: { label: 'Something light', en: 'something light', hi: 'kuch halka', search: light,
+    or: { label: 'Something mild', en: 'something mild', hi: 'kuch kam teekha', search: nearest } },
   sweet: { label: 'Something sweet', en: 'something sweet', hi: 'kuch meetha', search: { cuisine: sweets } },
   south: { label: 'South Indian', en: 'something South Indian', hi: 'kuch South Indian', search: { cuisine: 'South Indian' } },
   north: { label: 'North Indian', en: 'something North Indian', hi: 'kuch North Indian', search: { cuisine: 'North Indian' } },

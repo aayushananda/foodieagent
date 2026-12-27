@@ -278,6 +278,21 @@ docs/             details, reports and pictures
 ARCHITECTURE.md   how it works, and why
 ```
 
-## How it was built
+## AI usage log
 
-I planned Twiggy, decided what Genie may and may not do, and tested it by hand and by voice. Claude Code and Codex wrote the code under my direction. A separate chat, which never changes the app, tested the live site with scripts of its own and wrote down what it found.
+I planned Twiggy, co-architected it with Claude, and decided what Genie may and may not do. Claude Code and Codex wrote the code under my direction, and I tested it by hand and by voice. A separate chat, which never changes the app, tested the live site with scripts of its own and wrote down what it found.
+
+| When | Which AI | What for |
+| --- | --- | --- |
+| Throughout | Claude, in conversation | Working out the architecture, and designing the screens |
+| 21 to 24 December | Codex | The server: accounts, shop rules, the eight tools and the first Genie |
+| 22 to 27 December | Claude Code, in a chat of its own | Tests that never change the app, the 40 tasks and this README |
+| 23 and 24 December | Claude Code | Connecting the new screens to the server |
+| 24 to 27 December | Claude Code | Genie as it is now: one general search, and limits that last for a whole order |
+| 27 December | Claude Code, in a chat of its own | Voice |
+
+**The design took many rounds.** I brought the inspirations, Claude answered with ideas of its own, and we went back and forth until one idea carried the whole app: the menu is a table full of steel tiffins. A dish that fits opens its lid. A dish that doesn't fit keeps it on, with the reason written on it. So the limits aren't buried in a settings page. You see them on the food.
+
+**One evening changed the project.** On 24 December, all 250 tests passed. Then I asked the live site for "something sweet" and got six closed dishes, none of them sweet. The tests proved that every part worked. Nothing proved that an answer makes sense to a hungry person. So I stopped repairing one sentence after another, and set the rule that Genie still follows: reading is open, and changing is guarded. Genie got one general search over everything the menu knows. And a script that shares no code with the app began to work out the right answers by itself. It found 19,402 of 34,350 answers wrong. Today it finds none. The [audit log](docs/AUDIT.md) has the causes and the fixes.
+
+**A score only counts on new sentences.** When Claude Code reported 99%, I didn't accept it, because it had already worked on those sentences. From then on, what counted was the first try on sentences that Genie had never seen. That is why [Results](#results) shows 35 of 44, and not only 40 of 40.

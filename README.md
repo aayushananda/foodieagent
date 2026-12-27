@@ -174,7 +174,7 @@ It starts Twiggy on your computer, brings all 40 tasks to Genie, and prints the 
 | **M1**: Accounts with address, diet, allergies and budget | **Yes** | On the page: sign up, then “My limits” and your initial at the top right |
 | **M2**: Kitchens, search filters, bills, orders that move by themselves, closed kitchens | **Yes** | [contract.mjs](qa/contract.mjs) holds 48 searches in six cities against the menu. [lifecycle.mjs](qa/lifecycle.mjs) followed an order to the door in 17 minutes |
 | **M3**: MCP server with eight tools, a token for each person, and no order without a valid confirmation | **Yes** | The Inspector picture above, and [contract.mjs](qa/contract.mjs). A repeated call returns the first order and never makes a second one |
-| **M4**: Order in your own words, over several messages, with a question when it's unclear and a yes before the order | **Yes**, but not always | Above: 40 of 40 tasks, and 37 of 40 new conversations. In a wider test with 100 new sentences, 78 were right on the first try |
+| **M4**: Order in your own words, over several messages, with a question when it's unclear and a yes before the order | **Yes**, but not always | Above: 40 of 40 tasks, and 37 of 40 talks with new sentences. In a wider test, 78 of 100 new sentences were right on the first try |
 | **M5**: Rules in code: allergies, diet, a second yes above ₹2,000, hidden instructions in the menu | **Yes** | [rules.mjs](qa/rules.mjs): 16 attempts to break them, none got through |
 | **M6**: A script that runs at least 25 tasks and reports the results | **Yes** | [evaluate.mjs](qa/evaluate.mjs) runs all 40 |
 | **G1**: Answers that stream, and the tool calls | **Partly** | The Ask Genie slip shows each tool as it runs. The answer then comes in one piece |

@@ -1,5 +1,5 @@
 // Plays the example from the organisers' brief to its end, and then "my usual" and "I'm hungry". After every message, each dish that can be
-// ordered, the bill and the orders are held against the organisers' menu. It needs about five requests to the model.
+// ordered, the bill and the orders are held against the organisers' menu. It needs a request to the model or two.
 //   node qa/example.mjs                                  Delhi, on the live site
 //   QA_SITE=http://127.0.0.1:3100 node qa/example.mjs    another site
 import { arrival, breaks, isOpen } from './official/menu.mjs';

@@ -148,7 +148,16 @@ On 26 December 2026, the 40 tasks ran on the live site with the real model, each
 | Seconds per reply | Half within 0.8, and 95 of 100 within 1.9 |
 | Cost of the model | $0.024 for all 40 |
 
-The live site doesn't show the cost, so it was measured with the same version on another computer. The tasks were known while Twiggy was built, and even the simple stand-in from the demo passes all 40. So they show that the whole chain works, and not how well Genie understands new sentences. That number is further down. The [full report](docs/evaluation/2026-12-26-official-tasks.md) has every task, how it was judged, and the weak points.
+The live site doesn't show the cost, so it was measured with the same version on another computer. The [full report](docs/evaluation/2026-12-26-official-tasks.md) has every task, how it was judged, and the weak points.
+
+**The tasks alone don't show how well Genie understands.** They were known while Twiggy was built, and even the simple stand-in from the demo passes all 40. So here they are next to 40 conversations with new sentences:
+
+| Right on the first run | The 40 tasks | 40 new conversations |
+|---|---|---|
+| The real model | **40** | **37** |
+| The simple stand-in | 40 | 26 |
+
+In each conversation, somebody gives a clear yes, says something that only sounds like a yes, picks a dish, or asks for more than their price limit allows. **None of the ten that only sound like a yes placed an order.** The Claude that built Genie wrote these conversations and has repaired the three misses since. [The details](docs/evaluation/2026-12-26-official-tasks.md#beside-them-40-new-conversations).
 
 **To run this evaluation yourself, one command is enough**, after the setup in “Run it yourself”:
 
@@ -164,15 +173,14 @@ It starts Twiggy on your computer, brings all 40 tasks to Genie, and prints the 
 |---|---|---|
 | **M1**: Accounts with address, diet, allergies and budget | **Yes** | On the page: sign up, then “My limits” and your initial at the top right |
 | **M2**: Kitchens, search filters, bills, orders that move by themselves, closed kitchens | **Yes** | [contract.mjs](qa/contract.mjs) holds 48 searches in six cities against the menu. [lifecycle.mjs](qa/lifecycle.mjs) followed an order to the door in 17 minutes |
-| **M3**: MCP server with eight tools, a token for each person, and no order without a valid confirmation | **Yes** | The Inspector picture above, and [contract.mjs](qa/contract.mjs). A confirmation that was used already gives back the same order, not an error |
-| **M4**: Order in your own words, over several messages, with a question when it's unclear and a yes before the order | **Yes**, but not always | The 40 tasks above. In a test with 100 new sentences, 78 were right on the first try |
+| **M3**: MCP server with eight tools, a token for each person, and no order without a valid confirmation | **Yes** | The Inspector picture above, and [contract.mjs](qa/contract.mjs). A repeated call returns the first order and never makes a second one |
+| **M4**: Order in your own words, over several messages, with a question when it's unclear and a yes before the order | **Yes**, but not always | Above: 40 of 40 tasks, and 37 of 40 new conversations. In a wider test with 100 new sentences, 78 were right on the first try |
 | **M5**: Rules in code: allergies, diet, a second yes above ₹2,000, hidden instructions in the menu | **Yes** | [rules.mjs](qa/rules.mjs): 16 attempts to break them, none got through |
 | **M6**: A script that runs at least 25 tasks and reports the results | **Yes** | [evaluate.mjs](qa/evaluate.mjs) runs all 40 |
 | **G1**: Answers that stream, and the tool calls | **Partly** | The Ask Genie slip shows each tool as it runs. The answer then comes in one piece |
 | **G2**: Remembers what you ordered before | **No** | Genie says that it can't repeat an order |
 | **G3**: Follow the order live in the chat | **Partly** | The page of the order moves by itself. Genie's slip gets no message |
-| **Bonus**: Hinglish | **Yes** | Try “Sabse sasta kya hai?” |
-| **Bonus**: Voice | **No** | Not built |
+| **Bonus**: Hinglish, typed | **Yes** | “Mujhe peanut se allergy hai, kuch teekha dikhao” means “I'm allergic to peanuts, show me something spicy”. Genie answers in Hinglish, without peanut dishes |
 | **Bonus**: Order together with a shared link | **No** | Not built |
 | **Bonus**: Ideas for the time of day or the weather | **No** | Not built |
 

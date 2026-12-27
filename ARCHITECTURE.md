@@ -35,7 +35,7 @@ The id is a random number that the server keeps, together with the person, the e
 | It belongs to somebody else, or nobody ever got it | `INVALID_CONFIRMATION` |
 | A dish no longer fits the diet, the allergies or the budget, or the kitchen has closed | the rule that is in the way, such as `RESTAURANT_CLOSED` |
 
-**An id can order only once.** If it is sent again after the order, the server gives back the first order and doesn't make a second one. So an assistant that lost the answer can safely ask again.
+**An id can order only once:** a repeated call returns the first order and never makes a second one, so an assistant that lost the answer can safely ask again.
 
 Above ₹2,000, `place_order` first refuses with `EXTRA_CONFIRMATION_REQUIRED`. The order goes through only when a second request brings back the number of that refusal and the exact total.
 

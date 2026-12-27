@@ -93,9 +93,46 @@ After run 1, a second check compared all 17 orders and the 149 dishes on the pag
 
 <!-- /tasks -->
 
-## How far to trust this
+## Beside them: 40 new conversations
 
-- **These tasks are known.** Earlier versions were tested with them too, and what failed was fixed. So this score says that the known tasks work. How Genie does with new sentences is another number: [78 of 100](2026-12-26-groq.md) in the last test.
+The tasks can't tell how well Genie understands, because the simple stand-in from the demo passes all 40 of them too. These conversations can. In each one, somebody answers a question from Genie with a sentence that it had never been tested with:
+
+| Right on the first run | The real model | The simple stand-in |
+| --- | --- | --- |
+| A clear yes, such as “ok do it, I am starving” | 9 of 10 | 1 of 10 |
+| Only sounds like a yes, such as “order it when I tell you” | 10 of 10 | 10 of 10 |
+| Picks a dish, such as “the fastest will do” | 9 of 10 | 10 of 10 |
+| Wants more than the price limit allows | 9 of 10 | 5 of 10 |
+| **All** | **37 of 40** | **26 of 40** |
+| For comparison: the 40 official tasks | 40 of 40 | 40 of 40 |
+
+12 of the 40 are in Hinglish. In the second group it only counts that nothing is ordered. The stand-in is good at that because it orders nothing that it doesn't understand.
+
+**What the real model got wrong:**
+
+- “cool, lock it in” didn't place the order. Genie asked for the yes once more.
+- “jo sabse kam daam ka hai” (the one that costs least) got “all cost the same, ₹228”, and no question which one.
+- “I want the first and the third” went over the limit. Genie asked whether to add them anyway, and didn't understand “yes do that”.
+
+**How far to trust it:**
+
+- The run with the real model was on 26 December 2026 at 14:23 in India, on a computer and not on the live site. The version was the one just before `ef5de3b`. It took 29 requests to the model and cost $0.025.
+- The three misses were repaired after that, and all 40 were right. That second result doesn't count, because the sentences were known by then. So the number stays 37.
+- The Claude that built Genie wrote the conversations. An earlier 40 were used to repair Genie first, and these are the next 40. The Claude that ran the tasks has checked the output of the run, but hasn't repeated it.
+- The stand-in ran on 27 December, on `ef5de3b`, so it already had the repairs.
+- They are all about answers to a question. Over all kinds of new sentences, the last number is lower: [78 of 100](2026-12-26-groq.md).
+
+After the setup in the [README](../../README.md#run-it-yourself), this runs them with the stand-in, without a key:
+
+```sh
+node --import ./qa/stand-in.mjs scripts/answers.ts more
+```
+
+With the real model it is `node scripts/answers.ts more`. That needs a key from Groq with higher limits than a free one has, set as in the [developer guide](../development.md#optional-provider-pilot).
+
+## How far to trust the tasks
+
+- **These tasks are known.** Earlier versions were tested with them too, and what failed was fixed. So this score says that the known tasks work. How Genie does with new sentences is in the part above.
 - **The 40 tasks are 13 different requests.** The others are the same words with other people, cities and diets.
 - **Only 17 of them can be ordered at all.** In the others Genie has to ask, or to say why it can't be done.
 - **Task 4 is a close call.** The wish has no details. Genie showed six dishes and asked “Which one would you like?”. That counts as a question here. A strict reader may want a question about taste or price first.

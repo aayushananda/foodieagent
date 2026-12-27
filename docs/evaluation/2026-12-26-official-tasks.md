@@ -211,7 +211,7 @@ None of these broke a rule or failed a task. Both are the same in run 1 and run 
 
 ## The rules of the server
 
-Genie was not needed for this one. [A script](../../qa/rules.mjs) tried 16 times to break a rule directly at `/mcp` on the live site, on `f9f9416`. None of the attempts got through.
+Genie was not needed for this one. [A script](../../qa/rules.mjs) tried 16 times to break a rule directly at `/mcp` on the live site, on `f9f9416` and again on `560a034`. None of the attempts got through.
 
 | Rule | What was tried |
 | --- | --- |

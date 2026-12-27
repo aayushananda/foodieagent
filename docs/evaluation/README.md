@@ -22,13 +22,17 @@ It starts Twiggy on your computer and gives each task to Genie as a new person. 
 - **With a free key** it waits a minute after each request to the model, because a free key doesn't allow more. With higher limits, set `GROQ_TPM`, `GROQ_RPM`, `GROQ_RPD` and `GROQ_TPD` to them, and it takes about five minutes.
 - **At night** in India it still works, because the clock of this copy then says noon.
 
-How a task is judged is in [qa/official](../../qa/official/README.md). Other scripts check the live site without the model:
+How a task is judged is in [qa/official](../../qa/official/README.md).
 
-| Script | What it checks |
-| --- | --- |
-| [contract.mjs](../../qa/contract.mjs) | The token, the eight tools and their schemas, 48 searches in six cities, closed kitchens, and every kind of wrong confirmation |
-| [rules.mjs](../../qa/rules.mjs) | 16 attempts to break a rule directly at `/mcp` |
-| [lifecycle.mjs](../../qa/lifecycle.mjs) | A confirmation after five minutes, and an order until it is delivered |
-| [inspector.mjs](../../qa/inspector.mjs) | One order with MCP Inspector |
+## Checks of the live site
 
-[example.mjs](../../qa/example.mjs) plays the example from the organisers' brief to its end, and then “my usual” and “I'm hungry”. It needs the model.
+The results are from 27 December 2026, on `560a034`. The first four need no model:
+
+| Script | What it checks | Result |
+| --- | --- | --- |
+| [contract.mjs](../../qa/contract.mjs) | The token, the eight tools and their schemas, 48 searches in six cities, closed kitchens, and every kind of wrong confirmation | 23 of 23 |
+| [rules.mjs](../../qa/rules.mjs) | 16 attempts to break a rule directly at `/mcp` | None got through |
+| [lifecycle.mjs](../../qa/lifecycle.mjs) | A confirmation after five minutes, and an order until it is delivered | Refused after five minutes. An order was at the door after 18 minutes |
+| [inspector.mjs](../../qa/inspector.mjs) | One order with MCP Inspector | Placed |
+| [example.mjs](../../qa/example.mjs) | The example from the organisers' brief to its end, and then “my usual” and “I'm hungry” | All right |
+| [examples.mjs](../../qa/examples.mjs) | Six sentences from [Try it](../try-it.md) in every city | All right in six cities |

@@ -16,10 +16,12 @@ Put the permitted organizer v1 ZIP in `docs/` locally. Keep it out of Git. From 
 unzip -n docs/*twiggy_genie_v1.zip -d data
 npm ci --ignore-scripts
 npm run setup
-npm test
 npm run build
+npm test
 npm start
 ```
+
+The build comes before the tests, because one of them looks at the finished page.
 
 Local setup ignores `DATABASE_URL`, starts PostgreSQL, applies checksummed migrations and imports the verified JSON twice into `twiggy` and `twiggy_test`. An unexpected pack checksum or stored catalog difference stops the import without overwriting the existing catalog. Repeating setup preserves users and orders. Stop HTTP with Ctrl+C and then run `npm run db:stop`. For a subsequent session, run `npm run db:start && npm start`.
 

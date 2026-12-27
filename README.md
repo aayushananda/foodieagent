@@ -236,7 +236,7 @@ Then open [127.0.0.1:3101](http://127.0.0.1:3101). This demo needs no key, becau
 LLM_PROVIDER=groq GROQ_API_KEY=your-key npm start
 ```
 
-With a free key, Genie has to rest after two or three messages in a minute. The [developer guide](docs/development.md) has all settings. To run the tests:
+With a free key, Genie has to rest after two or three messages in a minute. The [developer guide](docs/development.md) has all settings. To run the tests, after the build above:
 
 ```bash
 npm test

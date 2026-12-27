@@ -15,7 +15,7 @@ import { sets } from './baskets.ts';
 import { amongThese, asksFor, asksToSwap, changesMore, countsIn, everyDish, holdsBack, keepsIt, leavesIt, milder, namesOf, onlyCompares, onlyCount, otherSize, secondPart, sides, staying, stepOf, surely, tells, which, withoutKept, type Which } from './change.ts';
 import { anyOfThese, asAsked, asksHours, asTested, backed, doubts, minus, plus } from './check.ts';
 import { Gateway, inFull, type Progress, type Hooks } from './client.ts';
-import { askedAbout, certainly, checksOut, namesOne, noFood, onlyAdds, picksAPlace, onlyWishes, ordersIt, pickFrom, picks, unread, withoutPrice, type Certain, type Sure } from './exact.ts';
+import { askedAbout, certainly, checksOut, meansTheBill, namesOne, noFood, onlyAdds, picksAPlace, onlyWishes, ordersIt, pickFrom, picks, unread, withoutPrice, type Certain, type Sure } from './exact.ts';
 import { apartFrom, asSet, either, fromNow, held, inItsPlace, inTheirWords, instead, meaty, onTop, optionOf, ownPart, realKitchens, titleOf, together, withoutRest, type Asked, type Either, type Food } from './finding.ts';
 import { allergiesIn, eats, minutesIn, priceIn, termsIn } from './heard.ts';
 import { askedFor, asides, notOnMenu, topicsIn } from './aside.ts';
@@ -813,6 +813,9 @@ export class Controller {
           return pick(`Good choice. Shall I add ${short(one.dish_name)} to your order?`, `Badhiya. ${short(one.dish_name)} order mein add karun?`);
         }
         case 'choose': {
+          // "Order it" means the bill, once there is one, whatever they have asked or looked at since. On the page of a dish that isn't on it, "this" is that dish.
+          const opened = choices.find(({ dish_id }) => dish_id === event.openDishId);
+          if (cart.lines.length && meansTheBill(text) && (!opened || cart.lines.some(({ dish_id }) => dish_id === opened.dish_id))) return review(true);
           const clarified = previous.pending?.kind === 'clarify' ? previous.pending : undefined;
           // Genie has just said two or three names. "The first one" is the first of those, and "the cheapest one" is the cheapest of all it has asked about.
           const asked = clarified ? askedAbout(clarified, choices) : [];

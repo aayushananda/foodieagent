@@ -38,6 +38,10 @@ export type Sure =
   | { does: 'choose'; quantity?: number; named?: true };
 
 const willing = /^(?:(?:yes|yeah|yep|yup|ya|ok(?:ay)?|sure|fine|please|haan?|ji|ji haan|haan ji|theek hai|thik hai|chalega|chalegi|done|great|perfect|sounds good|go ahead|why not|bilkul|dikhao|dikha do|show me|do it|do that|kar do|badha do|raise it|raise|increase it|allow it|add it|add that|daal do|yes please|show it|show that)[\s,.!]*)+$/;
+/** "Order it", "ok, order this please", "isko order kar do", and not a word about which. Once there is a bill, that is what they mean. */
+const upFront = "(?:(?:ok(?:ay)?|yes|yeah|haan|ji|please|pls|so|then|now|and|great|good|fine|perfect|cool|nice|no|thanks|thank you|genie|hey|alright|sure|well|just|also|let'?s|go ahead(?: and)?|(?:can|could|will|would) (?:you|we|i)|(?:i|we)(?:'d| would)? (?:want|like|love|need) to|(?:i|we)(?:'ll| will)|toh|ab|bas|chalo),? )*";
+const ordersAll = new RegExp(`^${upFront}(?:(?:order|buy|book|place)(?: me)? (?:it|this|that|these|those|them)(?: all| both)?|(?:is[ek]o?|yeh?|yahi|ye sab|in(?:ko|he)|sab(?:ko)?) (?:hi )?(?:order|book|place) (?:kar (?:do|dijiye|de|dena)|karo|kardo|karna hai|karwa do))(?: (?:now|please|pls|then|for me|right away|already|thanks|abhi|na|yaar|bhai))*[.! ]*$`);
+export const meansTheBill = (raw: string) => ordersAll.test(tidy(raw).replace(/[?？]+$/, ''));
 /** What they say when a dish costs more than they typed, and they want it all the same. "Add anyway" is the button for it. */
 const anyway = /^(?:(?:yes|yeah|yep|yup|ok(?:ay)?|sure|fine|please|haan?|ji|theek hai|thik hai|chal(?:ega|egi|ta hai)|no (?:problem|issues?|worries)|koi (?:baat|dikkat|problem|tension|farak) (?:nahi|nahin)(?: hai| padta)?|(?:it'?s|that'?s|this is|it is|that is) (?:fine|ok(?:ay)?|alright|all right|cool|good)|go ahead|(?:let'?s )?(?:do|go with) (?:it|that)|(?:add|put|get|take) (?:it|them|that|this|those|both|all)|(?:add|daal|dal) (?:karo|kar do|kardo|do)|add|kar do|(?:do|get|have|want|take) it anyway|anyways?|any way|still|phir bhi|fir bhi|bhai|yaar|i don'?t mind|bilkul|zyada|thoda)[\s,.!]*)+$/;
 /** "Show what fits", when more than the price is in the way. */
@@ -422,6 +426,8 @@ export function certainly(raw: string, previous: State, rules: { affirmative: bo
     // "Do you mean this one?" That is still no yes to cancelling it.
     if (pending.orders.length === 1 && willing.test(text)) return { by: 'order', id: pending.orders[0]!.id };
   }
+  // The controller knows whether there is a bill. Without one, "order it" is about a dish.
+  if (!(pending && 'quote' in pending) && meansTheBill(raw)) return { by: 'sure', sure: { does: 'choose' } };
   // "Which one do you mean: Butter Chicken, or Butter Chicken (Large)?" – "The large one."
   const among = pending?.kind === 'clarify' ? askedAbout(pending, previous.choices) : undefined;
   if (among?.length && which(text, among).one) {

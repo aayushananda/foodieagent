@@ -22,10 +22,11 @@ import { Dabba } from './parts/Dabba.tsx';
 import { DishPage, longLines, nameLines, splitName } from './parts/DishPage.tsx';
 import { Header } from './parts/Header.tsx';
 import { InkFilters } from './parts/Ink.tsx';
+import { newsOf, soFar } from './parts/news.ts';
 import { Opening } from './parts/Opening.tsx';
 import { Cities, PaperNote } from './parts/Panels.tsx';
 import { Results } from './parts/Results.tsx';
-import { newsOf, Tiffin, Tracking } from './parts/Tracking.tsx';
+import { Tiffin, Tracking } from './parts/Tracking.tsx';
 import { useLimitsEdit } from './parts/useLimitsEdit.ts';
 
 type Panel = 'genie' | 'cities' | 'limits' | 'account' | null;
@@ -220,7 +221,8 @@ export function TwiggyTable({ app: live, back = true }: Props) {
             : scene === 'tracking'
               ? 'Ask me anything about this order.'
               : 'Ask me for anything on the menu.',
-      ideas: scene === 'dish' ? ideasFor(dish) : [],
+      ideas: scene === 'dish' && dish ? ideasFor(dish) : [],
+      news: scene === 'tracking' && order ? soFar(order) : [],
       turn: said,
       // only the newest question of Genie's still waits for an answer
       asks: (said === turn && said?.asks) || [],

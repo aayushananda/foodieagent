@@ -15,7 +15,7 @@ let door: Promise<unknown> = Promise.resolve();
 const inTurn = (work: () => Promise<unknown>) => (door = door.then(work));
 
 async function visit(size: Size) {
-  const { browser, url, close } = await start('model');
+  const { browser, url, close, skip } = await start('model');
   const page = await (await browser.newContext({ viewport: sizes[size], isMobile: size === 'phone', hasTouch: size === 'phone' })).newPage();
   try {
     page.setDefaultTimeout(9000);
@@ -164,7 +164,35 @@ async function visit(size: Size) {
     await ask('when will it arrive?');
     await said();
     await shot('11-tracking-answered');
+    // The order moves on while the slip is open, and every step adds a line by itself. Nobody asks Genie for it.
+    const questions = sent.length;
+    const lines = slip.locator('.tw-ans .tw-chk li');
+    for (const [i, [seconds, says]] of ([[20, /has your order\.$/], [50, /is making your /], [27 * 60, /has left the kitchen\.$/], [20 * 60, /at the door\. Enjoy it\.$/]] as const).entries()) {
+      skip(seconds);
+      await lines.nth(i).waitFor();
+      assert.match(await lines.nth(i).innerText(), says);
+      assert.equal(await lines.count(), i + 1);
+    }
+    assert.equal(sent.length, questions, 'no question went to Genie');
+    await shot('13-delivered');
     assert.deepEqual(trouble, []);
+    // The next bill has a slip without any of it.
+    await page.keyboard.press('Escape');
+    await gone();
+    await button('Order again').click();
+    await page.getByLabel('What do you want to eat?').fill('paneer');
+    await page.keyboard.press('Enter');
+    await page.waitForFunction(() => document.querySelectorAll('.tw-nm:not(.off)').length === 6);
+    await still();
+    await dishes.first().click();
+    await still();
+    await button(/^Add ₹/).click();
+    await page.locator('.tw-bx .tw-go', { hasText: /^Place order/ }).waitFor();
+    await still();
+    await openSlip();
+    await fresh();
+    assert.equal(await slip.locator('.tw-chk').count(), 0, await slip.innerText());
+    await shot('14-next-bill');
     console.log(`${size}: ${sent.length} questions, and every answer stood where it belongs. The first dish was ${first.replace(/\s+/g, ' ')}.`);
   } catch (error) {
     await page.screenshot({ path: `${captures}/${size}-failed.png` });

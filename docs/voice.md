@@ -12,7 +12,7 @@ People can speak to Genie in English, Hindi or Hinglish, and Genie answers aloud
 
 Sarvam's voice needs Hindi words in Hindi letters, and Genie writes them in English letters. A table of about 400 words covers nearly everything Genie says. For the rest, Genie's model changes the letters, and code checks that every number, name and "nahi" is still there.
 
-**When Sarvam doesn't answer** within 4 seconds, or its credit is used up, Twiggy leaves it alone for ten minutes. Until then, Groq's Whisper listens and the browser's own voice speaks. A browser without a Hindi or Indian English voice only shows the text.
+**When Sarvam doesn't answer** within 4 seconds, or its credit is used up, Twiggy leaves it alone for ten minutes. Until then, Groq's Whisper listens and the browser's own voice speaks. A browser without a Hindi or Indian English voice only shows the text. Chrome writes a wrong length into its recordings, and Groq refuses those, so our server writes the right one first.
 
 ## Who gets what
 
@@ -27,7 +27,7 @@ We send neither of them a name, an email or an address. Twiggy never saves a rec
 
 ## Limits
 
-Voice is only for people who are signed in. One recording has at most 15 seconds and 1 MB. One person can make 10 a minute and 40 a day, and everyone together 150 a day. A long pause within a sentence counts as one more. The page stops the recording after 15 seconds, and the server checks the size and the number. It counts in memory, so a restart begins at zero.
+Voice is only for people who are signed in. One recording has at most 15 seconds and 1 MB. One person can make 10 a minute and 80 a day, and everyone together 150 a day. A long pause within a sentence counts as one more. The page stops the recording after 15 seconds, and the server checks the size and the number. It counts in memory, so a restart begins at zero.
 
 ## Why a spoken yes is safe
 
@@ -43,4 +43,4 @@ If Sarvam hears something wrong, people see it in the box before it's sent. When
 
 The live server needs one new setting, `SARVAM_API_KEY`. Genie uses `GROQ_API_KEY` already. Browsers only allow a microphone on a secure address, such as the live site or `localhost`.
 
-The server's part is in [src/voice](../src/voice): [services.ts](../src/voice/services.ts) asks Sarvam and Groq, [numbers.ts](../src/voice/numbers.ts) and [letters.ts](../src/voice/letters.ts) change the text, [sentence.ts](../src/voice/sentence.ts) writes what Genie says, and [routes.ts](../src/voice/routes.ts) keeps the limits. In the page, [listen.ts](../web/src/table/voice/listen.ts) records and [voice.ts](../web/src/table/voice/voice.ts) has the button and the player. `npm test` and `node scripts/voice.ts` check all of it with stand-ins, so tests cost nothing. `npm run voice` starts Twiggy with the real services.
+The server's part is in [src/voice](../src/voice): [services.ts](../src/voice/services.ts) asks Sarvam and Groq, [webm.ts](../src/voice/webm.ts) reads how long a recording is, [numbers.ts](../src/voice/numbers.ts) and [letters.ts](../src/voice/letters.ts) change the text, [sentence.ts](../src/voice/sentence.ts) writes what Genie says, and [routes.ts](../src/voice/routes.ts) keeps the limits. In the page, [listen.ts](../web/src/table/voice/listen.ts) records and [voice.ts](../web/src/table/voice/voice.ts) has the button and the player. `npm test` and `node scripts/voice.ts` check all of it with stand-ins, so tests cost nothing. `npm run voice` starts Twiggy with the real services.

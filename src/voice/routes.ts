@@ -11,7 +11,7 @@ import { spoken } from './sentence.ts';
 import { Away, type Services } from './services.ts';
 
 /** Recordings for one person in a minute and in a day, and for everyone in a day. */
-const [perMinute, perDay, forAll] = [10, 40, 150];
+const [perMinute, perDay, forAll] = [10, 80, 150];
 const [minute, day] = [60_000, 86_400_000];
 const kinds = /^audio\/(?:webm|mp4|ogg)$/;
 const screen = z.array(id).max(6);

@@ -25,6 +25,12 @@ export function standIn(now: () => number = Date.now) {
       if (!to) throw new Error('Nobody lives at ' + url);
       const { file, ...fields } = form ? Object.fromEntries(form) : JSON.parse(String(init.body));
       calls.push({ to, fields, audio: file, at: now(), key: headers.get('api-subscription-key') ?? headers.get('authorization') });
+      // The real Whisper believes what a recording says about its own length, and Chrome always writes a thousandth of a second.
+      if (to === 'whisper') {
+        const bytes = Buffer.from(await file.arrayBuffer());
+        const at = bytes.subarray(0, 400).indexOf(Buffer.from([0x44, 0x89, 0x84]));
+        if (at >= 0 && bytes.readFloatBE(at + 3) < 10) return Response.json({ error: { message: 'Audio file is too short. Minimum audio length is 0.01 seconds.' } }, { status: 400 });
+      }
       const special = to.startsWith('sarvam') ? it.sarvam : it.groq;
       if (special?.wait) await new Promise((resolve, reject) => {
         const timer = setTimeout(resolve, special.wait);

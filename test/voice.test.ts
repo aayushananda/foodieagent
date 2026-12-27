@@ -13,6 +13,7 @@ import { digits } from '../src/voice/numbers.ts';
 import { voiceRoutes } from '../src/voice/routes.ts';
 import { spoken } from '../src/voice/sentence.ts';
 import { Away } from '../src/voice/services.ts';
+import { lengthOf, withLength } from '../src/voice/webm.ts';
 import { ear } from '../web/src/table/voice/listen.ts';
 import { aloud, cloud, keys, recording } from './voice-helpers.ts';
 
@@ -121,6 +122,20 @@ test('what Whisper invents when it is quiet is thrown away, and Hindi letters be
   // Code does that, and no model.
   assert.deepEqual([...new Set(calls.map(call => call.to))], ['whisper']);
 });
+test('Whisper hears how long a recording by Chrome really is', async () => {
+  // The first moment of a real one, before anybody speaks. It says that it lasts a thousandth of a second.
+  const chrome = Buffer.from('GkXfo59ChoEBQveBAULygQRC84EIQoKEd2VibUKHgQRChYECGFOAZwH/////////7OwAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAVSalmoCrXsYMPQkBEiYQ/gAAATYCGQ2hyb21lV0GGQ2hyb21lFlSua7+uvdeBAXPFhwsdN3MRbkaDgQKGhkFfT1BVU2Oik09wdXNIZWFkAQEAAIC7AAAAAADhjbWERzuAAJ+BAWJkgSAfQ7Z1Af/////////ngQCjjIEAAID7A//+//7//qOMgQA8gPsD//7//v/+o4yBAHiA+wP//v/+//6jjIEAtID7A//+//7//qOMgQDwgPsD//7//v/+o4yBASyA+wP//v/+//6jjIEBZ4D7A//+//7//qNAqIEBpID7gwJP//5/+7X8/0SNpqbzyrF3wxv8z24JdfZHVJ5YnJprtQTVdoynvSvoD0K+7s1rqwVrdSeIRAbdzU1lYyIKgpe5qSpiJNjL115G9UtCEnK769oGdDDPMtZtKs66GrrO/RLB+LteRXSXiLi/WX+zNl7aphkYTiN7iAeKsAaW0TXK46pm/BiKNrA8sgth15Szc10WBT/g6KWtYcLZ41BW/D5bRqNA84EB4ID7A/UiA9A=', 'base64');
+  const says = (file: Buffer) => file.readFloatBE(file.indexOf(Buffer.from([0x44, 0x89, 0x84])) + 3);
+  const length = lengthOf(chrome);
+  assert.ok(says(chrome) === 1 && length >= 200 && length <= 420, String(length));
+  assert.deepEqual([says(withLength(chrome)), withLength(chrome).length], [length, chrome.length]);
+  // Whatever else arrives stays as it is.
+  for (const other of [Buffer.alloc(0), Buffer.from('hello'), Buffer.alloc(3000), chrome.subarray(0, 200)]) assert.equal(withLength(other), other);
+  const { voice, words, of } = cloud({ GROQ_API_KEY: keys.GROQ_API_KEY });
+  words.push('Haan.');
+  assert.equal(await voice.hear(new Blob([chrome], { type: 'audio/webm' }), []), 'Haan.');
+  assert.equal(of('whisper').length, 1);
+});
 test("a sentence that the table doesn't know goes to Genie's model, and is only believed when nothing else has changed", async () => {
   const { all, voice, booked } = cloud();
   all.letters = () => 'यह ज़बरदस्त है, 2 लीजिए।';
@@ -197,6 +212,17 @@ test('what the real Sarvam heard in a test by voice on 27 December 2026', async 
   assert.equal(answer.orders[0]!.status, 'PLACED');
 });
 
+test('what the real Whisper heard on the same day is enough to order', async t => {
+  const { speak, orders, sky } = await aloud(t, { GROQ_API_KEY: keys.GROQ_API_KEY });
+  const sweets = await speak('कुछ meetha dikhao, 200 ke andar.');
+  assert.deepEqual([sweets.text, sweets.answer.limits.price, sweets.answer.limits.taste], ['kuch meetha dikhao, 200 ke andar.', 200, 'sweet']);
+  const bill = await speak('सबसे सस्ता वाला एक आड कर दो.');
+  assert.deepEqual([bill.text, bill.answer.lead, bill.answer.cart.lines.length, await orders()], ['sabse sasta wala ek add kar do.', 'bill', 1, 0]);
+  const placed = await speak('हाँ, ठीक है, order कर दो.');
+  assert.deepEqual([placed.text, await orders()], ['haan, theek hai, order kar do.', 1]);
+  assert.deepEqual([...new Set(sky.calls.map(call => call.to))], ['whisper']);
+});
+
 test('only spoken questions are answered aloud, and in the language of the answer', async t => {
   const { speak, chat, say, sky } = await aloud(t);
   const typed = await chat.say('Kuch meetha dikhao, 200 ke andar');
@@ -230,7 +256,7 @@ test('only somebody who is signed in on this site can send a recording, and only
   assert.equal((await post('say', 'application/json', JSON.stringify({ seen: 0, dishes: [], more: 1 }))).status, 400);
 });
 
-test('ten recordings a minute and forty a day for one person, and 150 a day for everyone', async t => {
+test('ten recordings a minute and eighty a day for one person, and 150 a day for everyone', async t => {
   const { voice, later, now } = cloud();
   const app = express();
   const pool = { query: async () => ({ rows: [] }) } as unknown as Pool;
@@ -246,10 +272,10 @@ test('ten recordings a minute and forty a day for one person, and 150 a day for 
   const many = async (who: string, times: number) => { const all: string[] = []; for (let i = 0; i < times; i++) all.push(await hear(who)); return all; };
   assert.deepEqual(await many('a', 11), [...Array(10).fill('heard'), 'VOICE_MINUTE']);
   assert.equal(await hear('b'), 'heard');
-  for (let i = 0; i < 3; i++) { later(61_000); await many('a', 10); }
+  for (let i = 0; i < 7; i++) { later(61_000); await many('a', 10); }
   later(61_000);
   assert.equal(await hear('a'), 'VOICE_DAY');
-  for (const who of ['c', 'd', 'e', 'f', 'g', 'h', 'i', 'j', 'k', 'l']) await many(who, 10);
+  for (const who of ['c', 'd', 'e', 'f', 'g', 'h']) await many(who, 10);
   later(61_000);
   assert.deepEqual(await many('m', 10), [...Array(9).fill('heard'), 'VOICE_DAY']);
   later(86_400_000);

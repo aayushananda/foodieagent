@@ -4,6 +4,7 @@ import { limitsFor, models, reserve } from '../genie/allowance.ts';
 import { inOurLetters } from '../genie/hindi.ts';
 import { estimateTokens } from '../genie/provider.ts';
 import { sameButLetters } from './letters.ts';
+import { withLength } from './webm.ts';
 
 // The two companies that turn speech into text and text into speech. Everything about who is asked, and when, is in this file.
 
@@ -90,11 +91,14 @@ export function services(env: NodeJS.ProcessEnv, { send = fetch, now = Date.now,
       } catch (error) {
         if (!(error instanceof Away)) throw error;
       }
-      const { data } = await groq('audio/transcriptions', form(audio, { model: 'whisper-large-v3', prompt: example, response_format: 'verbose_json', temperature: '0' }));
+      const lasting = new Blob([withLength(Buffer.from(await audio.arrayBuffer()))], { type: audio.type });
+      const { data } = await groq('audio/transcriptions', form(lasting, { model: 'whisper-large-v3', prompt: example, response_format: 'verbose_json', temperature: '0' }));
       if (!data) throw new Away();
       // When it's quiet, Whisper invents words such as "Thank you". It also says how sure it is that nobody spoke.
       const parts = (data.segments ?? []) as { text: string; no_speech_prob: number }[];
-      return inOurLetters(parts.filter(part => part.no_speech_prob < 0.5).map(part => part.text).join('')).trim();
+      const text = parts.filter(part => part.no_speech_prob < 0.5).map(part => part.text).join('');
+      // It mixes both kinds of letters, and writes "add" the way it sounds.
+      return inOurLetters(text.replace(/आड(?![\p{L}\p{M}])/gu, 'add')).trim();
     },
     /** The sound of a sentence as mp3, or null when the browser has to read it. */
     async say(text: string, hindi: boolean): Promise<Buffer | null> {
